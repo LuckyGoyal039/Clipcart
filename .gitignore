@@ -27,8 +27,8 @@ __pycache__/
 *.onnx
 bench-output/
 
-# Local Claude settings
-.claude/settings.local.json
+# Local Claude config and personal skills (kept private)
+.claude/
 
 # OS / editor
 .DS_Store
