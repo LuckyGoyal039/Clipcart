@@ -28,13 +28,13 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 | D3 | Queue | `jobs` table + `FOR UPDATE SKIP LOCKED`, behind `addJob / takeNextJob / finishJob / failJob` |
 | D3b | Waking the worker | API calls Modal wake endpoint after insert; poll-time re-wake; Modal scheduled sweeper every 30 min (not Vercel Cron — Hobby cron runs once/day only) |
 | D4 | Live progress | Polling every 2 s → 4 s after 30 s; stop on terminal; pause on hidden tab |
-| D5 | Files | Cloudflare R2, private bucket, presigned PUT/GET, direct browser upload |
+| D5 | Files | Neon Object Storage (S3-compatible, no card) in a **separate Neon project `clipcart-files`** so file egress can never suspend the database. Private buckets, presigned PUT/GET, direct browser upload. Plan B: Cloudflare R2 (needs a card) |
 | D6 | Auth | Better Auth (option A) + Google OAuth. No Apple ($99/yr). Google Cloud client created at M1 |
 | D7 | GPU | Modal Starter ($30/month credits) |
 | D8 | Models | V1: SDXL + 4 face methods. V1.5: + Z-Image or FLUX.1 dev (decide with data) |
 | D9 | Scoring | ArcFace + FaceNet identity, CLIP prompt match, against held-out photos |
 | D10 | Caching | None in V1 |
-| D11 | Experiment tracking | Postgres `eval_runs` / `eval_results` + images in R2 + generated report |
+| D11 | Experiment tracking | Postgres `eval_runs` / `eval_results` + images in object storage + generated report |
 | D12 | ORM | Drizzle ORM + drizzle-kit migrations; Python uses psycopg 3 with plain SQL |
 | D13 | Safety | Consent checkbox + stored consent version. No content blocking in V1 |
 | D14 | Access | Google login open to all; email allowlist gets full limits, others get demo limits |
@@ -73,7 +73,7 @@ CREATE TABLE character_photos (
   character_id      uuid NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   storage_key       text NOT NULL UNIQUE,
   content_type      text NOT NULL CHECK (content_type IN ('image/jpeg','image/png','image/webp')),
-  size_bytes        integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+  size_bytes        integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 5242880),  -- browser resizes first
   sha256            text,
   status            text NOT NULL DEFAULT 'pending_upload'
                     CHECK (status IN ('pending_upload','uploaded','analyzing','accepted','rejected')),
@@ -103,7 +103,7 @@ CREATE TABLE loras (
   photo_ids     uuid[] NOT NULL,            -- exactly which photos trained it
   step          integer,
   total_steps   integer,
-  storage_key   text,                       -- .safetensors in R2
+  volume_path   text,                       -- .safetensors on the Modal Volume (never leaves Modal)
   train_seconds integer,
   cost_usd      numeric(10,4),
   error_code    text,
@@ -154,7 +154,8 @@ CREATE TABLE generation_images (
   generation_id uuid NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
   position      smallint NOT NULL CHECK (position BETWEEN 0 AND 3),
   seed          bigint NOT NULL,
-  storage_key   text NOT NULL UNIQUE,
+  storage_key   text NOT NULL UNIQUE,       -- full-size WebP
+  thumb_key     text NOT NULL,              -- 256 px WebP for the gallery grid
   width         integer NOT NULL,
   height        integer NOT NULL,
   face_detected boolean NOT NULL,
@@ -237,13 +238,12 @@ CREATE TABLE eval_results (
 CREATE INDEX eval_results_run_idx ON eval_results (run_id, face_method);
 ```
 
-R2 key layout (prefix per user and character so delete = delete one prefix):
+Object key layout (prefix per user and character so delete = delete one prefix):
 
 ```
 u/{userId}/c/{characterId}/photos/{photoId}.{ext}
-u/{userId}/c/{characterId}/loras/{loraId}.safetensors
-u/{userId}/c/{characterId}/gen/{generationId}/{position}.png
-bench/{runId}/{subject}/{method}/{promptId}-{seed}.png       (separate bucket)
+u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp  (+ {position}-thumb.webp)
+bench/{runId}/{subject}/{method}/{promptId}-{seed}.webp      (separate bucket)
 ```
 
 ## 4. API
@@ -288,12 +288,13 @@ Stages: queued → starting_gpu → loading_model → generating (step n/N) → 
 | App | Per user per day (invited / demo) | 50 / 5 images, 2 / 0 LoRA trainings |
 | App | Queued jobs per user | 3 |
 | App | Characters per user (invited / demo) | 5 / 1 |
-| App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤10 MB each |
+| App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
 | App | Idempotency-Key on paid POSTs | 24 h |
 | Queue | max_attempts | 3 |
 | Bench | `--max-cost` flag; quick mode by default | $1 |
 | Neon | Sweeper every 30 min, not every minute | — |
-| R2 | Lifecycle rule: delete `pending_upload` leftovers after 1 day | — |
+| Storage | Sweeper deletes `pending_upload` leftovers after 1 day (Neon stores lifecycle rules but does not run them) | — |
+| Storage | Egress budget 5 GB/month: WebP not PNG, 256 px thumbnails in grids, `Cache-Control` on objects, signed URLs reused within the hour, Modal caches photos on its Volume, LoRAs never leave Modal | — |
 
 ## 9. Code layout
 
@@ -319,18 +320,20 @@ Worker and bench import the same `core`, so the bench measures exactly what prod
 
 ## 10. Environments and secrets
 
-Three environments: local, preview, production. Separate Neon branch, R2 bucket and
+Three environments: local, preview, production. Separate Neon branch (database project and files project) and
 Modal environment for dev vs prod. `.env.example` committed, real `.env*` git-ignored.
 Validated at startup with zod; the app refuses to boot if one is missing.
 
 Web (Vercel env vars): `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_SECRET`,
-`BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_ACCOUNT_ID`,
-`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `MODAL_WAKE_URL`,
+`BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `S3_ENDPOINT`,
+`S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_URL`,
 `MODAL_WAKE_TOKEN`, `GENERATION_ENABLED`, `DAILY_BUDGET_USD`, `ALLOWED_EMAILS`.
 
-Worker (Modal Secret `clipcart-worker`): `DATABASE_URL`, `R2_*`, `MODAL_WAKE_TOKEN`.
+Worker (Modal Secret `clipcart-worker`): `DATABASE_URL`, `S3_*`, `MODAL_WAKE_TOKEN`.
 
-R2 API tokens are scoped to one bucket each.
+Storage credentials are scoped to one branch: the `dev` credential cannot touch `main` (prod).
+The worker only needs read + write; nothing gets delete-bucket rights it doesn't need.
+Known gap: Neon `DeleteObject` is a soft delete with undocumented retention.
 
 ## 11. Test bench
 

@@ -32,7 +32,7 @@ tags:
     description: The catalog that drives the "base model" and "face method" dropdowns.
   - name: characters
   - name: photos
-    description: Reference photos. The browser uploads bytes directly to Cloudflare R2.
+    description: Reference photos. The browser uploads bytes directly to object storage (Neon Object Storage, S3-compatible).
   - name: loras
     description: Training a personal LoRA for a character.
   - name: generations
@@ -235,7 +235,7 @@ paths:
       summary: Permanently delete a character and all face data
       description: |
         Hard delete. Removes photos, face embeddings, LoRAs, generations and their
-        files in R2 (everything under `u/{userId}/c/{characterId}/`).
+        files in object storage (everything under `u/{userId}/c/{characterId}/`).
         Fails with 409 while a job for this character is running.
       responses:
         '204': { description: Deleted. }
@@ -277,7 +277,8 @@ paths:
       summary: Step 1 of upload - get one-time upload URLs
       description: |
         Creates photo rows with status `pending_upload` and returns a presigned
-        PUT URL for each file. The browser PUTs the bytes straight to R2.
+        PUT URL for each file. The browser resizes each photo to at most 1536 px
+        (JPEG/WebP) and PUTs the bytes straight to object storage.
         URLs expire after 10 minutes. A character can hold at most 20 photos.
       requestBody:
         required: true
@@ -306,7 +307,7 @@ paths:
       tags: [photos]
       summary: Step 2 of upload - confirm uploads and start the face check
       description: |
-        Server checks each object really exists in R2 (HEAD request, size and type
+        Server checks each object really exists in storage (HEAD request, size and type
         match), marks the photos `uploaded`, and queues one `analyze_photos` job.
         The worker then finds the face, rejects bad photos, stores face embeddings
         and picks 3 photos as held-out scoring photos.
@@ -339,7 +340,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422':
-          description: One or more files are missing in R2 or do not match (`UPLOAD_NOT_FOUND`, `UPLOAD_MISMATCH`).
+          description: One or more files are missing in storage or do not match (`UPLOAD_NOT_FOUND`, `UPLOAD_MISMATCH`).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -350,7 +351,7 @@ paths:
       - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
     delete:
       tags: [photos]
-      summary: Delete one photo (DB row and R2 file)
+      summary: Delete one photo (DB row and stored file)
       description: Existing LoRAs are not retrained automatically.
       responses:
         '204': { description: Deleted. }
@@ -842,7 +843,7 @@ components:
             properties:
               fileName: { type: string, maxLength: 200 }
               contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
-              sizeBytes: { type: integer, minimum: 1, maximum: 10485760 }
+              sizeBytes: { type: integer, minimum: 1, maximum: 5242880 }
 
     CreateUploadsResponse:
       type: object
@@ -1008,7 +1009,8 @@ components:
         id: { type: string, format: uuid }
         position: { type: integer, minimum: 0, maximum: 3 }
         seed: { type: integer, format: int64 }
-        url: { type: string, format: uri, description: Signed R2 URL, valid 1 hour. }
+        url: { type: string, format: uri, description: Signed URL of the full-size WebP, valid 1 hour. }
+        thumbnailUrl: { type: string, format: uri, description: Signed URL of the 256 px WebP. }
         width: { type: integer }
         height: { type: integer }
         faceDetected: { type: boolean }
