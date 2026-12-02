@@ -1,0 +1,1075 @@
+openapi: 3.1.0
+info:
+  title: ClipCart API
+  version: 1.0.0-draft
+  summary: Face-consistent AI image generation with a measured test bench.
+  description: |
+    Design-first spec for ClipCart V1 (faces on images).
+
+    Conventions
+    - Base path: `/api/v1`. Auth routes live at `/api/auth/*` (managed by Better Auth).
+    - JSON bodies use camelCase. Database columns use snake_case.
+    - IDs are UUIDs (except Better Auth user IDs, which are strings).
+    - Times are ISO 8601 strings in UTC, e.g. `2026-12-02T10:15:00Z`.
+    - Money is a decimal string in USD, e.g. `"0.0042"`, never a float.
+    - Errors use RFC 9457 Problem Details (`application/problem+json`).
+    - Every response carries an `X-Request-Id` header. Errors repeat it in the body.
+    - Lists use cursor pagination: `?limit=20&cursor=<opaque>` -> `{ data, nextCursor }`.
+    - Long work (photo analysis, LoRA training, generation) returns `202 Accepted`.
+      The client then polls the resource until its status is terminal.
+servers:
+  - url: http://localhost:3000
+    description: Local development
+  - url: https://clipcart.vercel.app
+    description: Production (placeholder)
+
+tags:
+  - name: auth
+    description: Google sign-in. Implemented by Better Auth; listed here for completeness.
+  - name: system
+  - name: me
+  - name: models
+    description: The catalog that drives the "base model" and "face method" dropdowns.
+  - name: characters
+  - name: photos
+    description: Reference photos. The browser uploads bytes directly to Cloudflare R2.
+  - name: loras
+    description: Training a personal LoRA for a character.
+  - name: generations
+  - name: benchmarks
+    description: Read-only results from the offline test bench. Public.
+
+security:
+  - sessionCookie: []
+
+paths:
+  # ---------------------------------------------------------------- auth
+  /api/auth/sign-in/social:
+    post:
+      tags: [auth]
+      summary: Start Google sign-in
+      description: Returns Google's login URL. The browser then goes there.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { type: string, enum: [google] }
+                callbackURL: { type: string, example: /studio }
+      responses:
+        '200':
+          description: Google URL to redirect to.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+                  redirect: { type: boolean }
+  /api/auth/callback/google:
+    get:
+      tags: [auth]
+      summary: Google redirects back here with a one-time code
+      description: |
+        Server swaps the code for the user's profile, creates or finds the user,
+        sets the session cookie, then redirects to `callbackURL`.
+      security: []
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        '302': { description: Redirect into the app with the session cookie set. }
+  /api/auth/get-session:
+    get:
+      tags: [auth]
+      summary: Current session, or null
+      responses:
+        '200':
+          description: Session and user, or null when signed out.
+  /api/auth/sign-out:
+    post:
+      tags: [auth]
+      summary: End the session and clear the cookie
+      responses:
+        '200': { description: Signed out. }
+
+  # ---------------------------------------------------------------- system
+  /api/health:
+    get:
+      tags: [system]
+      summary: Liveness and database check
+      security: []
+      responses:
+        '200':
+          description: Healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok] }
+                  db: { type: string, enum: [ok] }
+                  version: { type: string, example: 1.0.0+a1b2c3d }
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  # ---------------------------------------------------------------- me
+  /api/v1/me:
+    get:
+      tags: [me]
+      summary: Current user, today's usage and limits
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------------------------------------------------------- models
+  /api/v1/models:
+    get:
+      tags: [models]
+      summary: Base models and face methods available right now
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelCatalog' }
+
+  # ---------------------------------------------------------------- characters
+  /api/v1/characters:
+    get:
+      tags: [characters]
+      summary: List my characters
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Character' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [characters]
+      summary: Create a character (consent required)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCharacterRequest' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location: { schema: { type: string }, description: 'URL of the new character' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Character' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: A character with this name already exists (`CHARACTER_NAME_TAKEN`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+
+  /api/v1/characters/{characterId}:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+    get:
+      tags: [characters]
+      summary: Get one character
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Character' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [characters]
+      summary: Rename a character
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Character' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Name taken (`CHARACTER_NAME_TAKEN`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    delete:
+      tags: [characters]
+      summary: Permanently delete a character and all face data
+      description: |
+        Hard delete. Removes photos, face embeddings, LoRAs, generations and their
+        files in R2 (everything under `u/{userId}/c/{characterId}/`).
+        Fails with 409 while a job for this character is running.
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: A job is running for this character (`CHARACTER_BUSY`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # ---------------------------------------------------------------- photos
+  /api/v1/characters/{characterId}/photos:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+    get:
+      tags: [photos]
+      summary: List reference photos with their face-check result
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Photo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/characters/{characterId}/photos/uploads:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+    post:
+      tags: [photos]
+      summary: Step 1 of upload - get one-time upload URLs
+      description: |
+        Creates photo rows with status `pending_upload` and returns a presigned
+        PUT URL for each file. The browser PUTs the bytes straight to R2.
+        URLs expire after 10 minutes. A character can hold at most 20 photos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUploadsRequest' }
+      responses:
+        '201':
+          description: Upload URLs created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateUploadsResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Photo limit for this character reached (`PHOTO_LIMIT_REACHED`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/characters/{characterId}/photos/complete:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+    post:
+      tags: [photos]
+      summary: Step 2 of upload - confirm uploads and start the face check
+      description: |
+        Server checks each object really exists in R2 (HEAD request, size and type
+        match), marks the photos `uploaded`, and queues one `analyze_photos` job.
+        The worker then finds the face, rejects bad photos, stores face embeddings
+        and picks 3 photos as held-out scoring photos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [photoIds]
+              properties:
+                photoIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Analysis queued. Poll the photo list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, photos]
+                properties:
+                  jobId: { type: string, format: uuid }
+                  photos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Photo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: One or more files are missing in R2 or do not match (`UPLOAD_NOT_FOUND`, `UPLOAD_MISMATCH`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/characters/{characterId}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [photos]
+      summary: Delete one photo (DB row and R2 file)
+      description: Existing LoRAs are not retrained automatically.
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- loras
+  /api/v1/characters/{characterId}/loras:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+    get:
+      tags: [loras]
+      summary: List LoRAs trained for this character
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Lora' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [loras]
+      summary: Start LoRA training
+      description: Needs at least 10 accepted photos. Takes roughly 20-40 minutes (estimate).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [baseModel]
+              properties:
+                baseModel: { $ref: '#/components/schemas/BaseModel' }
+                preset:
+                  type: string
+                  enum: [quick, standard]
+                  default: standard
+                  description: quick = fewer steps for testing; standard = normal quality.
+      responses:
+        '202':
+          description: Training queued. Poll the LoRA.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lora' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Not ready (`NOT_ENOUGH_PHOTOS`, `PHOTOS_STILL_ANALYZING`) or a training
+            is already running for this character (`TRAINING_IN_PROGRESS`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/characters/{characterId}/loras/{loraId}:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - { name: loraId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [loras]
+      summary: Get one LoRA (poll this during training)
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lora' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- generations
+  /api/v1/generations:
+    get:
+      tags: [generations]
+      summary: Gallery - my generations, newest first
+      parameters:
+        - { name: characterId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/GenerationStatus' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Generation' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [generations]
+      summary: Create a generation (queues a GPU job)
+      description: |
+        Checks, in order: signed in, kill switch on, character owned by user,
+        face method allowed for the base model, character ready for the method
+        (photos analyzed; LoRA `ready` for lora methods), user daily limit,
+        user queue limit, global daily budget. Then inserts the generation and
+        its job in one transaction, and wakes the GPU worker.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateGenerationRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen before; returns the original generation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Generation' }
+        '202':
+          description: Queued. Poll `GET /api/v1/generations/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Generation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Character not ready: `PHOTOS_STILL_ANALYZING`, `NOT_ENOUGH_PHOTOS`,
+            `LORA_NOT_READY`, `METHOD_NOT_SUPPORTED_FOR_MODEL`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/generations/{generationId}:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    get:
+      tags: [generations]
+      summary: Get one generation - the live progress endpoint
+      description: |
+        The UI polls this every 2 s (4 s after 30 s) until status is terminal.
+        Never cached. If the generation has been `queued` for more than 60 s,
+        this call also re-sends the wake-up to the GPU worker (at most once per 60 s).
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Generation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [generations]
+      summary: Delete a finished generation and its images
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Still queued or running; cancel first (`GENERATION_ACTIVE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/generations/{generationId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    post:
+      tags: [generations]
+      summary: Cancel a generation that has not started yet
+      description: Only `queued` generations can be cancelled in V1. Running ones finish.
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Generation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already running or finished (`NOT_CANCELLABLE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # ---------------------------------------------------------------- benchmarks
+  /api/v1/benchmarks/runs:
+    get:
+      tags: [benchmarks]
+      summary: List finished test-bench runs
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/BenchmarkRunSummary' }
+                  nextCursor: { type: [string, 'null'] }
+  /api/v1/benchmarks/runs/{runId}:
+    get:
+      tags: [benchmarks]
+      summary: Leaderboard for one run (numbers only, no subject faces)
+      security: []
+      parameters:
+        - { name: runId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BenchmarkRun' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-better-auth.session_token
+      description: Set by Better Auth after Google sign-in. HttpOnly, Secure, SameSite=Lax.
+
+  parameters:
+    CharacterId:
+      name: characterId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GenerationId:
+      name: generationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value from the previous page's `nextCursor`.
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Client-generated UUID. Sending the same key twice (double click, retry)
+        returns the first result instead of creating a second paid job.
+        Keys are remembered for 24 hours per user.
+      schema: { type: string, format: uuid }
+
+  responses:
+    Unauthorized:
+      description: Not signed in (`UNAUTHENTICATED`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: |
+        Does not exist or belongs to another user (`NOT_FOUND`). We never return 403
+        for other users' items, so IDs cannot be probed.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationFailed:
+      description: Body or query failed validation (`VALIDATION_FAILED`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://clipcart.dev/errors/validation-failed
+            title: Request validation failed
+            status: 422
+            code: VALIDATION_FAILED
+            detail: 2 fields are invalid.
+            requestId: req_01JEXAMPLE
+            errors:
+              - { path: prompt, message: Must be 1-1000 characters }
+              - { path: numImages, message: Must be between 1 and 4 }
+    LimitReached:
+      description: |
+        A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
+        `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://clipcart.dev/errors/user-daily-limit
+            title: Daily image limit reached
+            status: 429
+            code: USER_DAILY_LIMIT
+            detail: You generated 20 of 20 images today. Resets at 00:00 UTC.
+            requestId: req_01JEXAMPLE
+    ServiceUnavailable:
+      description: Generation switched off by the kill switch (`GENERATION_DISABLED`) or a dependency is down.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details plus ClipCart fields.
+      required: [type, title, status, code, requestId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code:
+          type: string
+          description: Stable machine-readable code. UI logic switches on this, never on `title`.
+        requestId: { type: string, description: Same as the X-Request-Id header. Quote it when reporting bugs. }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              message: { type: string }
+
+    BaseModel:
+      type: string
+      enum: [sdxl]
+      description: V1 ships SDXL only. V1.5 adds `z_image` or `flux1_dev`.
+    FaceMethod:
+      type: string
+      enum: [prompt_only, instantid, lora, lora_instantid]
+    GenerationStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, canceled]
+      description: Terminal states are succeeded, failed, canceled.
+    GenerationStage:
+      type: string
+      enum: [queued, starting_gpu, loading_model, generating, scoring, uploading, done]
+    Money:
+      type: string
+      pattern: '^\d+\.\d+$'
+      example: '0.0042'
+
+    Me:
+      type: object
+      required: [id, name, email, tier, usageToday, limits]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        image: { type: [string, 'null'], format: uri }
+        tier:
+          type: string
+          enum: [owner, invited, demo]
+          description: owner and invited come from the email allowlist; everyone else is demo.
+        usageToday:
+          type: object
+          properties:
+            images: { type: integer }
+            loraTrainings: { type: integer }
+            costUsd: { $ref: '#/components/schemas/Money' }
+        limits:
+          type: object
+          properties:
+            imagesPerDay: { type: integer, example: 20 }
+            loraTrainingsPerDay: { type: integer, example: 1 }
+            characters: { type: integer, example: 3 }
+            queuedJobs: { type: integer, example: 3 }
+
+    ModelCatalog:
+      type: object
+      required: [baseModels]
+      properties:
+        baseModels:
+          type: array
+          items:
+            type: object
+            required: [id, label, faceMethods, defaults, limits]
+            properties:
+              id: { $ref: '#/components/schemas/BaseModel' }
+              label: { type: string, example: Stable Diffusion XL 1.0 }
+              license: { type: string, example: CreativeML OpenRAIL++-M }
+              faceMethods:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { $ref: '#/components/schemas/FaceMethod' }
+                    label: { type: string, example: LoRA + InstantID }
+                    needsTrainedLora: { type: boolean }
+                    minPhotos: { type: integer }
+              defaults: { $ref: '#/components/schemas/GenerationSettings' }
+              limits:
+                type: object
+                properties:
+                  maxSteps: { type: integer, example: 50 }
+                  maxImages: { type: integer, example: 4 }
+                  sizes:
+                    type: array
+                    items: { type: string, example: 1024x1024 }
+
+    CreateCharacterRequest:
+      type: object
+      required: [name, consent]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, example: Rahul }
+        consent:
+          type: object
+          required: [accepted, version]
+          properties:
+            accepted:
+              type: boolean
+              const: true
+              description: The user confirms the photos are of themselves, or of someone who agreed.
+            version:
+              type: string
+              example: 2026-12-v1
+              description: Which consent text the user saw. Stored for audit.
+
+    Character:
+      type: object
+      required: [id, name, photos, readiness, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        coverPhotoUrl: { type: [string, 'null'], format: uri, description: Signed URL, valid 1 hour. }
+        photos:
+          type: object
+          properties:
+            total: { type: integer }
+            accepted: { type: integer }
+            rejected: { type: integer }
+            analyzing: { type: integer }
+        readiness:
+          type: object
+          description: What this character can do right now. Drives which dropdown options are enabled.
+          properties:
+            canUseInstantId: { type: boolean }
+            canTrainLora: { type: boolean }
+            readyLoraId: { type: [string, 'null'], format: uuid }
+        consent:
+          type: object
+          properties:
+            version: { type: string }
+            acceptedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CreateUploadsRequest:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [fileName, contentType, sizeBytes]
+            properties:
+              fileName: { type: string, maxLength: 200 }
+              contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+              sizeBytes: { type: integer, minimum: 1, maximum: 10485760 }
+
+    CreateUploadsResponse:
+      type: object
+      required: [uploads]
+      properties:
+        uploads:
+          type: array
+          items:
+            type: object
+            required: [photoId, uploadUrl, method, headers, expiresAt]
+            properties:
+              photoId: { type: string, format: uuid }
+              uploadUrl: { type: string, format: uri }
+              method: { type: string, const: PUT }
+              headers:
+                type: object
+                additionalProperties: { type: string }
+                example: { Content-Type: image/jpeg }
+              expiresAt: { type: string, format: date-time }
+
+    Photo:
+      type: object
+      required: [id, status, role, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [pending_upload, uploaded, analyzing, accepted, rejected]
+        role:
+          type: string
+          enum: [unassigned, train, holdout]
+          description: holdout photos are never used for training or as InstantID input; only for scoring.
+        rejectReason:
+          type: [string, 'null']
+          enum: [NO_FACE, MULTIPLE_FACES, FACE_TOO_SMALL, TOO_BLURRY, DUPLICATE, UNREADABLE_FILE, null]
+        thumbnailUrl: { type: [string, 'null'], format: uri }
+        width: { type: [integer, 'null'] }
+        height: { type: [integer, 'null'] }
+        createdAt: { type: string, format: date-time }
+
+    Lora:
+      type: object
+      required: [id, characterId, baseModel, status, progress, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        characterId: { type: string, format: uuid }
+        baseModel: { $ref: '#/components/schemas/BaseModel' }
+        preset: { type: string, enum: [quick, standard] }
+        status: { type: string, enum: [queued, training, ready, failed, canceled] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        step: { type: [integer, 'null'], example: 600 }
+        totalSteps: { type: [integer, 'null'], example: 1500 }
+        photoCount: { type: integer, description: How many photos it was trained on. }
+        trainSeconds: { type: [integer, 'null'] }
+        costUsd: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        error: { $ref: '#/components/schemas/JobError' }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+
+    GenerationSettings:
+      type: object
+      properties:
+        steps: { type: integer, minimum: 1, maximum: 50, default: 30 }
+        guidanceScale: { type: number, minimum: 1, maximum: 15, default: 5 }
+        width: { type: integer, enum: [768, 832, 896, 1024, 1152, 1216], default: 1024 }
+        height: { type: integer, enum: [768, 832, 896, 1024, 1152, 1216], default: 1024 }
+        identityStrength:
+          type: number
+          minimum: 0
+          maximum: 1.5
+          default: 0.8
+          description: InstantID weight. Ignored for prompt_only and lora.
+        loraStrength:
+          type: number
+          minimum: 0
+          maximum: 1.5
+          default: 0.9
+          description: LoRA weight. Ignored for prompt_only and instantid.
+
+    CreateGenerationRequest:
+      type: object
+      required: [characterId, baseModel, faceMethod, prompt]
+      properties:
+        characterId: { type: string, format: uuid }
+        baseModel: { $ref: '#/components/schemas/BaseModel' }
+        faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+        prompt: { type: string, minLength: 1, maxLength: 1000, example: standing on a beach at sunset, 35mm photo }
+        negativePrompt: { type: string, maxLength: 500 }
+        numImages: { type: integer, minimum: 1, maximum: 4, default: 1 }
+        seed:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Omit for random. Image i uses seed + i.
+        settings: { $ref: '#/components/schemas/GenerationSettings' }
+
+    Generation:
+      type: object
+      required: [id, characterId, baseModel, faceMethod, prompt, status, stage, progress, images, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        characterId: { type: string, format: uuid }
+        loraId: { type: [string, 'null'], format: uuid }
+        baseModel: { $ref: '#/components/schemas/BaseModel' }
+        faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+        prompt: { type: string }
+        negativePrompt: { type: [string, 'null'] }
+        numImages: { type: integer }
+        seed: { type: integer, format: int64 }
+        settings: { $ref: '#/components/schemas/GenerationSettings' }
+        status: { $ref: '#/components/schemas/GenerationStatus' }
+        stage: { $ref: '#/components/schemas/GenerationStage' }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        queuePosition:
+          type: [integer, 'null']
+          description: 1 = next to run. Only while queued.
+        images:
+          type: array
+          items: { $ref: '#/components/schemas/GeneratedImage' }
+        timings:
+          type: object
+          description: Milliseconds. Null until known.
+          properties:
+            queueMs: { type: [integer, 'null'] }
+            coldStartMs: { type: [integer, 'null'], description: 0 when a warm GPU was used. }
+            runMs: { type: [integer, 'null'] }
+            totalMs: { type: [integer, 'null'] }
+        gpuType: { type: [string, 'null'], example: A10G }
+        costUsd: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
+        error: { $ref: '#/components/schemas/JobError' }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+      example:
+        id: 7f3c2a10-1b2c-4d5e-8f90-a1b2c3d4e5f6
+        characterId: 1a2b3c4d-0000-4000-8000-000000000001
+        loraId: null
+        baseModel: sdxl
+        faceMethod: instantid
+        prompt: standing on a beach at sunset, 35mm photo
+        negativePrompt: null
+        numImages: 1
+        seed: 42
+        settings: { steps: 30, guidanceScale: 5, width: 1024, height: 1024, identityStrength: 0.8, loraStrength: 0.9 }
+        status: running
+        stage: generating
+        progress: 40
+        queuePosition: null
+        images: []
+        timings: { queueMs: 1800, coldStartMs: 31000, runMs: null, totalMs: null }
+        gpuType: A10G
+        costUsd: null
+        error: null
+        createdAt: '2026-12-02T10:15:00Z'
+        startedAt: '2026-12-02T10:15:02Z'
+        completedAt: null
+
+    GeneratedImage:
+      type: object
+      required: [id, position, seed, url, faceDetected]
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, minimum: 0, maximum: 3 }
+        seed: { type: integer, format: int64 }
+        url: { type: string, format: uri, description: Signed R2 URL, valid 1 hour. }
+        width: { type: integer }
+        height: { type: integer }
+        faceDetected: { type: boolean }
+        scores:
+          type: object
+          description: Null values mean no face was found.
+          properties:
+            arcface: { type: [number, 'null'], description: Cosine similarity to the held-out photos, -1..1. }
+            facenet: { type: [number, 'null'], description: Cosine similarity to the held-out photos, -1..1. }
+            identityPass: { type: [boolean, 'null'], description: arcface >= calibrated threshold. }
+            clip: { type: [number, 'null'], description: Image-prompt match. Higher is better. }
+
+    JobError:
+      type: [object, 'null']
+      properties:
+        code:
+          type: string
+          example: GPU_OUT_OF_MEMORY
+          description: |
+            NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, GPU_OUT_OF_MEMORY, TIMEOUT,
+            WORKER_CRASHED, STORAGE_ERROR, INTERNAL.
+        message: { type: string, description: Safe to show to the user. No stack traces. }
+        retryable: { type: boolean }
+
+    BenchmarkRunSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: v1-full-2026-12-20 }
+        mode: { type: string, enum: [quick, full] }
+        baseModels: { type: array, items: { $ref: '#/components/schemas/BaseModel' } }
+        subjectCount: { type: integer }
+        imageCount: { type: integer }
+        totalCostUsd: { $ref: '#/components/schemas/Money' }
+        gitCommit: { type: string }
+        finishedAt: { type: string, format: date-time }
+
+    BenchmarkRun:
+      allOf:
+        - $ref: '#/components/schemas/BenchmarkRunSummary'
+        - type: object
+          properties:
+            config: { type: object, description: Full run config (prompt set version, seeds, settings). }
+            leaderboard:
+              type: array
+              items:
+                type: object
+                properties:
+                  baseModel: { $ref: '#/components/schemas/BaseModel' }
+                  faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+                  identityPassRate: { type: number, example: 0.82, description: Share of images above the ArcFace threshold. }
+                  identityPassRateCi95: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
+                  arcfaceMean: { type: number }
+                  facenetMean: { type: number }
+                  clipMean: { type: number }
+                  faceDetectRate: { type: number }
+                  poseCopyRate: { type: number, description: Share of images whose head pose matches the input photo. }
+                  diversity: { type: number }
+                  secondsPerImage: { type: number }
+                  costPerImageUsd: { $ref: '#/components/schemas/Money' }
+            byCategory:
+              type: array
+              description: Same metrics split by prompt category (close-up, full body, profile, style...).
+              items: { type: object }

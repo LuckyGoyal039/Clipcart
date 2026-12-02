@@ -1,0 +1,349 @@
+# ClipCart V1 — System Design
+
+Status: accepted, 2026-12-02. Supersedes the stack ideas in `01-requirements-research.md`.
+API contract: [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1).
+
+## 1. Scope (V1)
+
+Face consistency on still images, measured.
+
+- Sign in with Google.
+- Create a character (consent checkbox), upload 10–20 photos.
+- Automatic face check on every photo; 3 photos held out for scoring.
+- Optional LoRA training per character.
+- Generate with: base model (SDXL) + face method (prompt only, InstantID, LoRA, LoRA + InstantID).
+- Every image shows ArcFace, FaceNet and CLIP scores, time and cost.
+- Gallery.
+- Offline Python test bench + public read-only leaderboard page.
+
+Out of V1: video, products, payments, mobile apps, community, lipsync, content blocking.
+
+## 2. Decisions
+
+| # | Area | Decision |
+|---|---|---|
+| D0 | Scope | Above |
+| D1 | Web + API | Next.js 16 (pinned), App Router, TypeScript, on Vercel |
+| D2 | Database | Neon Postgres, pooled URL for app/worker, direct URL for migrations, US East |
+| D3 | Queue | `jobs` table + `FOR UPDATE SKIP LOCKED`, behind `addJob / takeNextJob / finishJob / failJob` |
+| D3b | Waking the worker | API calls Modal wake endpoint after insert; poll-time re-wake; Modal scheduled sweeper every 30 min (not Vercel Cron — Hobby cron runs once/day only) |
+| D4 | Live progress | Polling every 2 s → 4 s after 30 s; stop on terminal; pause on hidden tab |
+| D5 | Files | Cloudflare R2, private bucket, presigned PUT/GET, direct browser upload |
+| D6 | Auth | Better Auth (option A) + Google OAuth. No Apple ($99/yr). Google Cloud client created at M1 |
+| D7 | GPU | Modal Starter ($30/month credits) |
+| D8 | Models | V1: SDXL + 4 face methods. V1.5: + Z-Image or FLUX.1 dev (decide with data) |
+| D9 | Scoring | ArcFace + FaceNet identity, CLIP prompt match, against held-out photos |
+| D10 | Caching | None in V1 |
+| D11 | Experiment tracking | Postgres `eval_runs` / `eval_results` + images in R2 + generated report |
+| D12 | ORM | Drizzle ORM + drizzle-kit migrations; Python uses psycopg 3 with plain SQL |
+| D13 | Safety | Consent checkbox + stored consent version. No content blocking in V1 |
+| D14 | Access | Google login open to all; email allowlist gets full limits, others get demo limits |
+| D15 | API naming | camelCase keys in all requests/responses; enum values snake_case (match DB); error codes UPPER_SNAKE |
+| D16 | Third parties | No Sentry, no Hugging Face account (public model downloads need no token) |
+| D17 | Git | Feature branches, one focused commit per feature, merged into `main` |
+
+## 3. Data model
+
+Conventions: snake_case, plural table names (Better Auth keeps its own singular names),
+UUID primary keys, `timestamptz` in UTC, `created_at`/`updated_at` everywhere,
+`text + CHECK` for statuses (easier to change than Postgres enums), `numeric` for money,
+an index on every foreign key, hard delete for face data.
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;   -- pgvector, for 512-number face embeddings
+
+-- Better Auth creates and owns: "user", session, account, verification.
+
+CREATE TABLE characters (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id             text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  name                text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
+  consent_version     text NOT NULL,
+  consent_accepted_at timestamptz NOT NULL,
+  arcface_ref         vector(512),          -- mean of held-out photo embeddings
+  facenet_ref         vector(512),
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at          timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, name)
+);
+CREATE INDEX characters_user_idx ON characters (user_id, created_at DESC);
+
+CREATE TABLE character_photos (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  character_id      uuid NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  storage_key       text NOT NULL UNIQUE,
+  content_type      text NOT NULL CHECK (content_type IN ('image/jpeg','image/png','image/webp')),
+  size_bytes        integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+  sha256            text,
+  status            text NOT NULL DEFAULT 'pending_upload'
+                    CHECK (status IN ('pending_upload','uploaded','analyzing','accepted','rejected')),
+  role              text NOT NULL DEFAULT 'unassigned' CHECK (role IN ('unassigned','train','holdout')),
+  reject_reason     text,
+  width             integer,
+  height            integer,
+  face_count        smallint,
+  face_bbox         jsonb,                  -- {x,y,w,h}
+  face_pose         jsonb,                  -- {yaw,pitch,roll}
+  arcface_embedding vector(512),
+  facenet_embedding vector(512),
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  updated_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX character_photos_char_idx ON character_photos (character_id, status);
+
+CREATE TABLE loras (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  character_id  uuid NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  base_model    text NOT NULL,
+  preset        text NOT NULL CHECK (preset IN ('quick','standard')),
+  status        text NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued','training','ready','failed','canceled')),
+  trigger_word  text NOT NULL,
+  config        jsonb NOT NULL,             -- steps, rank, learning rate, resolution
+  photo_ids     uuid[] NOT NULL,            -- exactly which photos trained it
+  step          integer,
+  total_steps   integer,
+  storage_key   text,                       -- .safetensors in R2
+  train_seconds integer,
+  cost_usd      numeric(10,4),
+  error_code    text,
+  error_message text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  started_at    timestamptz,
+  completed_at  timestamptz,
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX loras_char_idx ON loras (character_id, created_at DESC);
+
+CREATE TABLE generations (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  character_id    uuid NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  lora_id         uuid REFERENCES loras(id) ON DELETE SET NULL,
+  base_model      text NOT NULL,
+  face_method     text NOT NULL CHECK (face_method IN ('prompt_only','instantid','lora','lora_instantid')),
+  prompt          text NOT NULL CHECK (char_length(prompt) BETWEEN 1 AND 1000),
+  negative_prompt text,
+  num_images      smallint NOT NULL DEFAULT 1 CHECK (num_images BETWEEN 1 AND 4),
+  seed            bigint NOT NULL,
+  settings        jsonb NOT NULL,
+  status          text NOT NULL DEFAULT 'queued'
+                  CHECK (status IN ('queued','running','succeeded','failed','canceled')),
+  stage           text NOT NULL DEFAULT 'queued',
+  progress        smallint NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+  idempotency_key text,
+  gpu_type        text,
+  queue_ms        integer,
+  cold_start_ms   integer,
+  run_ms          integer,
+  cost_usd        numeric(10,6),
+  error_code      text,
+  error_message   text,
+  last_wake_at    timestamptz,              -- for poll-time re-wake throttling
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  started_at      timestamptz,
+  completed_at    timestamptz,
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, idempotency_key)
+);
+CREATE INDEX generations_user_idx ON generations (user_id, created_at DESC);
+CREATE INDEX generations_char_idx ON generations (character_id, created_at DESC);
+
+CREATE TABLE generation_images (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  generation_id uuid NOT NULL REFERENCES generations(id) ON DELETE CASCADE,
+  position      smallint NOT NULL CHECK (position BETWEEN 0 AND 3),
+  seed          bigint NOT NULL,
+  storage_key   text NOT NULL UNIQUE,
+  width         integer NOT NULL,
+  height        integer NOT NULL,
+  face_detected boolean NOT NULL,
+  arcface_score real,
+  facenet_score real,
+  clip_score    real,
+  face_pose     jsonb,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (generation_id, position)
+);
+
+CREATE TABLE jobs (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  type         text NOT NULL CHECK (type IN ('analyze_photos','train_lora','generate')),
+  status       text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','done','failed')),
+  payload      jsonb NOT NULL,              -- e.g. {"generationId": "..."}
+  result       jsonb,
+  attempts     smallint NOT NULL DEFAULT 0,
+  max_attempts smallint NOT NULL DEFAULT 3,
+  run_after    timestamptz NOT NULL DEFAULT now(),   -- retry backoff
+  locked_at    timestamptz,
+  locked_by    text,                        -- worker container id
+  last_error   text,
+  request_id   text,                        -- trace back to the API request
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  finished_at  timestamptz
+);
+CREATE INDEX jobs_waiting_idx ON jobs (run_after) WHERE status = 'waiting';
+CREATE INDEX jobs_running_idx ON jobs (locked_at) WHERE status = 'running';
+
+CREATE TABLE usage_events (               -- append-only cost ledger
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     text REFERENCES "user"(id) ON DELETE SET NULL,
+  job_id      uuid REFERENCES jobs(id) ON DELETE SET NULL,
+  kind        text NOT NULL CHECK (kind IN ('generate','train_lora','analyze_photos','bench')),
+  gpu_type    text NOT NULL,
+  gpu_seconds numeric(10,3) NOT NULL,
+  cost_usd    numeric(10,6) NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX usage_events_time_idx ON usage_events (created_at);
+CREATE INDEX usage_events_user_idx ON usage_events (user_id, created_at);
+
+CREATE TABLE eval_runs (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name               text NOT NULL UNIQUE,
+  mode               text NOT NULL CHECK (mode IN ('quick','full')),
+  status             text NOT NULL CHECK (status IN ('running','done','failed')),
+  git_commit         text NOT NULL,
+  prompt_set_version text NOT NULL,
+  config             jsonb NOT NULL,
+  image_count        integer NOT NULL DEFAULT 0,
+  total_cost_usd     numeric(10,4) NOT NULL DEFAULT 0,
+  notes              text,
+  started_at         timestamptz NOT NULL DEFAULT now(),
+  finished_at        timestamptz
+);
+
+CREATE TABLE eval_results (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  run_id          uuid NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+  subject_code    text NOT NULL,            -- 'S01', never a real name
+  prompt_id       text NOT NULL,
+  prompt_category text NOT NULL,
+  base_model      text NOT NULL,
+  face_method     text NOT NULL,
+  seed            bigint NOT NULL,
+  storage_key     text NOT NULL,
+  face_detected   boolean NOT NULL,
+  arcface_score   real,
+  facenet_score   real,
+  clip_score      real,
+  face_pose       jsonb,
+  run_ms          integer NOT NULL,
+  cost_usd        numeric(10,6) NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (run_id, subject_code, prompt_id, base_model, face_method, seed)
+);
+CREATE INDEX eval_results_run_idx ON eval_results (run_id, face_method);
+```
+
+R2 key layout (prefix per user and character so delete = delete one prefix):
+
+```
+u/{userId}/c/{characterId}/photos/{photoId}.{ext}
+u/{userId}/c/{characterId}/loras/{loraId}.safetensors
+u/{userId}/c/{characterId}/gen/{generationId}/{position}.png
+bench/{runId}/{subject}/{method}/{promptId}-{seed}.png       (separate bucket)
+```
+
+## 4. API
+
+See [`api/openapi.yaml`](api/openapi.yaml). Open it in https://editor.swagger.io or the
+VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app.
+
+## 5. Worker on Modal
+
+- One Modal app `clipcart-worker`: `run_worker` (GPU, A10G), `train_lora` (GPU), `wake` (web endpoint, CPU), `sweep` (scheduled, CPU).
+- Model weights on a Modal Volume (downloaded once). Loaded in `@modal.enter()` once per container.
+- `wake`: checks bearer token, calls `run_worker.spawn()`, returns 202.
+- `run_worker`: loop `takeNextJob → process → finishJob/failJob` until queue empty, then return. Container stays warm for `scaledown_window`.
+- `sweep` every 30 min: reset `running` jobs with `locked_at` older than timeout (attempts < max → waiting, else failed); spawn worker if old waiting jobs exist; fail jobs waiting > 30 min. 30 min, not 1 min, so Neon can sleep (free plan: 100 CU-hours/month).
+- Guards: `timeout` per function, `max_containers` (generate 2, train 1), Modal workspace budget.
+
+## 6. Live progress
+
+Worker writes `stage` + `progress` (throttled to ≤1 write/s). UI polls `GET /generations/{id}`.
+Stages: queued → starting_gpu → loading_model → generating (step n/N) → scoring → uploading → done.
+
+## 7. Errors and logging
+
+- `X-Request-Id` on every request; copied into `jobs.request_id`; logged by the worker.
+- JSON logs: pino (Next.js), structlog (Python). Fields: ts, level, msg, requestId, userId, jobId, generationId, durationMs.
+- No Sentry (D16). Unhandled errors are logged as JSON with stack traces and requestId; job failures are kept in the DB.
+- Durable error record in DB: `jobs.last_error`, `*.error_code`, `*.error_message`.
+- Error codes split into retryable (GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED, STORAGE_ERROR) and final (NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, VALIDATION).
+- Retry with backoff: `run_after = now() + 30s * 2^attempts`.
+- Users see `code` + safe message + requestId; never stack traces.
+
+## 8. Cost guards
+
+| Layer | Guard | Default |
+|---|---|---|
+| Modal | Workspace budget | $30/month |
+| Modal | `timeout` | generate 300 s, analyze 300 s, train 3600 s |
+| Modal | `max_containers` | generate 2, train 1 |
+| Modal | `scaledown_window` | 120 s |
+| App | Kill switch env `GENERATION_ENABLED` | true |
+| App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
+| App | Per user per day (invited / demo) | 50 / 5 images, 2 / 0 LoRA trainings |
+| App | Queued jobs per user | 3 |
+| App | Characters per user (invited / demo) | 5 / 1 |
+| App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤10 MB each |
+| App | Idempotency-Key on paid POSTs | 24 h |
+| Queue | max_attempts | 3 |
+| Bench | `--max-cost` flag; quick mode by default | $1 |
+| Neon | Sweeper every 30 min, not every minute | — |
+| R2 | Lifecycle rule: delete `pending_upload` leftovers after 1 day | — |
+
+## 9. Code layout
+
+```
+clipcart/
+├─ apps/
+│  └─ web/                     Next.js 16 (UI + API route handlers)
+│     ├─ src/app/              pages and /api routes
+│     ├─ src/server/           auth, db, queue, storage, modal, guards, logger
+│     ├─ src/db/               Drizzle schema + migrations
+│     └─ src/lib/              zod schemas shared by UI and API
+├─ python/                     uv workspace
+│  ├─ core/                    pipelines, face analysis, scoring (shared)
+│  ├─ worker/                  Modal app
+│  └─ bench/                   test bench CLI + prompt sets + configs
+├─ docs/
+├─ .github/workflows/
+├─ package.json  pnpm-workspace.yaml
+└─ .env.example
+```
+
+Worker and bench import the same `core`, so the bench measures exactly what production runs.
+
+## 10. Environments and secrets
+
+Three environments: local, preview, production. Separate Neon branch, R2 bucket and
+Modal environment for dev vs prod. `.env.example` committed, real `.env*` git-ignored.
+Validated at startup with zod; the app refuses to boot if one is missing.
+
+Web (Vercel env vars): `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_SECRET`,
+`BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_ACCOUNT_ID`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `MODAL_WAKE_URL`,
+`MODAL_WAKE_TOKEN`, `GENERATION_ENABLED`, `DAILY_BUDGET_USD`, `ALLOWED_EMAILS`.
+
+Worker (Modal Secret `clipcart-worker`): `DATABASE_URL`, `R2_*`, `MODAL_WAKE_TOKEN`.
+
+R2 API tokens are scoped to one bucket each.
+
+## 11. Test bench
+
+See chat design (2026-12-02). Summary:
+- 5–10 consented subjects (codes S01…), 15–20 train photos + 5 held-out photos each.
+- Versioned prompt set (~24 prompts, 8 categories), 4 fixed seeds.
+- Every method × base model on the same subjects, prompts and seeds.
+- Metrics: identity pass rate (calibrated ArcFace threshold), ArcFace/FaceNet mean,
+  face-detect rate, CLIP score, pose-copy rate, diversity, s/image, $/image.
+- 95% bootstrap confidence intervals; per-category breakdown.
+- Quick mode (~128 images, ~$0.50) for iteration; full mode for published numbers.
+- Every run stores git commit, config, prompt-set version; results in `eval_*` tables.
+
+## 12. Testing
+
+Approach to be provided by the user before building starts.
