@@ -24,7 +24,7 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 |---|---|---|
 | D0 | Scope | Above |
 | D1 | Web + API | Next.js 16 (pinned), App Router, TypeScript, on Vercel |
-| D2 | Database | Neon Postgres, pooled URL for app/worker, direct URL for migrations, US East |
+| D2 | Database | Neon Postgres, US East. One pooled `DATABASE_URL` for app, worker and migrations (Drizzle works through the pooler). Add a direct URL only if a migration fails |
 | D3 | Queue | `jobs` table + `FOR UPDATE SKIP LOCKED`, behind `addJob / takeNextJob / finishJob / failJob` |
 | D3b | Waking the worker | API calls Modal wake endpoint after insert; poll-time re-wake; Modal scheduled sweeper every 30 min (not Vercel Cron — Hobby cron runs once/day only) |
 | D4 | Live progress | Polling every 2 s → 4 s after 30 s; stop on terminal; pause on hidden tab |
@@ -324,7 +324,7 @@ Three environments: local, preview, production. Separate Neon branch (database p
 Modal environment for dev vs prod. `.env.example` committed, real `.env*` git-ignored.
 Validated at startup with zod; the app refuses to boot if one is missing.
 
-Web (Vercel env vars): `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_SECRET`,
+Web (Vercel env vars): `DATABASE_URL`, `BETTER_AUTH_SECRET`,
 `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `S3_ENDPOINT`,
 `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_URL`,
 `MODAL_WAKE_TOKEN`, `GENERATION_ENABLED`, `DAILY_BUDGET_USD`, `ALLOWED_EMAILS`.
