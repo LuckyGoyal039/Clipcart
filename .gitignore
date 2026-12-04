@@ -21,7 +21,7 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Model weights and generated outputs (live in R2 / Modal Volumes, not git)
+# Model weights and generated outputs (live in object storage / Modal Volumes, not git)
 *.safetensors
 *.ckpt
 *.onnx
