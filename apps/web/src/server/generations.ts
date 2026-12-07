@@ -109,7 +109,8 @@ export async function serializeGenerations(
             ? {
                 code: g.errorCode ?? "INTERNAL",
                 message: g.errorMessage ?? "The generation failed.",
-                retryable: RETRYABLE.has(g.errorCode ?? ""),
+                // A succeeded generation with an error is a finished partial: nothing will retry it.
+                retryable: g.status !== "succeeded" && RETRYABLE.has(g.errorCode ?? ""),
               }
             : null,
         createdAt: g.createdAt.toISOString(),
