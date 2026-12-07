@@ -73,7 +73,7 @@ export function UploadGrid({ items, onRemove }: { items: UploadItem[]; onRemove?
         <li key={it.key} className="group relative aspect-square overflow-hidden rounded-xl border border-line bg-surface animate-fade-up" data-status={it.status}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={it.previewUrl} alt={it.name} className={cn("h-full w-full object-cover transition", it.status === "uploading" && "opacity-60", it.status === "failed" && "opacity-40 grayscale")} />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2 pb-1.5 pt-6">
+          <div className="dark absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2 pb-1.5 pt-6">
             <div className="flex items-center gap-1.5 text-[11px]">
               {it.status === "resizing" && (<><Loader2 className="h-3 w-3 animate-spin text-muted" /> <span className="text-muted">Preparing…</span></>)}
               {it.status === "ready" && (<><span className="h-1.5 w-1.5 rounded-full bg-info" /> <span className="text-muted">Ready · {it.prepared ? fmtKb(it.prepared.blob.size) : ""}</span></>)}

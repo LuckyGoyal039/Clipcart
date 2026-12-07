@@ -65,12 +65,12 @@ export function CharacterPhotos({ character, onChanged }: { character: Character
                 <img src={p.thumbnailUrl} alt="" className="h-full w-full object-cover" />
               )}
               {p.id === referenceId && (
-                <Badge tone="accent" className="absolute left-1.5 top-1.5 bg-black/60 px-1.5" title="Used as the face reference">
+                <Badge tone="accent" className="dark absolute left-1.5 top-1.5 bg-black/60 px-1.5" title="Used as the face reference">
                   <Star className="h-2.5 w-2.5" /> Ref
                 </Badge>
               )}
               {p.status === "rejected" && (
-                <Badge tone="bad" className="absolute bottom-1.5 left-1.5">
+                <Badge tone="bad" className="dark absolute bottom-1.5 left-1.5">
                   {p.rejectReason ?? "Rejected"}
                 </Badge>
               )}

@@ -5,6 +5,7 @@ import { LinkButton } from "@/components/ui/button";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 import { ErrorPanel } from "@/components/error-panel";
 import { useApi } from "@/hooks/use-api";
+import { cn } from "@/lib/cn";
 import type { Character, Page } from "@/lib/api-types";
 
 export default function CharactersPage() {
@@ -58,7 +59,15 @@ export default function CharactersPage() {
                     <ImageOff className="h-6 w-6" />
                   </div>
                 )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-4 pt-14">
+                <div
+                  className={cn(
+                    "absolute inset-x-0 bottom-0 p-4 pt-14",
+                    // Over a photo the caption is always light on a dark fade; without one it uses the page colours.
+                    c.coverPhotoUrl
+                      ? "dark bg-gradient-to-t from-black/90 via-black/40 to-transparent"
+                      : "dark:bg-gradient-to-t dark:from-black/90 dark:via-black/40 dark:to-transparent",
+                  )}
+                >
                   <p className="truncate text-base font-semibold">{c.name}</p>
                   <p className="mt-0.5 text-xs text-muted">
                     {c.photos.total} photo{c.photos.total === 1 ? "" : "s"}

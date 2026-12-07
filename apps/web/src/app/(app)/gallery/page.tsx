@@ -108,7 +108,7 @@ function GalleryTile({ g }: { g: Generation }) {
       <div className="absolute left-2 top-2 flex gap-1">
         {img ? <ScoreBadge image={img} size="sm" /> : <StatusBadge gen={g} />}
       </div>
-      <div className="absolute inset-x-0 bottom-0 translate-y-1 bg-gradient-to-t from-black/90 to-transparent p-3 pt-10 opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100">
+      <div className="dark absolute inset-x-0 bottom-0 translate-y-1 bg-gradient-to-t from-black/90 to-transparent p-3 pt-10 opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100">
         <p className="line-clamp-2 text-xs leading-snug">{g.prompt}</p>
         {g.characterName && <p className="mt-1 text-[11px] text-muted">{g.characterName}</p>}
       </div>

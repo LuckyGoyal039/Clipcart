@@ -16,13 +16,24 @@ export function scoreBand(img: Pick<GeneratedImage, "faceDetected" | "scores">):
   return { label: "Looks different", tone: "bad", meaning: "This face reads as a different person from the reference photo." };
 }
 
-export function ScoreBadge({ image, className, size = "md" }: { image: GeneratedImage; className?: string; size?: "sm" | "md" }) {
+/** `overlay` (default) is the dark glass pill that sits on top of an image, in both themes. */
+export function ScoreBadge({
+  image,
+  className,
+  size = "md",
+  overlay = true,
+}: {
+  image: GeneratedImage;
+  className?: string;
+  size?: "sm" | "md";
+  overlay?: boolean;
+}) {
   const band = scoreBand(image);
   const s = image.scores.arcface;
   return (
     <Badge
       tone={band.tone}
-      className={cn("bg-black/55", size === "md" && "px-2.5 py-1 text-xs", className)}
+      className={cn(overlay ? "dark bg-black/55" : "dark:bg-black/55", size === "md" && "px-2.5 py-1 text-xs", className)}
       title={`Face match (ArcFace): ${s == null ? "n/a" : s.toFixed(2)}. ${band.meaning}`}
       data-testid="score-badge"
     >
@@ -42,7 +53,7 @@ export function ScoreExplainer({ image }: { image: GeneratedImage }) {
     <div className="rounded-2xl border border-line bg-bg-elev p-4" data-testid="score-explainer">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-wider text-muted">Face match</span>
-        <ScoreBadge image={image} size="sm" />
+        <ScoreBadge image={image} size="sm" overlay={false} />
       </div>
       <div className="relative mt-4 h-2 rounded-full bg-surface-2">
         <div className={cn("h-full rounded-full transition-all duration-700", color)} style={{ width: `${pct}%` }} />

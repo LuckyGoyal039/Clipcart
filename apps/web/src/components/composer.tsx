@@ -111,7 +111,7 @@ export function Composer({
   const preset = PRESETS.find((p) => p.w === draft.settings.width && p.h === draft.settings.height);
 
   return (
-    <div className="rounded-3xl border border-line-strong bg-surface p-4 shadow-2xl shadow-black/30 md:p-5" data-testid="composer">
+    <div className="rounded-3xl border border-line-strong bg-surface p-4 shadow-xl shadow-black/[0.05] dark:shadow-2xl dark:shadow-black/30 md:p-5" data-testid="composer">
       <div className="relative">
         <Textarea
           rows={3}

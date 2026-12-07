@@ -13,7 +13,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         <Link href="/" className="mb-10 flex justify-center">
           <Logo className="text-lg" />
         </Link>
-        <div className="rounded-3xl border border-line bg-surface/80 p-7 shadow-2xl shadow-black/40 backdrop-blur">{children}</div>
+        <div className="rounded-3xl border border-line bg-surface/80 p-7 shadow-xl shadow-black/[0.06] dark:shadow-2xl dark:shadow-black/40 backdrop-blur">{children}</div>
       </div>
     </div>
   );
