@@ -209,3 +209,21 @@ def test_analyze_lock_matches_the_web_app():
     from clipcart_local.photos_db import LOCK_SQL
 
     assert "pg_advisory_xact_lock(hashtext('analyze:' ||" in LOCK_SQL
+
+
+def test_reference_rule_is_the_same_string_in_the_web_app():
+    """Rule A7 in two places: the web app's isReference / referencePhotoId use these exact strings."""
+    ts = (REPO_ROOT / "apps" / "web" / "src" / "server" / "photo-analysis.ts").read_text(encoding="utf-8")
+    assert f'REFERENCE_WHERE_SQL = "{REFERENCE_WHERE}"' in ts
+    assert f'REFERENCE_ORDER_SQL = "{REFERENCE_ORDER}"' in ts
+    assert "hashtext(${\"analyze:\" + characterId})" in ts  # same advisory lock key as photos_db.LOCK_SQL
+
+
+def test_reject_reasons_match_the_web_schema_and_openapi():
+    from clipcart_core.photo_analysis import REJECT_REASONS
+
+    schema = (REPO_ROOT / "apps" / "web" / "src" / "db" / "schema.ts").read_text(encoding="utf-8")
+    check = "IN (" + ",".join(f"'{r}'" for r in REJECT_REASONS) + ")"
+    assert check in schema
+    openapi = (REPO_ROOT / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8")
+    assert "enum: [" + ", ".join(REJECT_REASONS) + ", null]" in openapi

@@ -1,17 +1,19 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { characterPhotos } from "@/db/schema";
 import { MAX_PHOTO_BYTES, completeUploadsSchema } from "@/lib/schemas";
-import { getOwnedCharacter, serializePhoto } from "@/server/characters";
+import { getOwnedCharacter, serializePhotos } from "@/server/characters";
 import { db } from "@/server/db";
 import { ApiError, authed, json, readJson, uuidParam } from "@/server/http";
+import { currentAnalysisJob, enqueueAnalysis } from "@/server/photo-analysis";
 import { headObject } from "@/server/storage";
 
 /**
  * Step 2: confirm uploads. HEADs each object (exists, size within limit and as declared,
- * same content type) and marks the photo `uploaded`. The face check (analyze_photos job)
- * is not queued yet: the local worker only handles `generate` today, so jobId is null.
+ * same content type), marks the photo `uploaded` and queues the face check (one
+ * analyze_photos job per character, reused while it waits) in the same transaction.
+ * Repeating the call is idempotent: same jobId, no new job.
  */
-export const POST = authed(async ({ user, params, req }) => {
+export const POST = authed(async ({ user, params, req, requestId }) => {
   const c = await getOwnedCharacter(user.id, uuidParam(params.characterId, "Character"));
   const body = await readJson(req, completeUploadsSchema);
   const ids = [...new Set(body.photoIds)];
@@ -50,23 +52,34 @@ export const POST = authed(async ({ user, params, req }) => {
       errors: problems.map(({ path, message }) => ({ path, message })),
     });
   }
-  if (confirmed.length > 0) {
-    await db
-      .update(characterPhotos)
-      .set({ status: "uploaded" })
-      .where(
-        and(
-          eq(characterPhotos.status, "pending_upload"),
-          inArray(
-            characterPhotos.id,
-            confirmed.map((x) => x.id),
-          ),
-        ),
-      );
-  }
+  const jobId = await db.transaction(async (tx) => {
+    const marked =
+      confirmed.length > 0
+        ? await tx
+            .update(characterPhotos)
+            .set({ status: "uploaded" })
+            .where(
+              and(
+                eq(characterPhotos.status, "pending_upload"),
+                inArray(
+                  characterPhotos.id,
+                  confirmed.map((x) => x.id),
+                ),
+              ),
+            )
+            .returning({ id: characterPhotos.id })
+        : [];
+    if (marked.length > 0) {
+      return enqueueAnalysis(tx, c.id, { requestId, reason: "upload", photoIds: marked.map((m) => m.id) });
+    }
+    // Nothing new (a repeated call): report the job that is already checking these photos.
+    return (await currentAnalysisJob(tx, c.id)) ?? (rows.some((r) => r.status === "uploaded")
+      ? enqueueAnalysis(tx, c.id, { requestId, reason: "upload" })
+      : null);
+  });
   const fresh = await db
     .select()
     .from(characterPhotos)
     .where(and(eq(characterPhotos.characterId, c.id), inArray(characterPhotos.id, ids)));
-  return json({ jobId: null, photos: await Promise.all(fresh.map(serializePhoto)) }, 202);
+  return json({ jobId, photos: await serializePhotos(c.id, fresh) }, 202);
 });
