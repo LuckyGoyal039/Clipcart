@@ -18,6 +18,7 @@ import {
 } from "@/server/http";
 import { log } from "@/server/log";
 import { newestFirst, olderThan } from "@/server/pagination";
+import { scheduleWake } from "@/server/wake";
 
 export const GET = authed(async ({ req, user }) => {
   const q = parseQuery(req, listGenerationsQuerySchema);
@@ -140,6 +141,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
   });
 
   log.info("generation_queued", { requestId, userId: user.id, generationId: created.gen.id, jobId: created.jobId });
+  scheduleWake(created.gen.id, requestId, "created");
   const [out] = await serializeGenerations([created.gen], { withQueuePosition: true });
   return json(out, 202, { Location: `/api/v1/generations/${created.gen.id}` });
 });

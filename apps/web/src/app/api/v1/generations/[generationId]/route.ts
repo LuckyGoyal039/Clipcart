@@ -5,10 +5,12 @@ import { getOwnedGeneration, serializeGenerations } from "@/server/generations";
 import { ApiError, authed, json, noContent, uuidParam } from "@/server/http";
 import { log } from "@/server/log";
 import { deletePrefix, keys } from "@/server/storage";
+import { maybeRewake } from "@/server/wake";
 
 /** Live progress endpoint: the UI polls this every 2 s (4 s after 30 s). Never cached. */
-export const GET = authed(async ({ user, params }) => {
+export const GET = authed(async ({ user, params, requestId }) => {
   const g = await getOwnedGeneration(user.id, uuidParam(params.generationId, "Generation"));
+  await maybeRewake(g, requestId);
   const [out] = await serializeGenerations([g], { withQueuePosition: true });
   return json(out);
 });
