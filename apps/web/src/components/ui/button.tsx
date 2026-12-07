@@ -5,8 +5,8 @@ import type { ComponentProps } from "react";
 
 const variants = {
   primary:
-    "bg-accent text-accent-fg hover:brightness-110 shadow-[0_0_0_1px_rgba(255,106,61,0.4),0_8px_30px_-8px_rgba(255,106,61,0.6)]",
-  secondary: "bg-surface-2 text-fg border border-line-strong hover:bg-[#23232e]",
+    "bg-accent text-accent-fg hover:brightness-110 shadow-[var(--accent-shadow)]",
+  secondary: "bg-surface-2 text-fg border border-line-strong hover:bg-surface-hover",
   ghost: "text-muted hover:text-fg hover:bg-surface-2",
   danger: "bg-transparent text-bad border border-bad/40 hover:bg-bad/10",
 } as const;
