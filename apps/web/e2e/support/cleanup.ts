@@ -1,7 +1,8 @@
 /**
  * Test data cleanup. Test users are tagged by email (e2e-*@test.clipcart.local). Deleting a user
- * cascades to characters, photos, generations and images; waiting jobs of those generations are
- * retired first so the worker never picks them up, and stored files under u/{userId}/ are removed.
+ * cascades to characters, photos, generations and images; waiting jobs of those generations (and
+ * the analyze jobs of their characters) are retired first so no worker picks them up, and stored
+ * files under u/{userId}/ are removed.
  */
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
@@ -23,6 +24,10 @@ export async function deleteTestUsers(emails?: string[]): Promise<number> {
       update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
       where status = 'waiting' and payload->>'generationId' in (
         select id::text from generations where user_id in ${sql(ids)})`;
+    await sql`
+      update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
+      where type = 'analyze_photos' and status in ('waiting', 'running') and payload->>'characterId' in (
+        select id::text from characters where user_id in ${sql(ids)})`;
     for (const id of ids) {
       try {
         await deletePrefix(`u/${id}/`);
