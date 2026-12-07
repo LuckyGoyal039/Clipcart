@@ -71,7 +71,7 @@ export default function CharactersPage() {
                   <p className="truncate text-base font-semibold">{c.name}</p>
                   <p className="mt-0.5 text-xs text-muted">
                     {c.photos.total} photo{c.photos.total === 1 ? "" : "s"}
-                    {c.readiness.canUseInstantId ? " · ready to generate" : " · add a photo"}
+                    {c.readiness.canUseInstantId ? " · ready to generate" : c.readiness.state === "analyzing" ? " · checking photos" : " · needs a clear photo"}
                   </p>
                 </div>
               </Link>

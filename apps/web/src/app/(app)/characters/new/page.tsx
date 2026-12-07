@@ -48,7 +48,7 @@ export default function NewCharacterPage() {
         setBusy(null);
         return;
       }
-      toast.success(`${character.name} is ready`, { description: `${photos.length} photo${photos.length === 1 ? "" : "s"} uploaded.` });
+      toast.success(`${character.name} was created`, { description: `${photos.length} photo${photos.length === 1 ? "" : "s"} uploaded. Checking the faces now.` });
       router.push(`/characters/${character.id}`);
     } catch (err) {
       toastError(err);
@@ -62,7 +62,7 @@ export default function NewCharacterPage() {
         <ArrowLeft className="h-4 w-4" /> Characters
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">New character</h1>
-      <p className="mt-1.5 text-sm text-muted">Name them, confirm consent, and add a few photos. The first photo is used as the face reference.</p>
+      <p className="mt-1.5 text-sm text-muted">Name them, confirm consent, and add a few photos. Photos are checked automatically; the best accepted photo is used as the face reference.</p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_280px]">
         <div className="space-y-6">
@@ -137,7 +137,7 @@ export default function NewCharacterPage() {
               ))}
             </ul>
             <p className="mt-4 text-xs leading-relaxed text-subtle">
-              One photo is enough to start. More photos will matter once face checks and LoRA training land.
+              Photos are checked automatically for one clear face of the same person. One accepted photo is enough to start; LoRA training needs 10.
             </p>
           </Card>
           <Button type="submit" size="lg" className="w-full" disabled={!canSubmit} loading={busy !== null} data-testid="create-character">

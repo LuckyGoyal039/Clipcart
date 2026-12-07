@@ -71,7 +71,7 @@ export function Composer({
 
   const seedNum = draft.seed.trim() === "" ? null : Number(draft.seed);
   const seedInvalid = seedNum != null && (!Number.isInteger(seedNum) || seedNum < 0 || seedNum > MAX_SEED);
-  const notReady = !character ? "Pick a character" : !character.readiness.canUseInstantId ? "This character needs a photo first" : null;
+  const notReady = !character ? "Pick a character" : character.readiness.canUseInstantId ? null : character.readiness.state === "analyzing" ? "Photos are still being checked" : "This character needs an accepted photo first";
   const blocked = disabledReason ?? notReady;
   const canSubmit = !blocked && draft.prompt.trim().length > 0 && !seedInvalid && !submitting;
 
