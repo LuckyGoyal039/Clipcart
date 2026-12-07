@@ -34,6 +34,15 @@ IP_ADAPTER_FILE: Final[str] = "instantid/ip-adapter.bin"
 
 OnStep = Callable[[int, int], None]
 
+# Low-VRAM placement modes (the laptop GPU has 6 GB; SDXL UNet + ControlNet in fp16 need ~7.7 GB).
+#   none        whole pipeline on `device` (Modal A10, 24 GB)
+#   model       diffusers model CPU offload: one whole model on the GPU at a time
+#   group       diffusers group offload, leaf level, CUDA stream prefetch, pinned on the fly
+#               (RTX 4050 6 GB, 768x768, 25 steps: ~64 s warm, peak ~1.6 GB allocated)
+#   sequential  diffusers sequential CPU offload: lowest VRAM, slowest
+Offload = Literal["none", "model", "group", "sequential"]
+OFFLOAD_MODES: Final[tuple[str, ...]] = ("none", "model", "group", "sequential")
+
 
 @runtime_checkable
 class Engine(Protocol):
@@ -127,8 +136,44 @@ def instantid_pipeline_class() -> Any:
     return _PIPELINE_CLASS
 
 
+def _check_offload(offload: str, device: str) -> None:
+    if offload not in OFFLOAD_MODES:
+        raise ValueError(f"offload must be one of {OFFLOAD_MODES}, got {offload!r}")
+    if offload != "none" and str(device).startswith("cpu"):
+        raise ValueError("offload needs an accelerator device (cuda), not cpu")
+
+
+def _apply_offload(pipe: Any, device: str, offload: str) -> None:
+    """Install the diffusers offload hooks, then pin the InstantID image projector on `device`.
+
+    `image_proj_model` is a plain attribute of the vendored pipeline, not a registered component, so no
+    offload hook manages it; the vendored `_encode_prompt_image_emb` moves the embedding to the
+    execution device and calls it, so it must live there (it is small: ~60 MB in fp16).
+    """
+    import torch
+
+    if offload == "model":
+        pipe.enable_model_cpu_offload(device=device)
+    elif offload == "group":
+        pipe.enable_group_offload(
+            onload_device=torch.device(device),
+            offload_device=torch.device("cpu"),
+            offload_type="leaf_level",
+            use_stream=True,
+            # Pre-pinning all ~9 GB of weights fails on Windows (CUDA OOM in cudaHostAlloc); pin per group.
+            low_cpu_mem_usage=True,
+        )
+    elif offload == "sequential":
+        pipe.enable_sequential_cpu_offload(device=device)
+    proj = getattr(pipe, "image_proj_model", None)
+    if proj is not None:
+        proj.to(device)
+
+
 class SdxlInstantIdEngine:
     """Owns one loaded StableDiffusionXLInstantIDPipeline. Not thread-safe (one call at a time)."""
+
+    offload: str = "none"
 
     def __init__(self, pipe: Any, device: str, base_attn_processors: dict[str, Any]) -> None:
         self.pipe = pipe
@@ -143,8 +188,13 @@ class SdxlInstantIdEngine:
         models_dir: Path,
         device: Literal["cuda", "cpu"],
         dtype: Any = "float16",
+        offload: Offload = "none",
     ) -> SdxlInstantIdEngine:
-        """Load from explicit local paths only (local_files_only=True; never downloads)."""
+        """Load from explicit local paths only (local_files_only=True; never downloads).
+
+        `offload` picks a low-VRAM placement (see OFFLOAD_MODES); "none" keeps the M0 behaviour.
+        """
+        _check_offload(offload, device)
         from diffusers import AutoencoderKL, ControlNetModel
 
         models_dir = Path(models_dir)
@@ -166,18 +216,28 @@ class SdxlInstantIdEngine:
             local_files_only=True,
             add_watermarker=False,
         )
-        return cls.from_pipeline(pipe, models_dir / IP_ADAPTER_FILE, device)
+        return cls.from_pipeline(pipe, models_dir / IP_ADAPTER_FILE, device, offload=offload)
 
     @classmethod
-    def from_pipeline(cls, pipe: Any, ip_adapter_path: Path, device: str) -> SdxlInstantIdEngine:
+    def from_pipeline(
+        cls, pipe: Any, ip_adapter_path: Path, device: str, offload: Offload = "none"
+    ) -> SdxlInstantIdEngine:
         """Wrap an already-built (unpatched) InstantID pipeline and load the IP adapter into it."""
-        pipe.to(device)
+        _check_offload(offload, device)
+        if offload == "none":
+            pipe.to(device)
         # Snapshot BEFORE the vendored loader swaps processors (M4 prompt_only restores these).
         base = dict(pipe.unet.attn_processors)
         # Vendored loader: torch.load(path, map_location="cpu") -> weights_only=True on torch >= 2.6.
+        # With offload the pipeline is still on the CPU here, so the IP processors (UNet submodules)
+        # get the offload hooks below together with the rest of the UNet.
         pipe.load_ip_adapter_instantid(str(ip_adapter_path))
+        if offload != "none":
+            _apply_offload(pipe, device, offload)
         pipe.set_progress_bar_config(disable=True)
-        return cls(pipe, device, base)
+        engine = cls(pipe, device, base)
+        engine.offload = offload
+        return engine
 
     # ------------------------------------------------------------- processors
     @property
@@ -213,6 +273,8 @@ class SdxlInstantIdEngine:
         if self.device == "cuda" and torch.cuda.is_available():
             out["gpuName"] = torch.cuda.get_device_name(0)
             out["peakVramMb"] = int(torch.cuda.max_memory_allocated() // (1024 * 1024))
+        if self.offload != "none":
+            out["offload"] = self.offload
         return out
 
     # ----------------------------------------------------------------- generate
