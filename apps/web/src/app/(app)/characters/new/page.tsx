@@ -70,6 +70,7 @@ export default function NewCharacterPage() {
             <Field label="Name" htmlFor="char-name" hint={`${name.length}/60`}>
               <Input
                 id="char-name"
+                data-testid="character-name-input"
                 value={name}
                 maxLength={60}
                 onChange={(e) => setName(e.target.value)}

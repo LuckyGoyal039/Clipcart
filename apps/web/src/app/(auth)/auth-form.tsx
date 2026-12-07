@@ -46,15 +46,16 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       </div>
       {mode === "sign-up" && (
         <Field label="Name" htmlFor="name">
-          <Input id="name" name="name" autoComplete="name" placeholder="Your name" maxLength={60} />
+          <Input id="name" name="name" data-testid="auth-name" autoComplete="name" placeholder="Your name" maxLength={60} />
         </Field>
       )}
       <Field label="Email" htmlFor="email">
-        <Input id="email" name="email" type="email" autoComplete="email" required placeholder="you@example.com" />
+        <Input id="email" name="email" data-testid="auth-email" type="email" autoComplete="email" required placeholder="you@example.com" />
       </Field>
       <Field label="Password" htmlFor="password" hint={mode === "sign-up" ? "8+ characters" : undefined}>
         <Input
           id="password"
+          data-testid="auth-password"
           name="password"
           type="password"
           required
@@ -68,7 +69,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           {error}
         </p>
       )}
-      <Button type="submit" className="w-full" size="lg" loading={loading}>
+      <Button type="submit" className="w-full" size="lg" loading={loading} data-testid="auth-submit">
         {mode === "sign-up" ? "Create account" : "Sign in"}
       </Button>
       <p className="text-center text-sm text-muted">

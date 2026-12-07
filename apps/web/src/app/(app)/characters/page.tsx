@@ -47,6 +47,7 @@ export default function CharactersPage() {
             <li key={c.id} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
               <Link
                 href={`/characters/${c.id}`}
+                data-testid="character-card"
                 className="group relative block aspect-[4/5] overflow-hidden rounded-2xl border border-line bg-surface transition hover:border-line-strong"
               >
                 {c.coverPhotoUrl ? (
