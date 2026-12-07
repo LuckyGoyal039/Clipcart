@@ -258,7 +258,21 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
 - `wake`: checks bearer token, calls `run_worker.spawn()`, returns 202.
 - `run_worker`: loop `takeNextJob → process → finishJob/failJob` until queue empty, then return. Container stays warm for `scaledown_window`.
 - `sweep` every 30 min: reset `running` jobs with `locked_at` older than timeout (attempts < max → waiting, else failed); spawn worker if old waiting jobs exist; fail jobs waiting > 30 min. 30 min, not 1 min, so Neon can sleep (free plan: 100 CU-hours/month).
-- Guards: `timeout` per function, `max_containers` (generate 2, train 1), Modal workspace budget.
+- Guards: `timeout` per function, `max_containers` (generate 1, train 1), Modal workspace budget.
+- M3 as built (`python/worker/src/clipcart_worker/cloud_app.py` + `cloud/`, locked behind Gate G until the
+  card is added; switch-over steps in [runbooks/modal-cutover.md](runbooks/modal-cutover.md)):
+  - `run_worker` reuses the laptop worker's code (`clipcart_local.worker.run_loop` / `process_job`) by import, so
+    both workers run every job the same way. Models load lazily inside the call, once per container (not in
+    `@modal.enter()`), after `weights.check_ready`; a load failure opens a breaker stored in the Modal Dict
+    `clipcart-worker-state` (6 h for missing weights, 15 min otherwise) and never fails a job.
+  - Jobs claimed on Modal have `locked_by = 'modal:<task>:<pid>'`; the sweep only resets `modal:` generate jobs,
+    never the laptop's, and fails jobs still waiting 30 min after `run_after` (retry backoff is safe).
+  - Ledger rule: one `usage_events` row (`kind = 'generate'`) per attempt (success, retry, failure, skip,
+    cancellation), plus container overhead rows with `job_id` and `user_id` NULL (boot estimate, idle, 120 s
+    scaledown tail). On a final state `generations.cost_usd` and `jobs.result.costUsd` are the same sum of the
+    job's rows; `jobs.result.pipeline = 'modal'`. The budget is checked before every claim.
+  - `wake` and `sweep` run on a light CPU image (stdlib + psycopg only); they fail open with one spawn when the
+    DB is unreachable (safe because `run_worker` has `max_containers = 1`).
 
 ## 6. Live progress
 
@@ -281,7 +295,7 @@ Stages: queued → starting_gpu → loading_model → generating (step n/N) → 
 |---|---|---|
 | Modal | Workspace budget | $30/month |
 | Modal | `timeout` | generate 300 s, analyze 300 s, train 3600 s |
-| Modal | `max_containers` | generate 2, train 1 |
+| Modal | `max_containers` | generate 1 (M3: one A10 drains the queue serially; extra wakes queue as inputs), train 1 |
 | Modal | `scaledown_window` | 120 s |
 | App | Kill switch env `GENERATION_ENABLED` | true |
 | App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
@@ -326,10 +340,16 @@ Validated at startup with zod; the app refuses to boot if one is missing.
 
 Web (Vercel env vars): `DATABASE_URL`, `BETTER_AUTH_SECRET`,
 `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `S3_ENDPOINT`,
-`S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_URL`,
+`S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `WORKER_MODE`, `MODAL_WAKE_URL`,
 `MODAL_WAKE_TOKEN`, `GENERATION_ENABLED`, `DAILY_BUDGET_USD`, `ALLOWED_EMAILS`.
 
-Worker (Modal Secret `clipcart-worker`): `DATABASE_URL`, `S3_*`, `MODAL_WAKE_TOKEN`.
+Web also reads `WORKER_MODE` (`local` = the laptop worker polls, default; `modal` = the API wakes the Modal
+worker). In modal mode `MODAL_WAKE_URL` (https, or http on loopback) and `MODAL_WAKE_TOKEN` (32+ chars) are
+required at boot; in local mode they may be empty.
+
+Worker (Modal Secret `clipcart-dev`; `clipcart-prod` later): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,
+`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_TOKEN`, `DAILY_BUDGET_USD` (same value
+as the web app's).
 
 Storage credentials are scoped to one branch: the `dev` credential cannot touch `main` (prod).
 The worker only needs read + write; nothing gets delete-bucket rights it doesn't need.
