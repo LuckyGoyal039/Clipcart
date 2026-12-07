@@ -3,7 +3,7 @@
 Patterns borrowed from AI image tools (Higgsfield's image studio and Soul ID flow, plus common
 Midjourney / Leonardo / Krea conventions and write-ups on generation loading states). Only
 layout and interaction ideas were borrowed. ClipCart keeps its own name, wordmark, colours
-(ink black with an ember-orange accent) and copy.
+(ember-orange accent on warm off-white, or on ink black in the dark theme) and copy.
 
 - **Identity is an input you choose.** As in Higgsfield's "Character" picker, the composer opens
   with a row of character avatars, so you pick the face before you write the prompt.
@@ -29,3 +29,8 @@ layout and interaction ideas were borrowed. ClipCart keeps its own name, wordmar
 - **Upload flow with per-file status.** A large drag-and-drop zone leads to a thumbnail grid.
   Each file shows its status (resizing, uploading with a progress bar, uploaded, failed),
   photo tips are shown next to the dropzone, and the consent statement is plain and explicit.
+- **Light by default, dark on request.** Light is the default for everyone (the OS setting is
+  ignored); a sun/moon toggle sits in the landing header, on the auth pages and next to the user
+  card. Both palettes are CSS variables in `globals.css` (light on `:root`, dark on `.dark`), so
+  components never pick colours per theme. Text and badges over photos put `.dark` on their own
+  element and stay light-on-dark in both themes.
