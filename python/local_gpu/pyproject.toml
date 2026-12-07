@@ -117,8 +117,9 @@ minversion = "8.0"
 testpaths = ["tests"]
 timeout = 120
 timeout_method = "thread"
-addopts = "-ra --strict-markers -p no:cacheprovider -m \"not integration and not gpu\""
+addopts = "-ra --strict-markers -p no:cacheprovider -m \"not integration and not gpu and not db\""
 markers = [
     "integration: real run against the dev DB + object storage + GPU (opt-in: -m integration)",
     "gpu: needs the CUDA GPU and local models (opt-in: -m gpu)",
+    "db: real SQL against the dev DB, own tagged rows only, no GPU (opt-in: -m db)",
 ]
