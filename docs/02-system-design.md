@@ -264,6 +264,8 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
 
 Worker writes `stage` + `progress` (throttled to ≤1 write/s). UI polls `GET /generations/{id}`.
 Stages: queued → starting_gpu → loading_model → generating (step n/N) → scoring → uploading → done.
+Several images (`numImages` 2-4) run one after another, seed `seed + i`: image k of n owns 1/n of the `generating` bar, and only the last image reports scoring/uploading, so neither the value nor the stage label goes back. Each image is saved (row + objects) as soon as it is made; a retry only makes the missing positions.
+Partial rule: the loop stops at the first failed image. Retryable with attempts left → back to `waiting`, saved images kept; otherwise with ≥1 image → `succeeded` with `error_code` set and "Made k of n images. …" as the message; with none → `failed` as before.
 
 ## 7. Errors and logging
 
@@ -285,8 +287,8 @@ Stages: queued → starting_gpu → loading_model → generating (step n/N) → 
 | Modal | `scaledown_window` | 120 s |
 | App | Kill switch env `GENERATION_ENABLED` | true |
 | App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
-| App | Per user per day (invited / demo) | 50 / 5 images, 2 / 0 LoRA trainings |
-| App | Queued jobs per user | 3 |
+| App | Per user per day (invited / demo) | 50 / 5 images (counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 / 0 LoRA trainings |
+| App | Queued jobs per user | 3 generations and 8 images (queued + running) |
 | App | Characters per user (invited / demo) | 5 / 1 |
 | App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
 | App | Idempotency-Key on paid POSTs | 24 h |
