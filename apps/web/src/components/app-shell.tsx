@@ -3,6 +3,7 @@ import { Images, LogOut, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 
@@ -54,12 +55,15 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
               <p className="truncate text-xs text-subtle">{user.email}</p>
             </div>
           </div>
-          <button
-            onClick={onSignOut}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg py-1.5 text-xs text-muted transition hover:bg-surface-2 hover:text-fg"
-          >
-            <LogOut className="h-3.5 w-3.5" /> Sign out
-          </button>
+          <div className="mt-3 flex items-center gap-1">
+            <button
+              onClick={onSignOut}
+              className="flex h-8 flex-1 items-center justify-center gap-2 rounded-lg text-xs text-muted transition hover:bg-surface-2 hover:text-fg"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign out
+            </button>
+            <ThemeToggle className="h-8 w-8" />
+          </div>
         </div>
       </aside>
 
@@ -77,6 +81,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
                 <n.icon className="h-4 w-4" />
               </Link>
             ))}
+            <ThemeToggle testId="theme-toggle-mobile" />
             <button aria-label="Sign out" onClick={onSignOut} className="grid h-9 w-9 place-items-center rounded-lg text-muted">
               <LogOut className="h-4 w-4" />
             </button>

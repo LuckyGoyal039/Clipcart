@@ -1,6 +1,7 @@
 import { ArrowRight, Fingerprint, Gauge, ScanFace } from "lucide-react";
 import { LinkButton } from "@/components/ui/button";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { getSession } from "@/server/auth";
 
 export default async function Landing() {
@@ -10,6 +11,7 @@ export default async function Landing() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <Logo />
         <nav className="flex items-center gap-2">
+          <ThemeToggle />
           {session ? (
             <LinkButton href="/create" size="sm">
               Open studio <ArrowRight className="h-3.5 w-3.5" />
