@@ -98,3 +98,32 @@ prints `worstCaseCostUsd`) without `--confirm-spend`.
 `uv export --frozen --package clipcart-worker --no-dev --no-emit-workspace --no-emit-package modal -o worker/requirements.modal.txt`
 (a T0 test fails if it drifts). Licences: see `THIRD_PARTY_NOTICES.md` (InstantID checkpoints and
 insightface models are research / non-commercial only).
+
+## Web app (`apps/web`)
+
+Next.js 16 (App Router) + Better Auth (email + password) + Drizzle on Neon Postgres + Neon Object
+Storage. Secrets are read from `CLIPCART_ENV_FILE`, or `<repo root>/.env.local` when unset, and
+validated with zod at startup.
+
+```bash
+pnpm install
+pnpm --filter web db:migrate          # apply Drizzle migrations to DATABASE_URL
+pnpm --filter web dev                 # http://localhost:3000
+pnpm --filter web build
+```
+
+From a git worktree, point at the main checkout's env file first, e.g.
+`export CLIPCART_ENV_FILE="/c/path/to/clipcart/.env.local"`.
+
+Tests (Playwright; starts `pnpm dev` if nothing is listening on :3000):
+
+```bash
+pnpm --filter web exec playwright install chromium   # once
+pnpm --filter web test:e2e        # API tests + quick UI flow (no GPU worker needed)
+pnpm --filter web test:e2e:full   # full flow: waits up to 12 min for the GPU worker's image
+pnpm --filter web e2e:cleanup     # delete any leftover e2e-*@test.clipcart.local users
+```
+
+Test users get `@test.clipcart.local` emails; the Playwright web server adds that domain to the
+generation allowlist (`CLIPCART_EXTRA_ALLOWED_EMAILS`). If you start the dev server yourself
+for tests, set `CLIPCART_EXTRA_ALLOWED_EMAILS=@test.clipcart.local` too.

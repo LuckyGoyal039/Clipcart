@@ -13,9 +13,9 @@ import { parseEnv } from "node:util";
 let loadedFrom: string | null | undefined;
 
 export function findRepoRoot(start = process.cwd()): string {
-  let dir = path.resolve(start);
+  let dir = path.resolve(/*turbopackIgnore: true*/ start);
   for (;;) {
-    if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
+    if (fs.existsSync(/*turbopackIgnore: true*/ path.join(dir, "pnpm-workspace.yaml"))) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) return path.resolve(start, "../..");
     dir = parent;
@@ -30,11 +30,11 @@ export function envFilePath(): string {
 export function loadEnvFile(): string | null {
   if (loadedFrom !== undefined) return loadedFrom;
   const file = envFilePath();
-  if (!fs.existsSync(file)) {
+  if (!fs.existsSync(/*turbopackIgnore: true*/ file)) {
     loadedFrom = null;
     return null;
   }
-  const values = parseEnv(fs.readFileSync(file, "utf8"));
+  const values = parseEnv(fs.readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
   for (const [key, value] of Object.entries(values)) {
     if (process.env[key] === undefined) process.env[key] = value;
   }
