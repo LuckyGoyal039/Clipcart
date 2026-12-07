@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
 import { fmtDuration, isActive, useElapsed, useGeneration } from "@/hooks/use-generation";
 import { api, toastError } from "@/lib/api";
-import type { Generation, GenerationStage } from "@/lib/api-types";
+import { FACE_METHOD_LABEL, type Generation, type GenerationStage } from "@/lib/api-types";
 import { cn } from "@/lib/cn";
 
 export const STAGES: { id: GenerationStage; label: string }[] = [
@@ -56,8 +56,16 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
           : "Next in line. Usually 1-4 min on the local GPU."
       : elapsed > 240
         ? "Taking longer than usual. The GPU is still working on it."
-        : "Usually 1-4 min on the local GPU. You can leave this page; it keeps going.";
+        : `Usually 1-4 min${gen.numImages > 1 ? " per image" : ""} on the local GPU. You can leave this page; it keeps going.`;
   const width = gen.status === "queued" ? 3 : Math.max(5, gen.progress);
+  const n = gen.numImages;
+  const current = Math.min(gen.images.length + 1, n); // the image being made now
+  const label =
+    gen.status === "queued" && gen.images.length > 0
+      ? "Retrying the remaining images"
+      : gen.stage === "generating" && n > 1
+        ? `Generating · image ${current} of ${n}${gen.progress > 0 ? ` · ${gen.progress}%` : ""}`
+        : `${STAGES[Math.min(idx, STAGES.length - 1)].label}${gen.stage === "generating" && gen.progress > 0 ? ` · ${gen.progress}%` : ""}`;
 
   return (
     <div className="space-y-4" data-testid="live-progress" data-status={gen.status} data-stage={gen.stage}>
@@ -68,8 +76,7 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
           </span>
           <span className="text-sm font-medium" data-testid="stage-label">
-            {STAGES[Math.min(idx, STAGES.length - 1)].label}
-            {gen.stage === "generating" && gen.progress > 0 ? ` · ${gen.progress}%` : ""}
+            {label}
           </span>
           {gen.status === "queued" && gen.queuePosition != null && (
             <Badge tone="info" data-testid="queue-position">#{gen.queuePosition} in queue</Badge>
@@ -109,11 +116,64 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
   );
 }
 
-function ImageFrame({ gen, children, className }: { gen: Generation; children: React.ReactNode; className?: string }) {
+function ImageFrame({ gen, children, className, ...rest }: { gen: Generation; children: React.ReactNode; className?: string } & React.ComponentProps<"div">) {
   const { width, height } = gen.settings;
   return (
-    <div className={cn("relative overflow-hidden rounded-2xl border border-line bg-bg-elev", className)} style={{ aspectRatio: `${width} / ${height}` }}>
+    <div className={cn("relative overflow-hidden rounded-2xl border border-line bg-bg-elev", className)} style={{ aspectRatio: `${width} / ${height}` }} {...rest}>
       {children}
+    </div>
+  );
+}
+
+/** Best ArcFace score over the images made (null when none has a face). */
+export function bestScore(gen: Pick<Generation, "images">): number | null {
+  const s = gen.images.map((i) => i.scores.arcface).filter((v): v is number => v != null);
+  return s.length ? Math.max(...s) : null;
+}
+
+/** numImages > 1: one cell per position, in order. Thumbnails here (saves egress); a click opens full size. */
+function ResultsGrid({ gen }: { gen: Generation }) {
+  const active = isActive(gen);
+  const byPos = new Map(gen.images.map((i) => [i.position, i]));
+  return (
+    <div className="grid grid-cols-2 gap-2" data-testid="results-grid">
+      {Array.from({ length: gen.numImages }, (_, p) => {
+        const img = byPos.get(p);
+        if (img)
+          return (
+            <ImageFrame key={p} gen={gen} className="rounded-xl">
+              <a href={img.url} target="_blank" rel="noreferrer" className="block h-full w-full" data-testid="result-image" data-position={p} aria-label={`Image ${p + 1}, full size`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={img.thumbnailUrl} alt={`${gen.prompt} (${p + 1})`} className="h-full w-full animate-reveal object-cover" />
+              </a>
+              <div className="pointer-events-none absolute left-2 top-2">
+                <ScoreBadge image={img} size="sm" className="whitespace-nowrap" />
+              </div>
+            </ImageFrame>
+          );
+        return active ? (
+          <ImageFrame key={p} gen={gen} className="rounded-xl" data-testid="result-pending" data-position={p}>
+            <div className="shimmer absolute inset-0 grid place-items-center">
+              <Loader2 className="h-5 w-5 animate-spin text-accent/70" />
+            </div>
+          </ImageFrame>
+        ) : (
+          <ImageFrame key={p} gen={gen} className="rounded-xl border-dashed" data-testid="result-missing" data-position={p}>
+            <div className="absolute inset-0 grid place-items-center text-xs text-subtle">Not made</div>
+          </ImageFrame>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A succeeded generation that made fewer images than asked (the worker records why). */
+export function PartialNotice({ gen }: { gen: Generation }) {
+  if (gen.status !== "succeeded" || !gen.error) return null;
+  return (
+    <div className="rounded-2xl border border-warn/25 bg-warn/5 p-4" role="status" data-testid="partial-notice">
+      <p className="text-sm font-medium text-warn">{gen.error.message}</p>
+      <p className="mt-1 font-mono text-[11px] text-subtle">{gen.error.code}</p>
     </div>
   );
 }
@@ -130,7 +190,15 @@ export function GenerationCard({
   onDeleted?: (id: string) => void;
 }) {
   const [gen, setGen] = useGeneration(initial, (g) => {
-    if (g.status === "succeeded") toast.success("Your image is ready", { description: g.prompt.slice(0, 80) });
+    if (g.status === "succeeded")
+      toast.success(
+        g.numImages > 1
+          ? g.images.length < g.numImages
+            ? `${g.images.length} of ${g.numImages} images are ready`
+            : `Your ${g.numImages} images are ready`
+          : "Your image is ready",
+        { description: g.prompt.slice(0, 80) },
+      );
     else if (g.status === "failed") toast.error("Generation failed", { description: `${g.error?.message ?? ""} — ${g.error?.code ?? "INTERNAL"}` });
   });
   useDoneTitle(gen);
@@ -138,6 +206,8 @@ export function GenerationCard({
   const [loaded, setLoaded] = useState(false);
   const image = gen.images[0];
   const active = isActive(gen);
+  const multi = gen.numImages > 1;
+  const best = bestScore(gen);
 
   async function cancel() {
     setCanceling(true);
@@ -164,6 +234,9 @@ export function GenerationCard({
     <article className="animate-fade-up overflow-hidden rounded-3xl border border-line bg-surface" data-testid="generation-card" data-generation-id={gen.id} data-status={gen.status} data-stage={gen.stage}>
       <div className="grid gap-0 md:grid-cols-[minmax(0,380px)_1fr]">
         <div className="p-4 md:p-5">
+          {multi ? (
+            <ResultsGrid gen={gen} />
+          ) : (
           <ImageFrame gen={gen} className="max-h-[520px]">
             {image ? (
               <>
@@ -192,6 +265,7 @@ export function GenerationCard({
               </div>
             )}
           </ImageFrame>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-5 border-t border-line p-5 md:border-l md:border-t-0 md:p-6">
@@ -213,6 +287,8 @@ export function GenerationCard({
 
           {active && <LiveProgress gen={gen} onCancel={cancel} canceling={canceling} />}
 
+          <PartialNotice gen={gen} />
+
           {gen.status === "failed" && (
             <div className="rounded-2xl border border-bad/25 bg-bad/5 p-4" role="alert" data-testid="generation-error">
               <p className="text-sm font-medium text-bad">{gen.error?.message ?? "The generation failed."}</p>
@@ -220,11 +296,13 @@ export function GenerationCard({
             </div>
           )}
 
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
+            <Meta k="Method" v={FACE_METHOD_LABEL[gen.faceMethod] ?? gen.faceMethod} testId="meta-method" />
             <Meta k="Size" v={`${gen.settings.width}×${gen.settings.height}`} />
             <Meta k="Steps" v={String(gen.settings.steps)} />
-            <Meta k="Identity" v={gen.settings.identityStrength.toFixed(2)} />
-            <Meta k="Seed" v={String(gen.seed)} mono />
+            <Meta k="Identity" v={gen.faceMethod === "prompt_only" ? "—" : gen.settings.identityStrength.toFixed(2)} testId="meta-identity" />
+            <Meta k={multi ? "Seeds" : "Seed"} v={multi ? `${gen.seed}…+${gen.numImages - 1}` : String(gen.seed)} mono />
+            {multi && <Meta k="Best match" v={best == null ? "—" : best.toFixed(2)} mono testId="best-match" />}
             {gen.timings.runMs != null && <Meta k="GPU time" v={fmtDuration(Math.round(gen.timings.runMs / 1000))} />}
             {gen.timings.totalMs != null && <Meta k="Total" v={fmtDuration(Math.round(gen.timings.totalMs / 1000))} />}
           </dl>
@@ -240,7 +318,7 @@ export function GenerationCard({
                 <RotateCcw className="h-3.5 w-3.5" /> Try again
               </Button>
             )}
-            {image && (
+            {image && !multi && (
               <a href={image.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs text-muted hover:bg-surface-2 hover:text-fg">
                 <ExternalLink className="h-3.5 w-3.5" /> Full size
               </a>
@@ -257,9 +335,9 @@ export function GenerationCard({
   );
 }
 
-function Meta({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
+function Meta({ k, v, mono, testId }: { k: string; v: string; mono?: boolean; testId?: string }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-testid={testId}>
       <dt className="text-subtle">{k}</dt>
       <dd className={cn("truncate text-fg", mono && "font-mono")} title={v}>
         {v}
