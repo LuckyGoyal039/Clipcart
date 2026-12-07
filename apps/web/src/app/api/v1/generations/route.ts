@@ -6,7 +6,15 @@ import { REFERENCE_STATUSES, getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env, isEmailAllowed } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
-import { MAX_ACTIVE_GENERATIONS } from "@/server/guards";
+import {
+  DAILY_IMAGE_LIMIT,
+  MAX_ACTIVE_GENERATIONS,
+  MAX_ACTIVE_IMAGES,
+  activeLoad,
+  imagesUsedToday,
+  secondsUntilUtcMidnight,
+  userTier,
+} from "@/server/guards";
 import {
   ApiError,
   authed,
@@ -84,24 +92,35 @@ export const POST = authed(async ({ req, user, requestId }) => {
     throw new ApiError(409, "NOT_ENOUGH_PHOTOS", "Add a photo first", "This character needs at least one uploaded photo before generating.");
   }
 
-  // Server-drawn seeds are < 2^53 so a JS client reads them exactly.
-  const seed = body.seed ?? Number(randomBytes(8).readBigUInt64BE() >> BigInt(11));
+  // Server-drawn seeds are < 2^52, so seed + numImages - 1 (image i uses seed + i) stays exact in JS.
+  const seed = body.seed ?? Number(randomBytes(8).readBigUInt64BE() >> BigInt(12));
 
   const created = await db.transaction(async (tx) => {
     // One user at a time through the queue-limit check, so two fast clicks cannot both pass.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"gen:" + user.id}))`);
-    const [{ active }] = await tx
-      .select({ active: sql<number>`count(*)::int` })
-      .from(generations)
-      .where(and(eq(generations.userId, user.id), inArray(generations.status, ["queued", "running"])));
-    if (active >= MAX_ACTIVE_GENERATIONS) {
+    const active = await activeLoad(tx, user.id);
+    if (active.generations >= MAX_ACTIVE_GENERATIONS || active.images + body.numImages > MAX_ACTIVE_IMAGES) {
       throw new ApiError(
         429,
         "USER_QUEUE_LIMIT",
         "Too many generations in progress",
-        `You can have ${MAX_ACTIVE_GENERATIONS} generations queued or running at once. Wait for one to finish.`,
+        active.generations >= MAX_ACTIVE_GENERATIONS
+          ? `You can have ${MAX_ACTIVE_GENERATIONS} generations queued or running at once. Wait for one to finish.`
+          : `You can have ${MAX_ACTIVE_IMAGES} images queued or running at once (${active.images} now, this needs ${body.numImages}). Wait for one to finish.`,
         {},
         { "Retry-After": "60" },
+      );
+    }
+    const limit = DAILY_IMAGE_LIMIT[userTier(user.email)];
+    const used = await imagesUsedToday(tx, user.id);
+    if (used + body.numImages > limit) {
+      throw new ApiError(
+        429,
+        "USER_DAILY_LIMIT",
+        "Daily image limit reached",
+        `You have used ${used} of ${limit} images today. This needs ${body.numImages}. Resets at 00:00 UTC.`,
+        {},
+        { "Retry-After": String(secondsUntilUtcMidnight()) },
       );
     }
     const startOfDay = new Date();

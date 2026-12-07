@@ -84,7 +84,7 @@ test("generation validation follows the worker contract limits", async () => {
       prompt: "   ",
       negativePrompt: "x".repeat(501),
       seed: -1,
-      numImages: 2,
+      numImages: 5,
       faceMethod: "lora",
       settings: { steps: 51, guidanceScale: 0.5, width: 1000, height: 1217, identityStrength: 1.6, bogus: true },
     },

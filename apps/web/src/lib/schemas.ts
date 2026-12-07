@@ -11,6 +11,10 @@ export const MAX_PHOTOS_PER_CHARACTER = 20;
 export const PHOTO_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 /** Seeds the browser can represent exactly. The contract allows int64, but JSON numbers in JS stop at 2^53. */
 export const MAX_SEED = Number.MAX_SAFE_INTEGER;
+/** Face methods the app offers now (to switch one off in the web, delete it here). */
+export const FACE_METHODS_AVAILABLE = ["instantid", "prompt_only"] as const;
+export type AvailableFaceMethod = (typeof FACE_METHODS_AVAILABLE)[number];
+export const MAX_IMAGES = 4;
 
 export const LIMITS = {
   prompt: { min: 1, max: 1000 },
@@ -66,21 +70,35 @@ export const generationSettingsSchema = z.strictObject({
   loraStrength: num(LIMITS.loraStrength.min, LIMITS.loraStrength.max).default(LIMITS.loraStrength.default),
 });
 
-export const createGenerationSchema = z.strictObject({
-  characterId: z.uuid({ error: "Must be a UUID" }),
-  baseModel: z.literal("sdxl", { error: "Only sdxl is available" }).default("sdxl"),
-  faceMethod: z
-    .enum(["prompt_only", "instantid", "lora", "lora_instantid"], { error: "Unknown face method" })
-    .refine((v) => v === "instantid", { message: "Only instantid is available right now" })
-    .default("instantid"),
-  prompt: text(LIMITS.prompt.max, LIMITS.prompt.min, false),
-  negativePrompt: text(LIMITS.negativePrompt.max, 0, true).nullish(),
-  numImages: int(1, 4)
-    .refine((v) => v === 1, { message: "Only 1 image per generation is available right now" })
-    .default(1),
-  seed: int(0, MAX_SEED).nullish(),
-  settings: generationSettingsSchema.default(generationSettingsSchema.parse({})),
-});
+export const createGenerationSchema = z
+  .strictObject({
+    characterId: z.uuid({ error: "Must be a UUID" }),
+    baseModel: z.literal("sdxl", { error: "Only sdxl is available" }).default("sdxl"),
+    faceMethod: z
+      .enum(["prompt_only", "instantid", "lora", "lora_instantid"], { error: "Unknown face method" })
+      .refine((v) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(v), {
+        message: `Only ${FACE_METHODS_AVAILABLE.join(" and ")} are available right now`,
+      })
+      .default("instantid"),
+    prompt: text(LIMITS.prompt.max, LIMITS.prompt.min, false),
+    negativePrompt: text(LIMITS.negativePrompt.max, 0, true).nullish(),
+    numImages: int(1, MAX_IMAGES).default(1),
+    seed: int(0, MAX_SEED).nullish(),
+    settings: generationSettingsSchema.default(generationSettingsSchema.parse({})),
+  })
+  .superRefine((v, ctx) => {
+    // Image i uses seed + i, so the whole span must stay exact in a JS number.
+    const n = v.numImages;
+    const seedOk = typeof v.seed === "number" && Number.isInteger(v.seed) && v.seed >= 0 && v.seed <= MAX_SEED;
+    const nOk = typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= MAX_IMAGES;
+    if (seedOk && nOk && (v.seed as number) > MAX_SEED - (n - 1)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["seed"],
+        message: `Must be at most ${MAX_SEED - n + 1} when numImages is ${n}`,
+      });
+    }
+  });
 export type CreateGenerationInput = z.input<typeof createGenerationSchema>;
 
 export const createCharacterSchema = z.strictObject({
