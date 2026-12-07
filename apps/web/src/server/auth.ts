@@ -28,6 +28,8 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,
+    // The DB is far away (Neon US East); a signed cookie cache saves a round trip per request.
+    cookieCache: { enabled: true, maxAge: 5 * 60 },
   },
   telemetry: { enabled: false },
   plugins: [nextCookies()],
