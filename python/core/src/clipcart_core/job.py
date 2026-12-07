@@ -154,11 +154,14 @@ def run_job(
     on_stage: OnStage | None = None,
     rate_usd_s: Decimal = Decimal(0),
     pipeline: str = "real",
+    image_index: int = 0,
 ) -> dict[str, Any]:
     """Validate -> reference face -> generate -> encode/decode -> output face -> score.
 
     Returns {"status","requestId","result"|None,"error"|None,"imageWebp": bytes|None,"retire","timings"}.
     `rate_usd_s` is the expected container rate (pricing.expected_rate) used for costUsd.
+    One call makes ONE image: `image_index` (0..numImages-1) uses seed + image_index, so a caller
+    loops over the images; any index above 0 needs a fixed seed (the caller must pass it).
     """
     log = get_logger(requestId=request_id)
     started = time.perf_counter()
@@ -180,7 +183,8 @@ def run_job(
     try:
         with timer.stage("validate"):
             req: GenerationRequest = validate_request(raw_camel)
-            seed = resolve_seed(req.seed)
+            _check_image_index(image_index, req)
+            seed = resolve_seed(req.seed, req.num_images) + image_index
         log.info("job_started", stage="validate", **prompt_fingerprint(req.prompt), seed=seed)
 
         stage = "referenceFace"
@@ -229,6 +233,7 @@ def run_job(
             "baseModel": req.base_model,
             "faceMethod": req.face_method,
             "numImages": req.num_images,
+            "position": image_index,
             "settings": req.settings.model_dump(by_alias=True, mode="json"),
             "faceDetected": score.face_detected,
             "scores": {"arcface": score.arcface},
@@ -264,6 +269,24 @@ def run_job(
             exceptionType=type(exc).__name__,
         )
         return _outcome("failed", request_id, result=None, error=err, image=None, timings=t)
+
+
+def _check_image_index(image_index: Any, req: GenerationRequest) -> None:
+    bad: str | None = None
+    if isinstance(image_index, bool) or not isinstance(image_index, int):
+        bad = "Must be an integer"
+    elif not 0 <= image_index < req.num_images:
+        bad = f"Must be between 0 and {req.num_images - 1}"
+    elif image_index > 0 and req.seed is None:
+        bad = "Needs a fixed seed when above 0"
+    if bad is not None:
+        raise JobError(
+            ErrorCode.VALIDATION_FAILED,
+            "invalid_request",
+            "1 field is invalid.",
+            stage="validate",
+            errors=[{"path": "imageIndex", "message": bad}],
+        )
 
 
 def _ms_since(t0: float) -> int:

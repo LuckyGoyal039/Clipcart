@@ -18,6 +18,7 @@ from clipcart_core.errors import ErrorCode, JobError
 
 SIZES: Final[tuple[int, ...]] = (768, 832, 896, 1024, 1152, 1216)
 FACE_METHODS_CONTRACT: Final[tuple[str, ...]] = ("prompt_only", "instantid", "lora", "lora_instantid")
+FACE_METHODS_AVAILABLE: Final[tuple[str, ...]] = ("prompt_only", "instantid")
 SEED_MAX: Final[int] = 2**63 - 1
 RANDOM_SEED_BOUND: Final[int] = 2**53  # random seeds are < 2^53 so a JS client reads them exactly
 
@@ -26,9 +27,9 @@ LIMITS: Final[dict[str, dict[str, Any]]] = {
     "prompt": {"minLength": 1, "maxLength": 1000},
     "negativePrompt": {"maxLength": 500},
     "seed": {"minimum": 0, "maximum": SEED_MAX, "randomBelow": RANDOM_SEED_BOUND},
-    "numImages": {"minimum": 1, "maximum": 4, "default": 1, "m0Allowed": [1]},
-    "baseModel": {"enum": ["sdxl"], "m0Allowed": ["sdxl"]},
-    "faceMethod": {"enum": list(FACE_METHODS_CONTRACT), "m0Allowed": ["instantid"]},
+    "numImages": {"minimum": 1, "maximum": 4, "default": 1, "allowed": [1, 2, 3, 4]},
+    "baseModel": {"enum": ["sdxl"], "allowed": ["sdxl"]},
+    "faceMethod": {"enum": list(FACE_METHODS_CONTRACT), "allowed": list(FACE_METHODS_AVAILABLE)},
     "settings.steps": {"minimum": 1, "maximum": 50, "default": 30},
     "settings.guidanceScale": {"minimum": 1, "maximum": 15, "default": 5},
     "settings.width": {"enum": list(SIZES), "default": 1024},
@@ -98,12 +99,6 @@ def _seed(v: int | None) -> int | None:
     return v
 
 
-def _num_images(v: int) -> int:
-    if v != 1:
-        raise ValueError("M0 supports 1")
-    return v
-
-
 def _base_model(v: str) -> str:
     if v != "sdxl":
         raise ValueError("M0 supports sdxl only")
@@ -111,8 +106,8 @@ def _base_model(v: str) -> str:
 
 
 def _face_method(v: str) -> str:
-    if v != "instantid":
-        raise ValueError("M0 supports instantid only")
+    if v not in FACE_METHODS_AVAILABLE:
+        raise ValueError(f"Available now: {', '.join(FACE_METHODS_AVAILABLE)}")
     return v
 
 
@@ -141,7 +136,7 @@ class GenerationRequest(BaseModel):
     face_method: Annotated[str, AfterValidator(_face_method)] = "instantid"
     prompt: Annotated[str, AfterValidator(_prompt)]
     negative_prompt: Annotated[str | None, AfterValidator(_negative_prompt)] = None
-    num_images: Annotated[StrictInt, AfterValidator(_num_images)] = 1
+    num_images: Annotated[StrictInt, AfterValidator(_range(1, 4))] = 1
     seed: Annotated[StrictInt | None, AfterValidator(_seed)] = None
     settings: GenerationSettings = GenerationSettings()
 
@@ -187,7 +182,7 @@ def validate_request(raw_camel: Mapping[str, Any]) -> GenerationRequest:
             errors=[{"path": "settings", "message": "Must be an object"}],
         )
     try:
-        return GenerationRequest.model_validate(dict(raw_camel))
+        req = GenerationRequest.model_validate(dict(raw_camel))
     except ValidationError as exc:
         errors = [{"path": _error_path(e["loc"]), "message": _message(e)} for e in exc.errors()]
         n = len(errors)
@@ -198,10 +193,22 @@ def validate_request(raw_camel: Mapping[str, Any]) -> GenerationRequest:
             stage="validate",
             errors=errors,
         ) from None
+    # Image i uses seed + i, so the whole span must fit. Checked after the model is valid, so the
+    # error path is always `seed`.
+    n = req.num_images
+    if req.seed is not None and req.seed + n - 1 > SEED_MAX:
+        raise JobError(
+            ErrorCode.VALIDATION_FAILED,
+            "invalid_request",
+            "1 field is invalid.",
+            stage="validate",
+            errors=[{"path": "seed", "message": f"Must be at most {SEED_MAX - n + 1} when numImages is {n}"}],
+        )
+    return req
 
 
-def resolve_seed(seed: int | None) -> int:
-    """User seeds keep the int64 range; server-drawn seeds are < 2^53."""
+def resolve_seed(seed: int | None, num_images: int = 1) -> int:
+    """User seeds keep the int64 range; server-drawn seeds leave room for seed + num_images - 1 < 2^53."""
     if seed is None:
-        return secrets.randbelow(RANDOM_SEED_BOUND)
+        return secrets.randbelow(RANDOM_SEED_BOUND - (max(1, int(num_images)) - 1))
     return seed
