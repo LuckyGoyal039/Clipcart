@@ -1,4 +1,4 @@
-# Secrets — never commit real values
+# Secrets â€” never commit real values
 .env
 .env.*
 !.env.example
@@ -36,5 +36,8 @@ m0-output/
 Thumbs.db
 .idea/
 
-# Demo recordings (kept local, not in git)
+# Demo recordings and Playwright output (kept local, not in git)
 demoVideo/
+test-results/
+playwright-report/
+blob-report/
