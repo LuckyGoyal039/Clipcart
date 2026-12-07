@@ -89,7 +89,7 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
           aria-valuemax={100}
         />
       </div>
-      <ol className="grid grid-cols-3 gap-x-3 gap-y-1.5 sm:grid-cols-6">
+      <ol className="grid grid-cols-3 gap-x-3 gap-y-1.5">
         {STAGES.map((s, i) => (
           <li key={s.id} className={cn("flex items-center gap-1.5 text-[11px]", i < idx ? "text-ok" : i === idx ? "text-fg" : "text-subtle")}>
             {i < idx ? <Check className="h-3 w-3" /> : i === idx ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />}
