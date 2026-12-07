@@ -125,7 +125,7 @@ test("complete queues one analyze job, a repeat returns the same job, generation
     expect(c.photos.analyzing).toBe(1);
   }
   const ready = await settle(charId, claim);
-  expect((ready as { readiness: unknown }).readiness).toMatchObject({ canUseInstantId: true, state: "ready", referencePhotoId: ids[0] });
+  expect((ready as unknown as { readiness: unknown }).readiness).toMatchObject({ canUseInstantId: true, state: "ready", referencePhotoId: ids[0] });
 
   const ok = await generate(a, charId);
   expect(ok.status()).toBe(202);
