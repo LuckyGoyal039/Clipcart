@@ -61,6 +61,16 @@ at most once per second. Failures: the core `JobError` code goes to `generations
 safe message; retryable errors (GPU_OUT_OF_MEMORY, TIMEOUT, STORAGE_ERROR) go back to `waiting` with
 `run_after = now() + 30 s * 2^attempts` until `max_attempts`, then `failed`.
 
+Several images (`numImages` 1-4): one `run_job(image_index=i)` per image, seed `seed + i`, keys `{i}.webp` /
+`{i}-thumb.webp`. Each image is uploaded and its `generation_images` row saved as soon as it is made (that
+write also refreshes `jobs.locked_at`, a heartbeat). Progress: image k of n owns 1/n of `generating`; only the
+last image reports `scoring`/`uploading`. Resume: a retry (or a crash) only makes the missing positions. Partial
+rule: the loop stops at the first failed image; retryable with attempts left -> `waiting` (saved images kept);
+otherwise, with >= 1 image saved -> `succeeded` with `error_code` set and "Made k of n images. ..." as the message.
+`prompt_only` (plain SDXL, no face lock, still scored with ArcFace) runs on the same loaded weights.
+Kill switch: `CLIPCART_DISABLED_FACE_METHODS=prompt_only` (process env, comma list) or `--disable-face-method
+prompt_only` fails those jobs at once with `VALIDATION_FAILED`, before any GPU work.
+
 ## Low-VRAM placement (measured)
 
 SDXL UNet (5.1 GB fp16) + InstantID ControlNet (2.5 GB) do not fit in 6 GB, so the engine takes
@@ -77,11 +87,15 @@ the fp16-fix VAE throughout; face models on CPU onnxruntime. 768x768, 25 steps, 
 Future work (not needed for the demo): fp8 layerwise casting of UNet + ControlNet (should fit fully
 on the GPU), VAE tiling for 1024+ sizes, `torch.compile`.
 
+prompt_only under `group` (opt-in `pytest -m gpu`, 768x768, 8 steps): instantid 70 s cold / 25 s warm,
+prompt_only 20 s, peak 1.6-1.9 GB allocated; the IP processors are restored after every call.
+
 ## Tests
 
 ```powershell
 uv run --frozen pytest                    # fakes only: no GPU, no DB, no network
 uv run --frozen pytest -m integration -s  # ONE real job: dev DB + storage + GPU; cleans up after itself
+uv run --frozen pytest -m gpu -s          # GPU only: instantid -> prompt_only -> instantid, no leak (~5 min)
 ```
 
 The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,
@@ -90,6 +104,6 @@ photo (fixture A, uploaded to storage), generation and job, runs `clipcart-local
 
 ## Known gaps
 
-- `numImages` > 1, `prompt_only`/LoRA methods: rejected by core validation (M0 supports 1 InstantID image).
+- LoRA methods: rejected by core validation (available now: prompt_only, instantid).
 - Polling every 2 s keeps the Neon compute awake while the worker runs; stop it when not demoing.
 - No sweeper for other hosts' stuck jobs (only this host's, at startup).

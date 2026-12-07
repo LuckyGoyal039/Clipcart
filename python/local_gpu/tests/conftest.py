@@ -40,6 +40,7 @@ class FakeRepo:
         self.progress: list[tuple[str, int]] = []
         self.calls: list[str] = []
         self.fail_claim: Exception | None = None
+        self.heartbeats = 0
 
     # setup helpers
     def add(self, *, job: dict[str, Any] | None = None, gen: dict[str, Any] | None = None, photo: bool = True) -> None:
@@ -91,13 +92,22 @@ class FakeRepo:
             raise LostLock(job["id"])
         return j
 
-    def finish_success(self, job, gen, image, stats) -> bool:
+    def saved_images(self, gid: str) -> dict[int, dict[str, Any]]:
+        return {pos: dict(row) for (g, pos), row in sorted(self.images.items()) if g == gid}
+
+    def save_image(self, job, gid, image) -> None:
+        j = self._own(job)  # same lock check as PgRepo (raises LostLock)
+        self.heartbeats += 1
+        j["heartbeats"] = j.get("heartbeats", 0) + 1
+        self.images[(gid, image["position"])] = dict(image)
+
+    def finish_success(self, job, gen, stats, partial: Failure | None = None) -> bool:
         j = self._own(job)
-        j.update(status="done", result=stats["jobResult"], last_error=None)
-        self.images[(gen["id"], image["position"])] = dict(image)
+        j.update(status="done", result=stats["jobResult"], last_error=partial.last_error if partial else None)
         self.generations[gen["id"]].update(
             status="succeeded", stage="done", progress=100, run_ms=stats["runMs"], cold_start_ms=stats["coldStartMs"],
-            gpu_type=stats["gpuType"], cost_usd=0, error_code=None, error_message=None,
+            gpu_type=stats["gpuType"], cost_usd=0, error_code=partial.code if partial else None,
+            error_message=partial.message if partial else None,
         )
         return True
 
@@ -128,6 +138,7 @@ class FakeStorage:
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.fail_get = False
         self.fail_put = False
+        self.fail_put_suffix: str | None = None
 
     def get(self, key: str) -> bytes:
         if self.fail_get or key not in self.objects:
@@ -135,7 +146,7 @@ class FakeStorage:
         return self.objects[key][0]
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
-        if self.fail_put:
+        if self.fail_put or (self.fail_put_suffix is not None and key.endswith(self.fail_put_suffix)):
             raise StorageError("EndpointConnectionError")
         self.objects[key] = (bytes(data), content_type)
 
