@@ -465,11 +465,15 @@ paths:
       tags: [generations]
       summary: Create a generation (queues a GPU job)
       description: |
-        Checks, in order: signed in, kill switch on, character owned by user,
-        face method allowed for the base model, character ready for the method
-        (photos analyzed; LoRA `ready` for lora methods), user daily limit,
-        user queue limit, global daily budget. Then inserts the generation and
-        its job in one transaction, and wakes the GPU worker.
+        Checks, in order: signed in, kill switch on, request body valid (face method
+        available, numImages, seed span), invited to generate, character owned by user,
+        Idempotency-Key replay, character ready for the method (photos analyzed; LoRA
+        `ready` for lora methods). Then, inside one transaction holding a per-user lock:
+        Idempotency-Key replay again (so parallel requests with the same key return the
+        first result and a replay is never blocked by the limits), user queue limit
+        (`USER_QUEUE_LIMIT`: 3 generations or 8 images queued or running), user daily
+        image limit (`USER_DAILY_LIMIT`), global daily budget, then the generation and
+        its job are inserted and the GPU worker picks the job up.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -677,7 +681,7 @@ components:
             title: Daily image limit reached
             status: 429
             code: USER_DAILY_LIMIT
-            detail: You generated 20 of 20 images today. Resets at 00:00 UTC.
+            detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
       description: Generation switched off by the kill switch (`GENERATION_DISABLED`) or a dependency is down.
