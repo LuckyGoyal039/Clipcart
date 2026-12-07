@@ -25,6 +25,8 @@ export default defineConfig({
     { name: "e2e", testMatch: /quick-flow\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-flow\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record
+    { name: "demo", testMatch: /demo\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: {
     command: "pnpm dev",
