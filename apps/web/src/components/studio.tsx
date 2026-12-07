@@ -5,12 +5,13 @@ import { Composer, defaultDraft, draftFrom, type ComposerDraft } from "@/compone
 import { GenerationCard } from "@/components/generation-card";
 import { EmptyState, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
+import { ApiProblem } from "@/lib/api";
 import type { Character, Generation, Me, Page } from "@/lib/api-types";
 
 /** Composer + feed of generations (newest first). Used by Create and the character page. */
 export function Studio({ character, header }: { character: Character | null; header?: React.ReactNode }) {
   const [draft, setDraft] = useState<ComposerDraft>(defaultDraft);
-  const { data: me, reload: reloadMe } = useApi<Me>("/api/v1/me");
+  const { data: me, error: meError, reload: reloadMe } = useApi<Me>("/api/v1/me");
   const feedPath = `/api/v1/generations?limit=12${character ? `&characterId=${character.id}` : ""}`;
   const { data, setData, loading } = useApi<Page<Generation>>(feedPath);
   const items = data?.data ?? [];
@@ -26,7 +27,10 @@ export function Studio({ character, header }: { character: Character | null; hea
         : draft.numImages > imagesLeft
           ? `Only ${imagesLeft} image${imagesLeft === 1 ? "" : "s"} left today`
           : null;
-  const disabledReason = existingReason ?? capReason;
+  // Until /me has answered, the cap is unknown: keep Generate off (the API enforces it either way,
+  // so a failed /me does not block generating).
+  const meReason = !me && !meError ? "Checking your daily limit…" : null;
+  const disabledReason = existingReason ?? meReason ?? capReason;
 
   function prepend(g: Generation) {
     setData((d) => ({ data: [g, ...(d?.data ?? []).filter((x) => x.id !== g.id)], nextCursor: d?.nextCursor ?? null }));
@@ -36,6 +40,10 @@ export function Studio({ character, header }: { character: Character | null; hea
     prepend(g);
     void reloadMe(); // usage changed: refresh the daily cap
   }
+  function onCreateError(e: unknown) {
+    // A 429 means usage or the queue changed elsewhere (another tab): refresh the numbers.
+    if (e instanceof ApiProblem && e.status === 429) void reloadMe();
+  }
   const reuse = (g: Generation) => {
     setDraft(draftFrom(g));
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -44,7 +52,7 @@ export function Studio({ character, header }: { character: Character | null; hea
   return (
     <div className="space-y-6">
       {header}
-      <Composer character={character} draft={draft} onDraftChange={setDraft} onCreated={onCreated} disabledReason={disabledReason} />
+      <Composer character={character} draft={draft} onDraftChange={setDraft} onCreated={onCreated} onCreateError={onCreateError} disabledReason={disabledReason} />
       <section className="space-y-4" data-testid="generation-feed">
         {loading && !data ? (
           <Skeleton className="h-72 rounded-3xl" />

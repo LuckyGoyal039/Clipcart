@@ -114,12 +114,15 @@ export function Composer({
   draft,
   onDraftChange,
   onCreated,
+  onCreateError,
   disabledReason,
 }: {
   character: Character | null;
   draft: ComposerDraft;
   onDraftChange: (d: ComposerDraft) => void;
   onCreated: (g: Generation) => void;
+  /** Called after a failed create (the toast is shown here already). */
+  onCreateError?: (e: unknown) => void;
   disabledReason?: string | null;
 }) {
   const [advanced, setAdvanced] = useState(false);
@@ -163,6 +166,7 @@ export function Composer({
       onCreated(g);
     } catch (e) {
       toastError(e);
+      onCreateError?.(e);
     } finally {
       setSubmitting(false);
     }
