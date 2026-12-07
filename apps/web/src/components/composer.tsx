@@ -1,6 +1,6 @@
 "use client";
 import { Dices, Settings2, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Slider, Textarea, inputClass } from "@/components/ui/field";
 import { api, toastError } from "@/lib/api";
@@ -35,6 +35,42 @@ const chipClass = (on: boolean) =>
     "rounded-lg border px-2.5 py-1.5 text-xs transition",
     on ? "border-accent/50 bg-accent/10 text-fg" : "border-line text-muted hover:text-fg",
   );
+
+/**
+ * WAI-ARIA radio group: one Tab stop (the checked radio, else the first), arrow keys and Home/End
+ * move the selection and the focus together (wrapping), Space selects the focused radio.
+ */
+function useRadioGroup<T>(values: readonly T[], selected: T | undefined, onSelect: (v: T) => void) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const checked = values.findIndex((v) => v === selected);
+  const tabStop = checked >= 0 ? checked : 0;
+  return (i: number) => ({
+    ref: (el: HTMLButtonElement | null) => {
+      refs.current[i] = el;
+    },
+    role: "radio" as const,
+    "aria-checked": i === checked,
+    tabIndex: i === tabStop ? 0 : -1,
+    onClick: () => onSelect(values[i]),
+    onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const n = values.length;
+      let next = -1;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (i + 1) % n;
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (i - 1 + n) % n;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = n - 1;
+      else if (e.key === " ") {
+        e.preventDefault();
+        onSelect(values[i]);
+        return;
+      }
+      if (next < 0) return;
+      e.preventDefault();
+      onSelect(values[next]);
+      refs.current[next]?.focus();
+    },
+  });
+}
 
 export type ComposerDraft = {
   prompt: string;
@@ -96,6 +132,12 @@ export function Composer({
   // Image i uses seed + i, so the whole span must fit.
   const seedInvalid = seedNum != null && (!Number.isInteger(seedNum) || seedNum < 0 || seedNum > MAX_SEED - (n - 1));
   const promptOnly = draft.faceMethod === "prompt_only";
+  const methodRadio = useRadioGroup(
+    METHOD_OPTIONS.map((m) => m.id),
+    draft.faceMethod,
+    (v) => set({ faceMethod: v }),
+  );
+  const countRadio = useRadioGroup(IMAGE_COUNTS, n, (v) => set({ numImages: v }));
   const notReady = !character ? "Pick a character" : !character.readiness.canUseInstantId ? "This character needs a photo first" : null;
   const blocked = disabledReason ?? notReady;
   const canSubmit = !blocked && draft.prompt.trim().length > 0 && !seedInvalid && !submitting;
@@ -167,13 +209,11 @@ export function Composer({
       <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
         <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Face method" data-testid="method-picker">
           <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Method</span>
-          {METHOD_OPTIONS.map((m) => (
+          {METHOD_OPTIONS.map((m, i) => (
             <button
               key={m.id}
               type="button"
-              role="radio"
-              aria-checked={draft.faceMethod === m.id}
-              onClick={() => set({ faceMethod: m.id })}
+              {...methodRadio(i)}
               className={chipClass(draft.faceMethod === m.id)}
               title={`${m.label}: ${m.note}`}
               data-testid={`method-${m.id}`}
@@ -184,14 +224,12 @@ export function Composer({
         </div>
         <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Images" data-testid="image-count-picker">
           <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Images</span>
-          {IMAGE_COUNTS.map((c) => (
+          {IMAGE_COUNTS.map((c, i) => (
             <button
               key={c}
               type="button"
-              role="radio"
-              aria-checked={n === c}
+              {...countRadio(i)}
               aria-label={`${c} image${c > 1 ? "s" : ""}`}
-              onClick={() => set({ numImages: c })}
               className={cn(chipClass(n === c), "min-w-8 font-mono tabular-nums")}
               data-testid={`num-images-${c}`}
             >
