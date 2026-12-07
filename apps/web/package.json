@@ -14,6 +14,7 @@
     "test:e2e": "playwright test --project=api --project=e2e",
     "e2e:cleanup": "tsx e2e/cleanup.ts",
     "test:e2e:full": "playwright test --project=full",
+    "test:e2e:modal": "playwright test -c playwright.modal.config.ts",
     "demo:record": "playwright test --project=demo"
   },
   "dependencies": {

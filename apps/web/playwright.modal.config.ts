@@ -1,0 +1,46 @@
+import { defineConfig } from "@playwright/test";
+import { MODAL_BASE as BASE, MODAL_PORT as PORT, WAKE_TOKEN, WAKE_URL } from "./e2e/support/modal-env";
+import { loadEnvFile } from "./src/server/load-env";
+
+/**
+ * Modal-mode API tests (e2e/modal): the web app runs with WORKER_MODE=modal against a FAKE wake server on
+ * loopback. Never a real Modal URL, never a Modal call. Run: pnpm --filter web test:e2e:modal
+ *
+ * Its own Next dev server (own port, own build dir) so it can run beside `pnpm dev`. Every value below is set
+ * explicitly and wins over .env.local (load-env never overrides a key that is already set).
+ */
+if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(WAKE_URL).hostname)) {
+  throw new Error("playwright.modal.config: the wake URL must be loopback (a fake server), never Modal");
+}
+
+// DATABASE_URL etc. for the test process (seeding and cleanup helpers).
+loadEnvFile();
+
+export default defineConfig({
+  testDir: "./e2e",
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: [["list"]],
+  use: { baseURL: BASE, extraHTTPHeaders: { Origin: BASE } },
+  projects: [{ name: "modal-api", testMatch: /modal\/.*\.spec\.ts/ }],
+  webServer: {
+    command: `pnpm exec next dev --port ${PORT}`,
+    url: `${BASE}/api/health`,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    env: {
+      CLIPCART_NEXT_DIST_DIR: ".next-e2e-modal",
+      WORKER_MODE: "modal",
+      MODAL_WAKE_URL: WAKE_URL,
+      MODAL_WAKE_TOKEN: WAKE_TOKEN,
+      BETTER_AUTH_URL: BASE,
+      CLIPCART_EXTRA_ALLOWED_EMAILS: "@test.clipcart.local",
+      GENERATION_ENABLED: "true",
+      DAILY_BUDGET_USD: "1000",
+      PORT: String(PORT),
+    },
+  },
+});
