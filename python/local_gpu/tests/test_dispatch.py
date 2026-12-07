@@ -1,0 +1,211 @@
+"""Job-type dispatch, the CPU-only analyzer mode, and the claim / reference SQL contracts."""
+
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from clipcart_local import analyze, db, worker
+from clipcart_local.db import CLAIM_SQL, REFERENCE_ORDER, REFERENCE_SQL, REFERENCE_WHERE, PgRepo
+from clipcart_local.worker import EXIT_CONFIG, EXIT_INTERRUPTED, EXIT_NO_GPU, EXIT_OK, HANDLERS, Runtime, StopFlag, run_loop
+from fake_photos import CHAR, FakePhotoRepo, FlakyStorage, IdentityFaces, person_png
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def ws(sql: str) -> str:
+    return re.sub(r"\s+", " ", sql).strip()
+
+
+# ------------------------------------------------------------------- routing
+def test_handlers_registry():
+    assert HANDLERS["generate"] is worker.process_job
+    assert HANDLERS["analyze_photos"] is analyze.process_analyze
+    assert set(HANDLERS) <= set(db.JOB_TYPES) | {"train_lora"}
+
+
+def _rt(repo, storage=None):
+    return Runtime(repo=repo, storage=storage or FlakyStorage(), engine=None, faces=IdentityFaces())
+
+
+def test_unknown_type_is_a_final_failure():
+    repo = FakePhotoRepo()
+    jid = repo.add_job({"x": 1}, type="train_lora")
+    assert run_loop(_rt(repo), StopFlag(), once=True) == EXIT_OK
+    j = repo.jobs[jid]
+    assert j["status"] == "failed" and j["last_error"].startswith("VALIDATION_FAILED/unknown_job_type")
+
+
+def test_loop_routes_analyze_jobs_to_the_analyzer():
+    repo = FakePhotoRepo()
+    repo.add_character()
+    store = FlakyStorage()
+    p = repo.add_photo(1)
+    store.objects[repo.photos[p]["storage_key"]] = (person_png(1, 1), "image/png")
+    jid = repo.add_job()
+    assert run_loop(_rt(repo, store), StopFlag(), once=True) == EXIT_OK
+    assert repo.jobs[jid]["status"] == "done" and repo.photos[p]["status"] == "accepted"
+
+
+def test_ctrl_c_mid_job_releases_and_photos_are_repicked():
+    repo = FakePhotoRepo()
+    repo.add_character()
+    store = FlakyStorage()
+    p = repo.add_photo(1)
+    store.objects[repo.photos[p]["storage_key"]] = (person_png(1, 1), "image/png")
+    jid = repo.add_job()
+    store.get_error = KeyboardInterrupt()
+    rt = _rt(repo, store)
+    assert run_loop(rt, StopFlag(), once=True) == EXIT_INTERRUPTED
+    j = repo.jobs[jid]
+    assert j["status"] == "waiting" and j["attempts"] == 0 and j["locked_by"] is None
+    assert repo.photos[p]["status"] == "analyzing"
+    store.get_error = None
+    assert run_loop(rt, StopFlag(), once=True) == EXIT_OK
+    assert repo.photos[p]["status"] == "accepted" and repo.jobs[jid]["status"] == "done"
+
+
+def test_lost_lock_in_the_loop_is_not_a_crash():
+    repo = FakePhotoRepo()
+    repo.add_character()
+    store = FlakyStorage()
+    p = repo.add_photo(1)
+    store.objects[repo.photos[p]["storage_key"]] = (person_png(1, 1), "image/png")
+    jid = repo.add_job()
+    repo.on_finalize = lambda r, job: r.jobs[job["id"]].update(status="failed", locked_by=None)
+    assert run_loop(_rt(repo, store), StopFlag(), once=True) == EXIT_OK
+    assert repo.jobs[jid]["status"] == "failed" and repo.photos[p]["status"] == "analyzing"
+    assert "reset_analyzing" not in repo.calls
+
+
+# ------------------------------------------------------------------- --types and CPU-only startup
+class _Conn:
+    def __init__(self) -> None:
+        self.sql: list[tuple[str, Any]] = []
+
+    def execute(self, sql, params=None):
+        self.sql.append((sql, params))
+        return SimpleNamespace(fetchone=lambda: None, fetchall=lambda: [], rowcount=0)
+
+    def transaction(self):
+        import contextlib
+
+        return contextlib.nullcontext()
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def startup(monkeypatch):
+    """main() with every external dependency faked; records what was built."""
+    seen: dict[str, Any] = {}
+    from clipcart_local import config, storage
+
+    monkeypatch.setattr(config.Settings, "from_env", classmethod(lambda cls, path=None, environ=None: SimpleNamespace(
+        database_url="x", worker_id="host:1")))
+    monkeypatch.setattr(db, "connect", lambda url, schema=None: _Conn())
+
+    class Repo(PgRepo):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            seen["types"] = self.types
+            seen["email_like"] = self.email_like
+
+        def missing_tables(self):
+            return []
+
+        def reset_stale(self, prefix, older_than=timedelta(minutes=10)):
+            seen["reset_types"] = self.types
+            return []
+
+    monkeypatch.setattr(db, "PgRepo", Repo)
+    monkeypatch.setattr(storage.S3Storage, "from_settings", classmethod(lambda cls, s: FlakyStorage()))
+
+    def no_gpu_models(offload):
+        raise AssertionError("load_models must not run in analyzer mode")
+
+    monkeypatch.setattr(worker, "load_models", no_gpu_models)
+    import clipcart_core.face as face_mod
+
+    class Faces:
+        def __init__(self, models_dir, threads=2):
+            seen["faces_dir"] = models_dir
+
+    monkeypatch.setattr(face_mod, "InsightFaceAnalyzer", Faces)
+    monkeypatch.setattr(face_mod, "face_models_present", lambda d: True)
+    monkeypatch.setattr(worker.StopFlag, "install", lambda self: None)
+    return seen
+
+
+def test_analyzer_mode_never_touches_cuda_or_sdxl(startup, monkeypatch):
+    import torch
+
+    def boom():
+        raise AssertionError("torch.cuda must not be queried in analyzer mode")
+
+    monkeypatch.setattr(torch.cuda, "is_available", boom)
+    code = worker.main(["--types", "analyze_photos", "--once", "--no-wait-tables", "--user-email-like", "e2e-%"])
+    assert code == EXIT_OK
+    assert startup["types"] == ["analyze_photos"] and startup["reset_types"] == ["analyze_photos"]
+    assert startup["email_like"] == "e2e-%" and "faces_dir" in startup
+
+
+def test_default_mode_needs_cuda(startup, monkeypatch):
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert worker.main(["--once", "--no-wait-tables"]) == EXIT_NO_GPU
+
+
+@pytest.mark.parametrize("value", ["", "bogus", "generate,bogus", " , "])
+def test_bad_types_are_a_config_error(startup, value):
+    assert worker.main(["--types", value, "--once"]) == EXIT_CONFIG
+
+
+def test_parse_types():
+    assert worker.parse_types("analyze_photos, generate,analyze_photos") == ("analyze_photos", "generate")
+    assert worker.parse_types("generate,analyze_photos") == worker.DEFAULT_TYPES
+
+
+# ------------------------------------------------------------------- SQL contracts
+def test_claim_sql_filters_types_prioritises_analysis_and_excludes_running_character():
+    s = ws(CLAIM_SQL)
+    assert "j.type = ANY(%(types)s) AND j.status = 'waiting'" in s
+    assert "ORDER BY (j.type = 'analyze_photos') DESC, j.created_at" in s
+    assert ("NOT (j.type = 'analyze_photos' AND EXISTS ( SELECT 1 FROM jobs r WHERE r.type = 'analyze_photos' "
+            "AND r.status = 'running' AND r.payload->>'characterId' = j.payload->>'characterId'))") in s
+    assert "FOR UPDATE SKIP LOCKED" in s and "%(email)s::text IS NULL" in s
+
+
+def test_claim_and_reset_pass_the_types():
+    conn = _Conn()
+    r = PgRepo(conn, "host:1", types=("analyze_photos",), email_like="e2e-%@test.clipcart.local")
+    r.claim()
+    sql, params = conn.sql[-1]
+    assert params["types"] == ["analyze_photos"] and params["email"] == "e2e-%@test.clipcart.local"
+    r.reset_stale("host:")
+    sql, params = conn.sql[-1]
+    assert "type = ANY(%(types)s)" in ws(sql) and params["types"] == ["analyze_photos"]
+    assert PgRepo(_Conn(), "w").types == ["generate", "analyze_photos"]
+
+
+def test_reference_photo_follows_rule_a7():
+    s = ws(REFERENCE_SQL)
+    assert REFERENCE_WHERE == "status = 'accepted' AND role <> 'holdout'"
+    assert REFERENCE_ORDER == "quality DESC NULLS LAST, created_at, id"
+    assert f"WHERE character_id = %s AND {REFERENCE_WHERE} ORDER BY {REFERENCE_ORDER} LIMIT 1" in s
+    conn = _Conn()
+    PgRepo(conn, "w").reference_photo(CHAR)
+    assert conn.sql[-1][0] is REFERENCE_SQL
+
+
+def test_analyze_lock_matches_the_web_app():
+    from clipcart_local.photos_db import LOCK_SQL
+
+    assert "pg_advisory_xact_lock(hashtext('analyze:' ||" in LOCK_SQL

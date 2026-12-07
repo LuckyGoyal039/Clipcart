@@ -14,16 +14,40 @@ from clipcart_local.policy import Failure
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
+JOB_TYPES = ("generate", "analyze_photos")
+
+# analyze_photos first (seconds of CPU, it unblocks the user); never a second analyze job for a
+# character while one is running (photos_db.finalize also takes the per-character advisory lock).
 CLAIM_SQL = """
 UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
        attempts = attempts + 1, updated_at = now()
- WHERE id = (SELECT id FROM jobs
-              WHERE type = 'generate' AND status = 'waiting' AND run_after <= now()
-                AND (%(only)s::uuid IS NULL OR id = %(only)s::uuid)
-              ORDER BY created_at
+ WHERE id = (SELECT j.id FROM jobs j
+              WHERE j.type = ANY(%(types)s) AND j.status = 'waiting' AND j.run_after <= now()
+                AND (%(only)s::uuid IS NULL OR j.id = %(only)s::uuid)
+                AND NOT (j.type = 'analyze_photos' AND EXISTS (
+                         SELECT 1 FROM jobs r
+                          WHERE r.type = 'analyze_photos' AND r.status = 'running'
+                            AND r.payload->>'characterId' = j.payload->>'characterId'))
+                AND (%(email)s::text IS NULL OR EXISTS (
+                         SELECT 1 FROM "user" u
+                          WHERE u.email LIKE %(email)s::text
+                            AND u.id IN (SELECT c.user_id FROM characters c WHERE c.id::text = j.payload->>'characterId'
+                                         UNION ALL
+                                         SELECT g.user_id FROM generations g WHERE g.id::text = j.payload->>'generationId')))
+              ORDER BY (j.type = 'analyze_photos') DESC, j.created_at
               FOR UPDATE SKIP LOCKED
               LIMIT 1)
 RETURNING *
+"""
+
+# Rule A7 (one rule, two places): the web app's `referenceOrder` (apps/web/src/server/photo-analysis.ts)
+# orders the same way, so the UI "Ref" badge is the photo the generator uses.
+REFERENCE_WHERE = "status = 'accepted' AND role <> 'holdout'"
+REFERENCE_ORDER = "quality DESC NULLS LAST, created_at, id"
+REFERENCE_SQL = f"""
+SELECT id, storage_key, content_type, size_bytes FROM character_photos
+ WHERE character_id = %s AND {REFERENCE_WHERE}
+ ORDER BY {REFERENCE_ORDER} LIMIT 1
 """
 
 
@@ -43,8 +67,11 @@ def connect(url: str, schema: str | None = None) -> Any:
 class PgRepo:
     """All SQL the worker runs. `schema` is only for the throwaway test schema."""
 
-    def __init__(self, conn: Any, worker_id: str, schema: str = "public", only_job: str | None = None) -> None:
+    def __init__(self, conn: Any, worker_id: str, schema: str = "public", only_job: str | None = None,
+                 types: tuple[str, ...] = JOB_TYPES, email_like: str | None = None) -> None:
         self.only_job = only_job  # tests: claim only this job id
+        self.types = list(types)
+        self.email_like = email_like  # tests: claim only jobs of matching users
         self.conn = conn
         self.worker_id = worker_id
         self.schema = schema
@@ -70,11 +97,12 @@ class PgRepo:
                     last_error = 'WORKER_CRASHED/worker_lost: the worker stopped while running this job.',
                     finished_at = CASE WHEN attempts < max_attempts THEN NULL ELSE now() END,
                     updated_at = now()
-                 WHERE status = 'running' AND type = 'generate'
+                 WHERE status = 'running' AND type = ANY(%(types)s)
                    AND locked_by LIKE %(prefix)s AND locked_at < now() - %(age)s
                 RETURNING id, status, payload
                 """,
-                {"prefix": host_prefix.replace("%", r"\%").replace("_", r"\_") + "%", "age": older_than},
+                {"prefix": host_prefix.replace("%", r"\%").replace("_", r"\_") + "%", "age": older_than,
+                 "types": self.types},
             ).fetchall()
             for r in rows:
                 gid = (r["payload"] or {}).get("generationId")
@@ -97,7 +125,9 @@ class PgRepo:
 
     # --------------------------------------------------------------------- queue
     def claim(self) -> dict[str, Any] | None:
-        return self.conn.execute(CLAIM_SQL, {"worker": self.worker_id, "only": self.only_job}).fetchone()
+        return self.conn.execute(
+            CLAIM_SQL, {"worker": self.worker_id, "only": self.only_job, "types": self.types, "email": self.email_like}
+        ).fetchone()
 
     def load_generation(self, generation_id: str) -> dict[str, Any] | None:
         return self.conn.execute(
@@ -110,14 +140,7 @@ class PgRepo:
         ).fetchone()
 
     def reference_photo(self, character_id: Any) -> dict[str, Any] | None:
-        return self.conn.execute(
-            """
-            SELECT id, storage_key, content_type, size_bytes FROM character_photos
-             WHERE character_id = %s AND status IN ('uploaded', 'accepted')
-             ORDER BY created_at, id LIMIT 1
-            """,
-            (character_id,),
-        ).fetchone()
+        return self.conn.execute(REFERENCE_SQL, (character_id,)).fetchone()
 
     def mark_started(self, generation_id: Any, stage: str, progress: int) -> None:
         self.conn.execute(
