@@ -8,7 +8,6 @@ FakeClock, FakeStorage, FakeSpawn, FakeDict.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from decimal import Decimal
 from typing import Any
 
 import imgutil
@@ -19,8 +18,6 @@ from clipcart_local.storage import StorageError
 USER = "user-1"
 CHAR = "11111111-1111-4111-8111-111111111111"
 PHOTO_KEY = f"u/{USER}/c/{CHAR}/photos/p1.png"
-# Test DSNs never use the user@host form (secret-hygiene guard).
-TEST_DSN = "postgresql:///clipcart_test"
 
 
 # ---------------------------------------------------------------------------- clock
@@ -147,7 +144,3 @@ class FakeDict(dict):
         if self.broken:
             raise ConnectionError("dict unreachable")
         super().__setitem__(key, value)
-
-
-def money(x: Any) -> Decimal:
-    return Decimal(str(x))
