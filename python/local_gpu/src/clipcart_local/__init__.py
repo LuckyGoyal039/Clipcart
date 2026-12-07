@@ -1,0 +1,1 @@
+"""ClipCart local GPU worker."""

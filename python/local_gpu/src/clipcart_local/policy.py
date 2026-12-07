@@ -1,0 +1,133 @@
+"""Pure queue rules: request building, object keys, failure mapping, retry backoff, progress mapping.
+
+No I/O here, so every rule is unit tested without a DB, storage or GPU.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any, Final
+
+# settings jsonb keys the core request accepts (camelCase, docs/api/openapi.yaml GenerationSettings).
+SETTINGS_KEYS: Final[tuple[str, ...]] = ("steps", "guidanceScale", "width", "height", "identityStrength", "loraStrength")
+BACKOFF_BASE_S: Final[int] = 30
+GPU_TYPE: Final[str] = "RTX 4050 (local)"
+CACHE_CONTROL: Final[str] = "private, max-age=31536000, immutable"
+THUMB_SIDE: Final[int] = 256
+
+# generations.stage values (docs/02-system-design.md section 6) in order.
+STAGES: Final[tuple[str, ...]] = ("queued", "starting_gpu", "loading_model", "generating", "scoring", "uploading", "done")
+
+# Overall progress (0-100, monotonic) when each stage starts; `generating` spans 5..90 by step.
+_STAGE_START: Final[dict[str, int]] = {
+    "queued": 0,
+    "starting_gpu": 0,
+    "loading_model": 2,
+    "generating": 5,
+    "scoring": 92,
+    "uploading": 95,
+    "done": 100,
+}
+_GEN_SPAN: Final[int] = 85
+
+
+def overall_progress(stage: str, stage_progress: int = 0) -> int:
+    """Map (stage, progress inside that stage) from run_job's on_stage to one 0-100 bar."""
+    if stage not in _STAGE_START:
+        raise ValueError(f"unknown stage {stage!r}")
+    p = max(0, min(100, int(stage_progress)))
+    if stage == "generating":
+        return _STAGE_START["generating"] + (_GEN_SPAN * p) // 100
+    return _STAGE_START[stage]
+
+
+def build_request(gen: Mapping[str, Any]) -> dict[str, Any]:
+    """camelCase request for clipcart_core.run_job from a generations row (snake_case columns).
+
+    Only the known settings keys are passed; core validation decides everything else.
+    """
+    settings_raw = gen.get("settings") or {}
+    settings = {k: settings_raw[k] for k in SETTINGS_KEYS if isinstance(settings_raw, Mapping) and k in settings_raw}
+    req: dict[str, Any] = {
+        "baseModel": gen["base_model"],
+        "faceMethod": gen["face_method"],
+        "prompt": gen["prompt"],
+        "numImages": int(gen.get("num_images") or 1),
+        "seed": int(gen["seed"]) if gen.get("seed") is not None else None,
+        "settings": settings,
+    }
+    if gen.get("negative_prompt") is not None:
+        req["negativePrompt"] = gen["negative_prompt"]
+    return req
+
+
+def image_key(user_id: str, character_id: Any, generation_id: Any, position: int = 0) -> str:
+    return f"u/{user_id}/c/{character_id}/gen/{generation_id}/{int(position)}.webp"
+
+
+def thumb_key(user_id: str, character_id: Any, generation_id: Any, position: int = 0) -> str:
+    return f"u/{user_id}/c/{character_id}/gen/{generation_id}/{int(position)}-thumb.webp"
+
+
+@dataclass(frozen=True)
+class Failure:
+    """What the worker records for a failed attempt. `message` is safe to show to users."""
+
+    code: str
+    reason: str
+    message: str
+    retryable: bool
+
+    @property
+    def last_error(self) -> str:
+        return f"{self.code}/{self.reason}: {self.message}"[:1000]
+
+    @classmethod
+    def from_outcome_error(cls, err: Mapping[str, Any]) -> Failure:
+        return cls(
+            code=str(err.get("code") or "INTERNAL"),
+            reason=str(err.get("reason") or "unexpected_remote"),
+            message=str(err.get("message") or "An unexpected error occurred.")[:500],
+            retryable=bool(err.get("retryable")),
+        )
+
+
+# Failures that happen outside run_job (worker-side). STORAGE_ERROR is retryable (design doc section 7).
+def storage_failure(what: str) -> Failure:
+    return Failure("STORAGE_ERROR", what, "Could not read or write the image storage. It will be retried.", True)
+
+
+def missing_reference_failure() -> Failure:
+    return Failure(
+        "VALIDATION_FAILED", "no_reference_photo", "The character has no uploaded reference photo.", False
+    )
+
+
+def missing_generation_failure() -> Failure:
+    return Failure("INTERNAL", "generation_missing", "The generation for this job no longer exists.", False)
+
+
+def worker_failure() -> Failure:
+    return Failure("INTERNAL", "unexpected_local", "An unexpected error occurred.", False)
+
+
+def crashed_failure() -> Failure:
+    return Failure("WORKER_CRASHED", "worker_lost", "The worker stopped while running this job.", True)
+
+
+@dataclass(frozen=True)
+class RetryDecision:
+    retry: bool
+    delay: timedelta | None
+
+
+def decide_retry(failure: Failure, attempts: int, max_attempts: int) -> RetryDecision:
+    """attempts already counts this attempt (the claim increments it).
+
+    Retry when the failure is retryable and attempts < max_attempts; delay = 30 s * 2^attempts.
+    """
+    if failure.retryable and int(attempts) < int(max_attempts):
+        return RetryDecision(True, timedelta(seconds=BACKOFF_BASE_S * (2 ** int(attempts))))
+    return RetryDecision(False, None)

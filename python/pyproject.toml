@@ -1,0 +1,54 @@
+# ClipCart Python workspace (M0 "Trial Run").
+# Virtual root: it has no package of its own. Members: core (clipcart-core), worker (clipcart-worker).
+# Setup (OneDrive-safe): see README "M0" section. Always set UV_LINK_MODE=copy and
+# UV_PROJECT_ENVIRONMENT=%LOCALAPPDATA%\clipcart\venv before running uv here.
+
+[project]
+name = "clipcart-workspace"
+version = "0.0.0"
+requires-python = "==3.11.*"
+dependencies = []
+
+[tool.uv]
+package = false
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+# insightface 2.1 depends on the GUI build `opencv-python` (needs libGL on debian_slim).
+# This override removes it from the resolution; `opencv-python-headless` (pinned in core) provides cv2.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
+
+[tool.uv.workspace]
+members = ["core", "worker"]
+
+[tool.uv.sources]
+clipcart-core = { workspace = true }
+clipcart-worker = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "clipcart-core",
+    "clipcart-worker",
+    "pytest>=8.3",
+    "pytest-timeout>=2.3",
+    "pyyaml>=6.0.2",
+]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["core/tests", "worker/tests"]
+pythonpath = ["core/tests", "worker/tests"]
+timeout = 60
+timeout_method = "thread"
+addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report\""
+markers = [
+    "cli: T1 subprocess tests of the CLI (free paths only; default selection)",
+    "tiny: T0 tests that run the tiny-random InstantID pipeline on CPU (default selection)",
+    "localmodels: T2 tests that need `clipcart-m0 fetch-local --with-diffusion` and committed fixtures (opt-in)",
+    "smoke_report: T3 assertions over a smoke report.json given with --smoke-report PATH (opt-in, free)",
+    "expects_network_attempt: the test deliberately triggers the socket guard (guard self-test)",
+]
+filterwarnings = [
+    "error::pytest.PytestUnraisableExceptionWarning",
+]

@@ -3,3 +3,6 @@
 *.jpg binary
 *.webp binary
 *.safetensors binary
+
+# Vendored third-party code must stay byte-identical (sha256-checked by a T0 test)
+python/core/src/clipcart_core/vendor/*.py -text

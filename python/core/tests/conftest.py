@@ -1,0 +1,53 @@
+"""Core test fixtures. The socket guard, offline env and empty models dir come from python/conftest.py."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+import fakes
+import imgutil
+
+
+@pytest.fixture
+def world() -> fakes.FakeWorld:
+    return fakes.FakeWorld()
+
+
+@pytest.fixture
+def fake_faces(world: fakes.FakeWorld) -> fakes.FakeFaceAnalyzer:
+    return fakes.FakeFaceAnalyzer(world)
+
+
+@pytest.fixture
+def fake_engine(world: fakes.FakeWorld) -> fakes.FakeEngine:
+    return fakes.FakeEngine(world)
+
+
+@pytest.fixture
+def ref_png() -> bytes:
+    return imgutil.face_png(512, 512, seed=1)
+
+
+@pytest.fixture(scope="session")
+def tiny_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("tiny")
+
+
+@pytest.fixture(scope="session")
+def tiny_ip_checkpoint(tiny_root: Path) -> Path:
+    import tiny_pipeline
+
+    pipe = tiny_pipeline.build_instantid_pipeline(tiny_root / "ckpt-build")
+    return tiny_pipeline.write_ip_checkpoint(tiny_root / "ip-adapter.bin", pipe.unet)
+
+
+@pytest.fixture(scope="session")
+def tiny_engine(tiny_root: Path, tiny_ip_checkpoint: Path):
+    import tiny_pipeline
+
+    from clipcart_core.engine import SdxlInstantIdEngine
+
+    pipe = tiny_pipeline.build_instantid_pipeline(tiny_root / "engine")
+    return SdxlInstantIdEngine.from_pipeline(pipe, tiny_ip_checkpoint, "cpu")

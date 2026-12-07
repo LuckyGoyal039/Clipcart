@@ -1,0 +1,124 @@
+# ClipCart LOCAL GPU worker (laptop: RTX 4050 Laptop 6 GB, driver 581.86 = CUDA 13.0, Windows).
+# A SEPARATE uv project (not a member of the python/ workspace) so it can use the CUDA 13.0 torch
+# build while the workspace lock keeps torch 2.15.0 (CPU on Windows, cu132 on Modal Linux).
+# Setup: see local_gpu/README.md. Venv lives outside OneDrive:
+#   UV_LINK_MODE=copy, UV_PROJECT_ENVIRONMENT=%LOCALAPPDATA%\clipcart\venv-gpu
+
+[project]
+name = "clipcart-local"
+version = "0.1.0"
+description = "ClipCart local GPU queue worker: claims generate jobs from Postgres and runs clipcart_core on the laptop GPU."
+requires-python = "==3.11.*"
+dependencies = [
+    "clipcart-core",
+    "torch==2.14.1",
+    "psycopg[binary]>=3.2",
+    "boto3>=1.35",
+]
+
+[project.scripts]
+clipcart-local-worker = "clipcart_local.worker:entrypoint"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-timeout>=2.3"]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+# core pins torch==2.15.0; the cu132 build of 2.15 needs a newer driver than this laptop has
+# (581.86 = CUDA 13.0), so this project overrides torch to the cu130 build of 2.14.1.
+# opencv-python: same override as the workspace (opencv-python-headless provides cv2).
+override-dependencies = [
+    "torch==2.14.1",
+    "opencv-python; sys_platform == 'never'",
+]
+# Every other package stays at the exact version in python/uv.lock (exported from clipcart-core).
+constraint-dependencies = [
+    "accelerate==1.16.0",
+    "annotated-doc==0.0.7",
+    "annotated-types==0.8.0",
+    "anyio==4.16.0",
+    "certifi==2026.11.20",
+    "charset-normalizer==3.5.3",
+    "click==8.5.1",
+    "colorama==0.4.6",
+    "diffusers==0.43.0",
+    "filelock==4.3.3",
+    "flatbuffers==25.12.19",
+    "fsspec==2026.9.0",
+    "h11==0.16.0",
+    "hf-xet==1.8.0",
+    "httpcore2==2.18.0",
+    "httpx2==2.18.0",
+    "huggingface-hub==2.6.0",
+    "idna==3.21",
+    "imageio==2.38.2",
+    "importlib-metadata==10.2.0",
+    "insightface==2.1",
+    "jinja2==3.1.6",
+    "kernels==0.19.1",
+    "lazy-importer==0.1.0",
+    "lazy-loader==0.6",
+    "markdown-it-py==4.3.0",
+    "markupsafe==3.0.4",
+    "mdurl==0.1.2",
+    "ml-dtypes==0.7.0",
+    "mpmath==1.3.0",
+    "networkx==3.6.1",
+    "numpy==2.4.6",
+    "onnx==1.23.2",
+    "onnxruntime==1.32.0",
+    "opencv-python-headless==5.1.0.95",
+    "packaging==26.4",
+    "pillow==13.0.0",
+    "protobuf==7.36.2",
+    "psutil==7.2.2",
+    "pydantic==2.14.4",
+    "pydantic-core==2.50.5",
+    "pygments==2.21.0",
+    "pyyaml==6.0.4",
+    "regex==2026.12.6",
+    "requests==2.34.2",
+    "rich==15.0.0",
+    "safetensors==0.8.0",
+    "scikit-image==0.26.0",
+    "scipy==1.17.1",
+    "setuptools==84.2.1",
+    "shellingham==1.5.4",
+    "structlog==26.1.0",
+    "sympy==1.14.0",
+    "tifffile==2026.3.3",
+    "tokenizers==0.23.3",
+    "tomlkit==0.15.3",
+    "tqdm==4.70.1",
+    "transformers==5.26.0",
+    "truststore==0.10.5",
+    "typer==0.29.3",
+    "typing-extensions==4.16.0",
+    "typing-inspection==0.4.5",
+    "urllib3==2.8.0",
+    "zipp==4.1.2",
+]
+
+[tool.uv.sources]
+clipcart-core = { path = "../core", editable = true }
+torch = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+timeout = 120
+timeout_method = "thread"
+addopts = "-ra --strict-markers -p no:cacheprovider -m \"not integration and not gpu\""
+markers = [
+    "integration: real run against the dev DB + object storage + GPU (opt-in: -m integration)",
+    "gpu: needs the CUDA GPU and local models (opt-in: -m gpu)",
+]

@@ -1,0 +1,252 @@
+"""Postgres access for the queue (psycopg 3, autocommit, pooled Neon URL safe: no prepared statements).
+
+Every write that finishes a job is guarded by `locked_by = <this worker>` so a job that was reset
+by a sweeper (or another worker) in the meantime is never overwritten.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from typing import Any
+
+from clipcart_local.policy import Failure
+
+TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
+
+CLAIM_SQL = """
+UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
+       attempts = attempts + 1, updated_at = now()
+ WHERE id = (SELECT id FROM jobs
+              WHERE type = 'generate' AND status = 'waiting' AND run_after <= now()
+                AND (%(only)s::uuid IS NULL OR id = %(only)s::uuid)
+              ORDER BY created_at
+              FOR UPDATE SKIP LOCKED
+              LIMIT 1)
+RETURNING *
+"""
+
+
+def connect(url: str, schema: str | None = None) -> Any:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    conn = psycopg.connect(
+        url, autocommit=True, prepare_threshold=None, row_factory=dict_row, connect_timeout=15,
+        application_name="clipcart-local-worker",
+    )
+    if schema:
+        conn.execute(f'SET search_path TO "{schema}", public')
+    return conn
+
+
+class PgRepo:
+    """All SQL the worker runs. `schema` is only for the throwaway test schema."""
+
+    def __init__(self, conn: Any, worker_id: str, schema: str = "public", only_job: str | None = None) -> None:
+        self.only_job = only_job  # tests: claim only this job id
+        self.conn = conn
+        self.worker_id = worker_id
+        self.schema = schema
+
+    # ------------------------------------------------------------------ startup
+    def missing_tables(self) -> list[str]:
+        missing = []
+        for t in TABLES:
+            row = self.conn.execute("SELECT to_regclass(%s) AS r", (f'"{self.schema}"."{t}"',)).fetchone()
+            if row["r"] is None:
+                missing.append(t)
+        return missing
+
+    def reset_stale(self, host_prefix: str, older_than: timedelta = timedelta(minutes=10)) -> list[dict[str, Any]]:
+        """Jobs left 'running' by a dead worker on this host: back to waiting (or failed when out of attempts)."""
+        with self.conn.transaction():
+            rows = self.conn.execute(
+                """
+                UPDATE jobs SET
+                    status = CASE WHEN attempts < max_attempts THEN 'waiting' ELSE 'failed' END,
+                    run_after = now(),
+                    locked_at = NULL, locked_by = NULL,
+                    last_error = 'WORKER_CRASHED/worker_lost: the worker stopped while running this job.',
+                    finished_at = CASE WHEN attempts < max_attempts THEN NULL ELSE now() END,
+                    updated_at = now()
+                 WHERE status = 'running' AND type = 'generate'
+                   AND locked_by LIKE %(prefix)s AND locked_at < now() - %(age)s
+                RETURNING id, status, payload
+                """,
+                {"prefix": host_prefix.replace("%", r"\%").replace("_", r"\_") + "%", "age": older_than},
+            ).fetchall()
+            for r in rows:
+                gid = (r["payload"] or {}).get("generationId")
+                if not gid:
+                    continue
+                if r["status"] == "waiting":
+                    self.conn.execute(
+                        "UPDATE generations SET status='queued', stage='queued', progress=0, updated_at=now() "
+                        "WHERE id=%s AND status IN ('queued','running')",
+                        (gid,),
+                    )
+                else:
+                    self.conn.execute(
+                        "UPDATE generations SET status='failed', error_code='WORKER_CRASHED', "
+                        "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
+                        "WHERE id=%s AND status IN ('queued','running')",
+                        (gid,),
+                    )
+        return rows
+
+    # --------------------------------------------------------------------- queue
+    def claim(self) -> dict[str, Any] | None:
+        return self.conn.execute(CLAIM_SQL, {"worker": self.worker_id, "only": self.only_job}).fetchone()
+
+    def load_generation(self, generation_id: str) -> dict[str, Any] | None:
+        return self.conn.execute(
+            """
+            SELECT id, user_id, character_id, base_model, face_method, prompt, negative_prompt, num_images,
+                   seed, settings, status
+              FROM generations WHERE id = %s
+            """,
+            (generation_id,),
+        ).fetchone()
+
+    def reference_photo(self, character_id: Any) -> dict[str, Any] | None:
+        return self.conn.execute(
+            """
+            SELECT id, storage_key, content_type, size_bytes FROM character_photos
+             WHERE character_id = %s AND status IN ('uploaded', 'accepted')
+             ORDER BY created_at, id LIMIT 1
+            """,
+            (character_id,),
+        ).fetchone()
+
+    def mark_started(self, generation_id: Any, stage: str, progress: int) -> None:
+        self.conn.execute(
+            """
+            UPDATE generations SET status = 'running', stage = %s, progress = %s,
+                   started_at = COALESCE(started_at, now()),
+                   queue_ms = COALESCE(queue_ms, GREATEST(0, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::int)),
+                   error_code = NULL, error_message = NULL, updated_at = now()
+             WHERE id = %s AND status IN ('queued', 'running')
+            """,
+            (stage, progress, generation_id),
+        )
+
+    def write_progress(self, generation_id: Any, stage: str, progress: int) -> None:
+        self.conn.execute(
+            "UPDATE generations SET stage = %s, progress = %s, updated_at = now() WHERE id = %s AND status = 'running'",
+            (stage, progress, generation_id),
+        )
+
+    # -------------------------------------------------------------------- finish
+    def finish_success(self, job: dict[str, Any], gen: dict[str, Any], image: dict[str, Any], stats: dict[str, Any]) -> bool:
+        with self.conn.transaction():
+            cur = self.conn.execute(
+                """
+                UPDATE jobs SET status = 'done', finished_at = now(), result = %s, last_error = NULL, updated_at = now()
+                 WHERE id = %s AND status = 'running' AND locked_by = %s
+                """,
+                (json.dumps(stats["jobResult"]), job["id"], self.worker_id),
+            )
+            if cur.rowcount != 1:
+                raise LostLock(job["id"])
+            self.conn.execute(
+                """
+                INSERT INTO generation_images
+                    (generation_id, position, seed, storage_key, thumb_key, width, height, face_detected, arcface_score)
+                VALUES (%(gid)s, %(position)s, %(seed)s, %(storage_key)s, %(thumb_key)s, %(width)s, %(height)s,
+                        %(face_detected)s, %(arcface_score)s)
+                ON CONFLICT (generation_id, position) DO UPDATE SET
+                    seed = EXCLUDED.seed, storage_key = EXCLUDED.storage_key, thumb_key = EXCLUDED.thumb_key,
+                    width = EXCLUDED.width, height = EXCLUDED.height, face_detected = EXCLUDED.face_detected,
+                    arcface_score = EXCLUDED.arcface_score
+                """,
+                {"gid": gen["id"], **image},
+            )
+            self.conn.execute(
+                """
+                UPDATE generations SET status = 'succeeded', stage = 'done', progress = 100,
+                       run_ms = %(run_ms)s, cold_start_ms = %(cold_start_ms)s, gpu_type = %(gpu_type)s, cost_usd = 0,
+                       started_at = COALESCE(started_at, now()), completed_at = now(),
+                       error_code = NULL, error_message = NULL, updated_at = now()
+                 WHERE id = %(gid)s
+                """,
+                {"gid": gen["id"], "run_ms": stats["runMs"], "cold_start_ms": stats["coldStartMs"], "gpu_type": stats["gpuType"]},
+            )
+        return True
+
+    def finish_failure(
+        self, job: dict[str, Any], generation_id: Any | None, failure: Failure, retry_delay: timedelta | None
+    ) -> str:
+        """retry_delay None -> final failure. Returns the new job status."""
+        with self.conn.transaction():
+            if retry_delay is not None:
+                cur = self.conn.execute(
+                    """
+                    UPDATE jobs SET status = 'waiting', run_after = now() + %s, locked_at = NULL, locked_by = NULL,
+                           last_error = %s, updated_at = now()
+                     WHERE id = %s AND status = 'running' AND locked_by = %s
+                    """,
+                    (retry_delay, failure.last_error, job["id"], self.worker_id),
+                )
+                status = "waiting"
+            else:
+                cur = self.conn.execute(
+                    """
+                    UPDATE jobs SET status = 'failed', finished_at = now(), last_error = %s,
+                           result = %s, updated_at = now()
+                     WHERE id = %s AND status = 'running' AND locked_by = %s
+                    """,
+                    (failure.last_error, json.dumps({"error": {"code": failure.code, "reason": failure.reason}}),
+                     job["id"], self.worker_id),
+                )
+                status = "failed"
+            if cur.rowcount != 1:
+                raise LostLock(job["id"])
+            if generation_id is not None:
+                if status == "waiting":
+                    self.conn.execute(
+                        "UPDATE generations SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
+                        "WHERE id = %s AND status IN ('queued', 'running')",
+                        (generation_id,),
+                    )
+                else:
+                    self.conn.execute(
+                        """
+                        UPDATE generations SET status = 'failed', error_code = %s, error_message = %s,
+                               completed_at = now(), updated_at = now()
+                         WHERE id = %s AND status IN ('queued', 'running')
+                        """,
+                        (failure.code, failure.message, generation_id),
+                    )
+        return status
+
+    def finish_skipped(self, job: dict[str, Any], why: str) -> None:
+        self.conn.execute(
+            """
+            UPDATE jobs SET status = 'done', finished_at = now(), result = %s, updated_at = now()
+             WHERE id = %s AND status = 'running' AND locked_by = %s
+            """,
+            (json.dumps({"skipped": why}), job["id"], self.worker_id),
+        )
+
+    def release(self, job: dict[str, Any], generation_id: Any | None) -> None:
+        """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted."""
+        with self.conn.transaction():
+            self.conn.execute(
+                """
+                UPDATE jobs SET status = 'waiting', run_after = now(), locked_at = NULL, locked_by = NULL,
+                       attempts = GREATEST(0, attempts - 1), updated_at = now()
+                 WHERE id = %s AND status = 'running' AND locked_by = %s
+                """,
+                (job["id"], self.worker_id),
+            )
+            if generation_id is not None:
+                self.conn.execute(
+                    "UPDATE generations SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
+                    "WHERE id = %s AND status = 'running'",
+                    (generation_id,),
+                )
+
+
+class LostLock(Exception):
+    """The job is no longer running under this worker (reset or taken elsewhere)."""

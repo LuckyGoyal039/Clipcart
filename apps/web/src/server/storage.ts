@@ -1,0 +1,114 @@
+/**
+ * Neon Object Storage (S3-compatible, path-style). Private bucket; the browser only ever sees
+ * presigned URLs. Key layout (design §3):
+ *   u/{userId}/c/{characterId}/photos/{photoId}.{ext}
+ *   u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)
+ */
+import {
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { env } from "./env";
+
+const g = globalThis as unknown as { __clipcartS3?: S3Client; __clipcartUrlCache?: Map<string, { url: string; exp: number }> };
+
+function s3(): S3Client {
+  if (g.__clipcartS3) return g.__clipcartS3;
+  const e = env();
+  g.__clipcartS3 = new S3Client({
+    endpoint: e.S3_ENDPOINT,
+    region: e.S3_REGION,
+    forcePathStyle: true,
+    credentials: { accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY },
+    // Presigned browser PUTs must not carry SDK checksum headers the browser won't send.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  });
+  return g.__clipcartS3;
+}
+
+const bucket = () => env().S3_BUCKET;
+
+export const EXT_BY_TYPE: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+export const keys = {
+  characterPrefix: (userId: string, characterId: string) => `u/${userId}/c/${characterId}/`,
+  photo: (userId: string, characterId: string, photoId: string, contentType: string) =>
+    `u/${userId}/c/${characterId}/photos/${photoId}.${EXT_BY_TYPE[contentType] ?? "bin"}`,
+  generationPrefix: (userId: string, characterId: string, generationId: string) =>
+    `u/${userId}/c/${characterId}/gen/${generationId}/`,
+};
+
+export const UPLOAD_URL_TTL_S = 600;
+export const VIEW_URL_TTL_S = 3600;
+
+export async function presignPut(key: string, contentType: string): Promise<string> {
+  return getSignedUrl(s3(), new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }), {
+    expiresIn: UPLOAD_URL_TTL_S,
+  });
+}
+
+/**
+ * Presigned GET valid 1 h. The same URL is reused for ~50 min so the browser cache keeps
+ * working across polls (saves egress, design §8).
+ */
+export async function presignGet(key: string): Promise<string> {
+  const cache = (g.__clipcartUrlCache ??= new Map());
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && hit.exp > now) return hit.url;
+  const url = await getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
+    expiresIn: VIEW_URL_TTL_S,
+  });
+  cache.set(key, { url, exp: now + 50 * 60 * 1000 });
+  if (cache.size > 5000) cache.clear();
+  return url;
+}
+
+export async function headObject(key: string): Promise<{ size: number; contentType?: string } | null> {
+  try {
+    const r = await s3().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+    return { size: r.ContentLength ?? 0, contentType: r.ContentType };
+  } catch (e) {
+    const status = (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    if (status === 404 || (e as Error).name === "NotFound" || (e as Error).name === "NoSuchKey") return null;
+    throw e;
+  }
+}
+
+export async function deleteObject(key: string): Promise<void> {
+  await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
+}
+
+/** Deletes every object under a prefix. Returns how many were deleted. */
+export async function deletePrefix(prefix: string): Promise<number> {
+  let count = 0;
+  let token: string | undefined;
+  do {
+    const page = await s3().send(
+      new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }),
+    );
+    const objs = (page.Contents ?? []).filter((o) => o.Key).map((o) => ({ Key: o.Key! }));
+    if (objs.length) {
+      try {
+        await s3().send(new DeleteObjectsCommand({ Bucket: bucket(), Delete: { Objects: objs, Quiet: true } }));
+      } catch {
+        // Some S3-compatible stores lack multi-delete; fall back to one by one.
+        for (const o of objs) await deleteObject(o.Key);
+      }
+      count += objs.length;
+    }
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return count;
+}

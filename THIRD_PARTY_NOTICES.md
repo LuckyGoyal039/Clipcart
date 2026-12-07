@@ -1,0 +1,29 @@
+# Third-party notices
+
+ClipCart is a non-commercial portfolio project. No model weights are stored in this repository or
+redistributed: they are downloaded at pinned revisions by `clipcart-m0 fetch-local` (laptop) or
+`clipcart-m0 setup-weights` (Modal Volume) and verified by sha256 / git object id.
+
+## Models and weights (M0)
+
+| Part | Source (pinned) | Files used | Licence |
+|---|---|---|---|
+| SDXL base 1.0 | `stabilityai/stable-diffusion-xl-base-1.0` @ `462165984030d82259a11f4367a4eed129e94a7b` | `model_index.json`, `scheduler/*`, `tokenizer/*`, `tokenizer_2/*`, `text_encoder/{config.json,model.fp16.safetensors}`, `text_encoder_2/{config.json,model.fp16.safetensors}`, `unet/{config.json,diffusion_pytorch_model.fp16.safetensors}` | CreativeML Open RAIL++-M (use restrictions apply; outputs usable; not redistributed) |
+| VAE fp16 fix | `madebyollin/sdxl-vae-fp16-fix` @ `207b116dae70ace3637169f1ddd2434b91b3a8cd` | `config.json`, `diffusion_pytorch_model.safetensors` | MIT |
+| InstantID checkpoints | `InstantX/InstantID` @ `57b32dfee076092ad2930c71fd6d439c2c3b1820` | `ControlNetModel/config.json`, `ControlNetModel/diffusion_pytorch_model.safetensors`, `ip-adapter.bin` | The Hugging Face card is tagged apache-2.0, **but the InstantID GitHub README says the released checkpoints are "for research purposes only"**. ClipCart treats them as research-only / non-commercial. |
+| InstantID pipeline code | diffusers `v0.43.0` `examples/community/pipeline_stable_diffusion_xl_instantid.py`, vendored **unmodified** (sha256 `96d2f5aeba0f0f5ee7e9ea6612d14b0a5c99150129e68f5b4c192a96596f511a`) | 1 file, see `python/core/src/clipcart_core/vendor/NOTICE.md` | Apache-2.0 (Copyright 2025 The InstantX Team; header kept) |
+| Face detector + conditioning embedder | insightface release `model-zoo`, `antelopev2.zip` (sha256 `8e182f14fc6e80b3bfa375b33eb6cff7ee05d8ef7633e738d1c89021dcf0c5c5`): `scrfd_10g_bnkps.onnx`, `glintr100.onnx` | 2 ONNX | **Non-commercial research purposes only** (insightface model licence). insightface code: MIT. |
+| Scoring embedder | insightface release `model-zoo`, `buffalo_l.zip` (sha256 `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`): `w600k_r50.onnx` | 1 ONNX | **Non-commercial research purposes only** (insightface model licence) |
+
+## Python libraries (runtime)
+
+| Library | Licence |
+|---|---|
+| torch, numpy, scipy, scikit-image | BSD-3-Clause |
+| diffusers, transformers, accelerate, safetensors, huggingface-hub, OpenCV (opencv-python-headless), onnx, modal | Apache-2.0 |
+| onnxruntime, insightface (code), pydantic | MIT |
+| structlog | MIT or Apache-2.0 |
+| Pillow | MIT-CMU (HPND) |
+
+Exact versions are pinned in `python/uv.lock`; the Modal image installs `python/worker/requirements.modal.txt`,
+exported from that lock.

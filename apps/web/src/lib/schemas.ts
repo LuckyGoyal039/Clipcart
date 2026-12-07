@@ -1,0 +1,123 @@
+/**
+ * Zod schemas shared by the UI and the API. Limits mirror docs/api/openapi.yaml and
+ * python/core/src/clipcart_core/request.py (the worker validates the same request again).
+ */
+import { z } from "zod";
+
+export const SIZES = [768, 832, 896, 1024, 1152, 1216] as const;
+export const CONSENT_VERSION = "2026-12-v1";
+export const MAX_PHOTO_BYTES = 5_242_880;
+export const MAX_PHOTOS_PER_CHARACTER = 20;
+export const PHOTO_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+/** Seeds the browser can represent exactly. The contract allows int64, but JSON numbers in JS stop at 2^53. */
+export const MAX_SEED = Number.MAX_SAFE_INTEGER;
+
+export const LIMITS = {
+  prompt: { min: 1, max: 1000 },
+  negativePrompt: { max: 500 },
+  steps: { min: 1, max: 50, default: 30 },
+  guidanceScale: { min: 1, max: 15, default: 5 },
+  identityStrength: { min: 0, max: 1.5, default: 0.8 },
+  loraStrength: { min: 0, max: 1.5, default: 0.9 },
+  size: { default: 1024 },
+} as const;
+
+// Control characters other than \n and \t, or lone surrogates (same rule as the Python worker).
+// eslint-disable-next-line no-control-regex
+const BAD_CHARS = /[\u0000-\u0008\u000B-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** Length in code points (matches Python len and Postgres char_length). */
+const cpLen = (s: string) => [...s].length;
+
+const text = (max: number, min: number, allowBlank: boolean) =>
+  z
+    .string({ error: "Must be a string" })
+    .refine((s) => cpLen(s) >= min && cpLen(s) <= max, {
+      message: min > 0 ? `Must be ${min}-${max} characters` : `Must be at most ${max} characters`,
+    })
+    .refine((s) => !BAD_CHARS.test(s), {
+      message: "Must not contain control characters (other than newline and tab) or lone surrogates",
+    })
+    .refine((s) => allowBlank || s.trim().length > 0, { message: "Must not be empty or whitespace only" });
+
+const num = (min: number, max: number) =>
+  z
+    .number({ error: "Must be a number" })
+    .refine((v) => Number.isFinite(v) && v >= min && v <= max, { message: `Must be between ${min} and ${max}` });
+
+const int = (min: number, max: number) =>
+  z
+    .number({ error: "Must be an integer" })
+    .refine((v) => Number.isInteger(v), { message: "Must be an integer" })
+    .refine((v) => v >= min && v <= max, { message: `Must be between ${min} and ${max}` });
+
+const size = z
+  .number({ error: "Must be an integer" })
+  .refine((v) => (SIZES as readonly number[]).includes(v), { message: `Must be one of ${SIZES.join(", ")}` });
+
+export const generationSettingsSchema = z.strictObject({
+  steps: int(LIMITS.steps.min, LIMITS.steps.max).default(LIMITS.steps.default),
+  guidanceScale: num(LIMITS.guidanceScale.min, LIMITS.guidanceScale.max).default(LIMITS.guidanceScale.default),
+  width: size.default(LIMITS.size.default),
+  height: size.default(LIMITS.size.default),
+  identityStrength: num(LIMITS.identityStrength.min, LIMITS.identityStrength.max).default(
+    LIMITS.identityStrength.default,
+  ),
+  loraStrength: num(LIMITS.loraStrength.min, LIMITS.loraStrength.max).default(LIMITS.loraStrength.default),
+});
+
+export const createGenerationSchema = z.strictObject({
+  characterId: z.uuid({ error: "Must be a UUID" }),
+  baseModel: z.literal("sdxl", { error: "Only sdxl is available" }).default("sdxl"),
+  faceMethod: z
+    .enum(["prompt_only", "instantid", "lora", "lora_instantid"], { error: "Unknown face method" })
+    .refine((v) => v === "instantid", { message: "Only instantid is available right now" })
+    .default("instantid"),
+  prompt: text(LIMITS.prompt.max, LIMITS.prompt.min, false),
+  negativePrompt: text(LIMITS.negativePrompt.max, 0, true).nullish(),
+  numImages: int(1, 4)
+    .refine((v) => v === 1, { message: "Only 1 image per generation is available right now" })
+    .default(1),
+  seed: int(0, MAX_SEED).nullish(),
+  settings: generationSettingsSchema.default(generationSettingsSchema.parse({})),
+});
+export type CreateGenerationInput = z.input<typeof createGenerationSchema>;
+
+export const createCharacterSchema = z.strictObject({
+  name: z
+    .string({ error: "Must be a string" })
+    .transform((s) => s.trim())
+    .refine((s) => cpLen(s) >= 1 && cpLen(s) <= 60, { message: "Must be 1-60 characters" })
+    .refine((s) => !BAD_CHARS.test(s), { message: "Must not contain control characters" }),
+  consent: z.strictObject({
+    accepted: z.literal(true, { error: "You must accept the consent statement" }),
+    version: z.string().min(1).max(40),
+  }),
+});
+
+export const createUploadsSchema = z.strictObject({
+  files: z
+    .array(
+      z.strictObject({
+        fileName: z.string().min(1).max(200),
+        contentType: z.enum(PHOTO_CONTENT_TYPES, { error: "Must be image/jpeg, image/png or image/webp" }),
+        sizeBytes: int(1, MAX_PHOTO_BYTES),
+      }),
+    )
+    .min(1, { error: "Add at least 1 file" })
+    .max(MAX_PHOTOS_PER_CHARACTER, { error: `At most ${MAX_PHOTOS_PER_CHARACTER} files` }),
+});
+
+export const completeUploadsSchema = z.strictObject({
+  photoIds: z.array(z.uuid()).min(1).max(MAX_PHOTOS_PER_CHARACTER),
+});
+
+export const listQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z.string().max(500).optional(),
+});
+
+export const listGenerationsQuerySchema = listQuerySchema.extend({
+  characterId: z.uuid().optional(),
+  status: z.enum(["queued", "running", "succeeded", "failed", "canceled"]).optional(),
+});

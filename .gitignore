@@ -1,4 +1,4 @@
-# Secrets — never commit real values
+# Secrets â€” never commit real values
 .env
 .env.*
 !.env.example
@@ -26,6 +26,7 @@ __pycache__/
 *.ckpt
 *.onnx
 bench-output/
+m0-output/
 
 # Local Claude config and personal skills (kept private)
 .claude/
@@ -34,3 +35,12 @@ bench-output/
 .DS_Store
 Thumbs.db
 .idea/
+
+# Demo recordings and Playwright output (kept local, not in git)
+demoVideo/
+test-results/
+playwright-report/
+blob-report/
+
+# Local test photos (real faces never go to git)
+demoPhotos/

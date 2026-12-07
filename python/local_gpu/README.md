@@ -1,0 +1,95 @@
+# Local GPU worker (laptop)
+
+Runs ClipCart `generate` jobs from the Postgres `jobs` table on the laptop GPU, with the same
+`clipcart_core.run_job` pipeline the Modal worker uses. It stands in for Modal while there is no
+Modal account. Zero Modal calls, zero spend.
+
+Machine it was built for: NVIDIA RTX 4050 Laptop (6 GB VRAM), driver 581.86 (CUDA 13.0), 23.7 GB RAM,
+Windows 11.
+
+## Why a separate uv project
+
+`python/uv.lock` pins `torch==2.15.0` (CPU wheel on Windows, cu132 on Modal). The cu132 build needs a
+newer driver than 581.86, so this project (`python/local_gpu/`, **not** a workspace member) has its own
+`uv.lock` with `torch==2.14.1+cu130` from the PyTorch cu130 index. `clipcart-core` is installed from
+`../core` (editable); every other package is constrained to the exact version in `python/uv.lock`.
+Face models stay on CPU onnxruntime, as in core.
+
+## Setup (once)
+
+PowerShell, from `python/local_gpu/`:
+
+```powershell
+$env:UV_LINK_MODE = "copy"
+$env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv-gpu"
+uv sync --frozen            # ~3 min, ~3 GB (torch cu130)
+uv run --frozen python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Model weights must already be in `%LOCALAPPDATA%\clipcart\models` (`READY.json` present), from
+`uv run --frozen clipcart-m0 fetch-local --with-diffusion` in `python/`.
+
+## Run the worker (one command)
+
+PowerShell, from `python/local_gpu/`:
+
+```powershell
+.\start-worker.ps1            # loads models once (~1 min), then polls the jobs table every 2 s
+.\start-worker.ps1 --once     # process at most one job, then exit
+.\start-worker.ps1 --help
+```
+
+Equivalent without the helper (same env vars as Setup):
+`uv run --frozen --no-sync clipcart-local-worker`.
+
+- Secrets: read from `CLIPCART_ENV_FILE`, else `<repo root>/.env.local` (from a git worktree it falls
+  back to the main checkout's `.env.local`). Needs `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,
+  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`. Values are never logged.
+- Stop: Ctrl-C once = finish the current job, then exit. Ctrl-C twice = give the job back
+  (`waiting`, attempt not counted) and exit (code 41).
+- Exit codes: 0 ok, 3 config/tables missing, 4 no CUDA, 5 retired after a CUDA error (restart it), 41 interrupted.
+- Startup: waits (polling every 30 s) until the web app's migration has created the tables, resets
+  this host's jobs stuck in `running` for > 10 min, then loads the models.
+
+What one job does: claim (`FOR UPDATE SKIP LOCKED`, oldest `waiting` `generate` job) -> load the
+generation + the character's earliest `uploaded`/`accepted` photo -> download it -> `run_job` ->
+upload `u/{userId}/c/{characterId}/gen/{generationId}/0.webp` and `0-thumb.webp` (256 px long side,
+`image/webp`, `Cache-Control: private, max-age=31536000, immutable`) -> insert `generation_images`,
+set the generation `succeeded` and the job `done`. Progress (`stage`, `progress` 0-100, monotonic:
+starting_gpu 0, loading_model 2, generating 5..90 by step, scoring 92, uploading 95, done 100) is written
+at most once per second. Failures: the core `JobError` code goes to `generations.error_code` with its
+safe message; retryable errors (GPU_OUT_OF_MEMORY, TIMEOUT, STORAGE_ERROR) go back to `waiting` with
+`run_after = now() + 30 s * 2^attempts` until `max_attempts`, then `failed`.
+
+## Low-VRAM placement (measured)
+
+SDXL UNet (5.1 GB fp16) + InstantID ControlNet (2.5 GB) do not fit in 6 GB, so the engine takes
+`offload=` (`SdxlInstantIdEngine.load(..., offload=...)`, worker flag `--offload`). fp16 weights and
+the fp16-fix VAE throughout; face models on CPU onnxruntime. 768x768, 25 steps, RTX 4050 Laptop:
+
+| Strategy | s / image | Peak VRAM (torch alloc / reserved) | Notes |
+|---|---|---|---|
+| `model` (model CPU offload) | > 15 min (killed) | ~5.7 GB in use (nvidia-smi) | ControlNet stays resident next to the UNet, so it spills into shared system memory: 51 s for step 1 alone |
+| `group` with pre-pinned weights | - | - | CUDA OOM while pinning ~9 GB of host memory (Windows limit) |
+| **`group` (leaf level, CUDA stream, pin on the fly)** | **64 s warm**, 167 s first image | 1.6 GB / 3.0 GB | **default**; first image pays the one-time pinning/warm-up |
+| `sequential` | not run | - | strictly slower than `group` |
+
+Future work (not needed for the demo): fp8 layerwise casting of UNet + ControlNet (should fit fully
+on the GPU), VAE tiling for 1024+ sizes, `torch.compile`.
+
+## Tests
+
+```powershell
+uv run --frozen pytest                    # fakes only: no GPU, no DB, no network
+uv run --frozen pytest -m integration -s  # ONE real job: dev DB + storage + GPU; cleans up after itself
+```
+
+The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,
+photo (fixture A, uploaded to storage), generation and job, runs `clipcart-local-worker --once --job-id <its job>`
+(so other queued jobs are left alone), checks the result, then deletes every row and object it created.
+
+## Known gaps
+
+- `numImages` > 1, `prompt_only`/LoRA methods: rejected by core validation (M0 supports 1 InstantID image).
+- Polling every 2 s keeps the Neon compute awake while the worker runs; stop it when not demoing.
+- No sweeper for other hosts' stuck jobs (only this host's, at startup).
