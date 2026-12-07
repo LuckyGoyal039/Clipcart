@@ -187,7 +187,14 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
             "face_detected": bool(result["faceDetected"]),
             "arcface_score": float(arcface) if arcface is not None else None,
         }
-        rt.repo.save_image(job, gen["id"], row)  # heartbeat + insert; LostLock propagates to run_loop
+        try:
+            rt.repo.save_image(job, gen["id"], row)  # heartbeat + insert
+        except LostLock:
+            raise  # canceled or reset while we ran: nothing of ours to write (run_loop)
+        except Exception as exc:  # noqa: BLE001 - a DB error here follows the partial rule like any failure
+            jlog.warning("image_save_failed", error=type(exc).__name__, position=i)
+            failure, failed_at = policy.worker_failure(), i
+            break
         rows[i] = row
         made += 1
         run_ms += int(result["timings"]["runMs"])

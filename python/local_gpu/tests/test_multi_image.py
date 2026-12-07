@@ -288,6 +288,44 @@ def test_lost_lock_in_save_image_stops_the_loop(repo, runtime, world):
     assert repo.jobs[JOB]["status"] == "failed" and repo.generations[GEN]["status"] == "canceled"
 
 
+class SaveFailsOn(FakeRepo):
+    """save_image raises a plain DB error (not LostLock) for one position."""
+
+    def __init__(self, position: int) -> None:
+        super().__init__()
+        self.fail_position = position
+
+    def save_image(self, job, gid, image) -> None:
+        if image["position"] == self.fail_position:
+            self._own(job)
+            raise ConnectionError("server closed the connection unexpectedly")
+        super().save_image(job, gid, image)
+
+
+def test_db_error_saving_image_1_is_a_partial(storage, world):
+    repo = SaveFailsOn(1)
+    _add(repo, 3)
+    engine = fakes.FakeEngine(world)
+    rt = Runtime(repo=repo, storage=storage, engine=engine, faces=fakes.FakeFaceAnalyzer(world), progress_interval=0.0)
+    assert run_loop(rt, StopFlag(), once=True) == EXIT_OK
+    g = repo.generations[GEN]
+    assert (g["status"], g["error_code"]) == ("succeeded", "INTERNAL")
+    assert g["error_message"].startswith("Made 1 of 3 images.")
+    assert sorted(p for (gid, p) in repo.images) == [0] and len(engine.calls) == 2  # stopped at image 1
+    j = repo.jobs[JOB]
+    assert j["status"] == "done" and j["result"]["failed"] == {"position": 1, "code": "INTERNAL", "reason": "unexpected_local"}
+
+
+def test_db_error_saving_the_first_image_fails_like_before(storage, world):
+    repo = SaveFailsOn(0)
+    _add(repo, 3)
+    rt = Runtime(repo=repo, storage=storage, engine=fakes.FakeEngine(world), faces=fakes.FakeFaceAnalyzer(world),
+                 progress_interval=0.0)
+    assert run_loop(rt, StopFlag(), once=True) == EXIT_OK
+    assert repo.generations[GEN]["status"] == "failed" and repo.generations[GEN]["error_code"] == "INTERNAL"
+    assert repo.images == {} and repo.jobs[JOB]["status"] == "failed"
+
+
 def test_cuda_error_on_image_2_is_partial_and_retires(repo, runtime, world):
     import torch
 
