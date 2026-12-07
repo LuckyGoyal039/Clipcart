@@ -26,6 +26,7 @@ __pycache__/
 *.ckpt
 *.onnx
 bench-output/
+m0-output/
 
 # Local Claude config and personal skills (kept private)
 .claude/

@@ -1,0 +1,27 @@
+[project]
+name = "clipcart-core"
+version = "0.1.0"
+description = "ClipCart image core: request validation, image I/O, face analysis, InstantID engine, scoring, pricing, run_job."
+requires-python = "==3.11.*"
+dependencies = [
+    # torch from PyPI: CPU-only wheel on Windows, CUDA 13.2.2 build on Linux (Modal driver 13.3).
+    "torch==2.15.0",
+    "diffusers==0.43.0",
+    "transformers==5.26.0",
+    "accelerate==1.16.0",
+    "safetensors==0.8.0",
+    "huggingface-hub==2.6.0",
+    "insightface==2.1",
+    # CPU onnxruntime everywhere; never onnxruntime-gpu.
+    "onnxruntime==1.32.0",
+    "opencv-python-headless==5.1.0.95",
+    # numpy 2.4.6 is the last release with cp311 wheels.
+    "numpy==2.4.6",
+    "pillow==13.0.0",
+    "pydantic==2.14.4",
+    "structlog==26.1.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"

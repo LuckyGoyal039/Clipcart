@@ -1,0 +1,19 @@
+[project]
+name = "clipcart-worker"
+version = "0.1.0"
+description = "ClipCart M0 laptop CLI (clipcart-m0) and Modal app definitions (clipcart-worker)."
+requires-python = "==3.11.*"
+dependencies = [
+    "clipcart-core",
+    "modal==1.7.0",
+]
+
+[project.scripts]
+clipcart-m0 = "clipcart_worker.cli:entrypoint"
+
+[tool.uv.sources]
+clipcart-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
