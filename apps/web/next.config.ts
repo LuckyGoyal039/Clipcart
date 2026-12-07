@@ -1,10 +1,7 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { loadEnvFile } from "./src/server/load-env";
 import { assertEnv } from "./src/server/env";
-
-// Load secrets from CLIPCART_ENV_FILE or <repo root>/.env.local, then refuse to boot if any is missing.
-loadEnvFile();
-assertEnv();
 
 const nextConfig: NextConfig = {
   turbopack: {
@@ -19,4 +16,11 @@ const nextConfig: NextConfig = {
   devIndicators: false,
 };
 
-export default nextConfig;
+export default function config(phase: string): NextConfig {
+  // Load secrets from CLIPCART_ENV_FILE or <repo root>/.env.local.
+  loadEnvFile();
+  // Refuse to start (dev / next start) when a secret is missing. Not during `next build`:
+  // build machines such as Vercel have no runtime secrets; env() still throws on first use.
+  if (phase !== PHASE_PRODUCTION_BUILD) assertEnv();
+  return nextConfig;
+}

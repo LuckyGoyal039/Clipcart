@@ -12,4 +12,19 @@ function create() {
 type Db = ReturnType<typeof create>;
 const g = globalThis as unknown as { __clipcartDb?: Db };
 
-export const db: Db = g.__clipcartDb ?? (g.__clipcartDb = create());
+/** The real client, created on first use (so `next build` never needs DATABASE_URL). */
+export function getDb(): Db {
+  return (g.__clipcartDb ??= create());
+}
+
+/** Lazy stand-in for the client: existing `db.select()...` call sites work unchanged. */
+export const db: Db = new Proxy({} as Db, {
+  get(_target, prop) {
+    const real = getDb() as unknown as Record<PropertyKey, unknown>;
+    const value = Reflect.get(real, prop, real);
+    return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(real) : value;
+  },
+  has(_target, prop) {
+    return prop in (getDb() as object);
+  },
+});
