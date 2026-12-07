@@ -1,0 +1,51 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { characters, generations, jobs } from "@/db/schema";
+import { getOwnedCharacter, serializeCharacters } from "@/server/characters";
+import { db } from "@/server/db";
+import { ApiError, authed, json, noContent, uuidParam } from "@/server/http";
+import { log } from "@/server/log";
+import { deletePrefix, keys } from "@/server/storage";
+
+export const GET = authed(async ({ user, params }) => {
+  const c = await getOwnedCharacter(user.id, uuidParam(params.characterId, "Character"));
+  const [out] = await serializeCharacters([c]);
+  return json(out);
+});
+
+export const DELETE = authed(async ({ user, params, requestId }) => {
+  const c = await getOwnedCharacter(user.id, uuidParam(params.characterId, "Character"));
+  await db.transaction(async (tx) => {
+    const running = await tx
+      .select({ id: generations.id })
+      .from(generations)
+      .where(and(eq(generations.characterId, c.id), eq(generations.status, "running")));
+    if (running.length > 0) {
+      throw new ApiError(409, "CHARACTER_BUSY", "Character is busy", "A generation is running for this character. Try again when it finishes.");
+    }
+    const queued = await tx
+      .select({ id: generations.id })
+      .from(generations)
+      .where(and(eq(generations.characterId, c.id), eq(generations.status, "queued")));
+    if (queued.length > 0) {
+      // Retire their jobs so the worker never picks up a generation that no longer exists.
+      await tx
+        .update(jobs)
+        .set({ status: "failed", lastError: "character deleted", finishedAt: new Date() })
+        .where(
+          and(
+            eq(jobs.status, "waiting"),
+            inArray(sql`${jobs.payload}->>'generationId'`, queued.map((q) => q.id)),
+          ),
+        );
+    }
+    await tx.delete(characters).where(eq(characters.id, c.id));
+  });
+  // Hard delete of face data: every object under the character prefix.
+  try {
+    const n = await deletePrefix(keys.characterPrefix(user.id, c.id));
+    log.info("character_files_deleted", { requestId, userId: user.id, characterId: c.id, objects: n });
+  } catch (e) {
+    log.error("character_files_delete_failed", { requestId, characterId: c.id, err: String(e) });
+  }
+  return noContent();
+});
