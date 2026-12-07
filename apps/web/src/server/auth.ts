@@ -1,0 +1,41 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { headers } from "next/headers";
+import { db } from "./db";
+import { env } from "./env";
+import * as schema from "@/db/schema";
+
+export const auth = betterAuth({
+  appName: "ClipCart",
+  secret: env().BETTER_AUTH_SECRET,
+  baseURL: env().BETTER_AUTH_URL,
+  database: drizzleAdapter(db, {
+    provider: "pg",
+    schema: {
+      user: schema.user,
+      session: schema.session,
+      account: schema.account,
+      verification: schema.verification,
+    },
+  }),
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    maxPasswordLength: 128,
+    autoSignIn: true,
+  },
+  session: {
+    expiresIn: 60 * 60 * 24 * 7,
+    updateAge: 60 * 60 * 24,
+  },
+  telemetry: { enabled: false },
+  plugins: [nextCookies()],
+});
+
+export type SessionUser = typeof auth.$Infer.Session.user;
+
+/** Session for server components and route handlers, or null when signed out. */
+export async function getSession(reqHeaders?: Headers) {
+  return auth.api.getSession({ headers: reqHeaders ?? (await headers()) });
+}

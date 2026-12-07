@@ -1,9 +1,12 @@
 import type { NextConfig } from "next";
+import { loadEnvFile } from "./src/server/load-env";
+import { assertEnv } from "./src/server/env";
+
+// Load secrets from CLIPCART_ENV_FILE or <repo root>/.env.local, then refuse to boot if any is missing.
+loadEnvFile();
+assertEnv();
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {
@@ -12,6 +15,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  poweredByHeader: false,
 };
 
 export default nextConfig;
