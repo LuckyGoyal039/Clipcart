@@ -6,7 +6,7 @@ import { Field, Slider, Textarea, inputClass } from "@/components/ui/field";
 import { api, toastError } from "@/lib/api";
 import type { Character, Generation, GenerationSettings } from "@/lib/api-types";
 import { cn } from "@/lib/cn";
-import { LIMITS, MAX_SEED, SIZES } from "@/lib/schemas";
+import { FACE_METHODS_AVAILABLE, LIMITS, MAX_IMAGES, MAX_SEED, SIZES, type AvailableFaceMethod } from "@/lib/schemas";
 
 const PRESETS = [
   { label: "Square", w: 1024, h: 1024 },
@@ -23,17 +23,37 @@ const IDEAS = [
   "as a 1940s film noir detective, black and white",
 ];
 
+const METHODS: { id: AvailableFaceMethod; label: string; note: string }[] = [
+  { id: "instantid", label: "InstantID", note: "locks the face" },
+  { id: "prompt_only", label: "Prompt only", note: "no face lock, a baseline to compare" },
+];
+const METHOD_OPTIONS = METHODS.filter((m) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(m.id));
+const IMAGE_COUNTS = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1);
+
+const chipClass = (on: boolean) =>
+  cn(
+    "rounded-lg border px-2.5 py-1.5 text-xs transition",
+    on ? "border-accent/50 bg-accent/10 text-fg" : "border-line text-muted hover:text-fg",
+  );
+
 export type ComposerDraft = {
   prompt: string;
   negativePrompt: string;
   seed: string;
+  faceMethod: AvailableFaceMethod;
+  numImages: number;
   settings: GenerationSettings;
 };
+
+const asAvailable = (m: string): AvailableFaceMethod =>
+  (FACE_METHODS_AVAILABLE as readonly string[]).includes(m) ? (m as AvailableFaceMethod) : "instantid";
 
 export const defaultDraft = (): ComposerDraft => ({
   prompt: "",
   negativePrompt: "",
   seed: "",
+  faceMethod: "instantid",
+  numImages: 1,
   settings: {
     steps: LIMITS.steps.default,
     guidanceScale: LIMITS.guidanceScale.default,
@@ -48,6 +68,8 @@ export const draftFrom = (g: Generation, keepSeed = true): ComposerDraft => ({
   prompt: g.prompt,
   negativePrompt: g.negativePrompt ?? "",
   seed: keepSeed ? String(g.seed) : "",
+  faceMethod: asAvailable(g.faceMethod),
+  numImages: Math.min(MAX_IMAGES, Math.max(1, g.numImages || 1)),
   settings: { ...g.settings },
 });
 
@@ -70,7 +92,10 @@ export function Composer({
   const setS = (p: Partial<GenerationSettings>) => onDraftChange({ ...draft, settings: { ...draft.settings, ...p } });
 
   const seedNum = draft.seed.trim() === "" ? null : Number(draft.seed);
-  const seedInvalid = seedNum != null && (!Number.isInteger(seedNum) || seedNum < 0 || seedNum > MAX_SEED);
+  const n = draft.numImages;
+  // Image i uses seed + i, so the whole span must fit.
+  const seedInvalid = seedNum != null && (!Number.isInteger(seedNum) || seedNum < 0 || seedNum > MAX_SEED - (n - 1));
+  const promptOnly = draft.faceMethod === "prompt_only";
   const notReady = !character ? "Pick a character" : !character.readiness.canUseInstantId ? "This character needs a photo first" : null;
   const blocked = disabledReason ?? notReady;
   const canSubmit = !blocked && draft.prompt.trim().length > 0 && !seedInvalid && !submitting;
@@ -85,7 +110,8 @@ export function Composer({
         json: {
           characterId: character.id,
           baseModel: "sdxl",
-          faceMethod: "instantid",
+          faceMethod: draft.faceMethod,
+          numImages: n,
           prompt: draft.prompt,
           ...(draft.negativePrompt.trim() ? { negativePrompt: draft.negativePrompt } : {}),
           ...(seedNum != null ? { seed: seedNum } : {}),
@@ -138,7 +164,44 @@ export function Composer({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
+        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Face method" data-testid="method-picker">
+          <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Method</span>
+          {METHOD_OPTIONS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={draft.faceMethod === m.id}
+              onClick={() => set({ faceMethod: m.id })}
+              className={chipClass(draft.faceMethod === m.id)}
+              title={`${m.label}: ${m.note}`}
+              data-testid={`method-${m.id}`}
+            >
+              {m.label} <span className="hidden text-subtle sm:inline">· {m.note}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Images" data-testid="image-count-picker">
+          <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Images</span>
+          {IMAGE_COUNTS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={n === c}
+              aria-label={`${c} image${c > 1 ? "s" : ""}`}
+              onClick={() => set({ numImages: c })}
+              className={cn(chipClass(n === c), "min-w-8 font-mono tabular-nums")}
+              data-testid={`num-images-${c}`}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Size">
           {PRESETS.map((p) => (
             <button
@@ -164,12 +227,12 @@ export function Composer({
           className={cn("flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition", advanced ? "border-line-strong bg-surface-2 text-fg" : "border-line text-muted hover:text-fg")}
           data-testid="advanced-toggle"
         >
-          <Settings2 className="h-3.5 w-3.5" /> Advanced · {draft.settings.steps} steps · id {draft.settings.identityStrength.toFixed(2)}
+          <Settings2 className="h-3.5 w-3.5" /> Advanced · {draft.settings.steps} steps · id {promptOnly ? "—" : draft.settings.identityStrength.toFixed(2)}
         </button>
         <div className="ml-auto flex items-center gap-3">
           {blocked && <span className="text-xs text-warn">{blocked}</span>}
           <Button onClick={submit} disabled={!canSubmit} loading={submitting} data-testid="generate-button" size="md">
-            <Sparkles className="h-4 w-4" /> Generate
+            <Sparkles className="h-4 w-4" /> {n > 1 ? `Generate ${n}` : "Generate"}
           </Button>
         </div>
       </div>
@@ -183,7 +246,9 @@ export function Composer({
           </div>
           <Slider id="steps" label="Steps" min={LIMITS.steps.min} max={LIMITS.steps.max} step={1} value={draft.settings.steps} onChange={(v) => setS({ steps: v })} hint="More steps = more detail, slower. 25-35 is a good range." />
           <Slider id="guidance" label="Guidance" min={LIMITS.guidanceScale.min} max={LIMITS.guidanceScale.max} step={0.5} value={draft.settings.guidanceScale} onChange={(v) => setS({ guidanceScale: v })} format={(v) => v.toFixed(1)} hint="How strictly to follow the prompt. Around 5 works well with InstantID." />
-          <Slider id="identity" label="Identity strength" min={LIMITS.identityStrength.min} max={LIMITS.identityStrength.max} step={0.05} value={draft.settings.identityStrength} onChange={(v) => setS({ identityStrength: v })} format={(v) => v.toFixed(2)} hint="How hard InstantID pushes the reference face. Higher = closer face, less freedom." />
+          <fieldset disabled={promptOnly} className={cn("min-w-0", promptOnly && "opacity-50")} data-testid="identity-fieldset">
+            <Slider id="identity" label="Identity strength" min={LIMITS.identityStrength.min} max={LIMITS.identityStrength.max} step={0.05} value={draft.settings.identityStrength} onChange={(v) => setS({ identityStrength: v })} format={(v) => v.toFixed(2)} hint={promptOnly ? "Only used by InstantID" : "How hard InstantID pushes the reference face. Higher = closer face, less freedom."} />
+          </fieldset>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Width">
               <select className={cn(inputClass, "h-10 py-0")} value={draft.settings.width} onChange={(e) => setS({ width: Number(e.target.value) })} aria-label="Width">
