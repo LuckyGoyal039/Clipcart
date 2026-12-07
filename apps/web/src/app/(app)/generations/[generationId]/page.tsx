@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorPanel } from "@/components/error-panel";
-import { LiveProgress, PartialNotice, StatusBadge } from "@/components/generation-card";
+import { LiveProgress, PartialNotice, StatusBadge, deleteQuestion } from "@/components/generation-card";
 import { ScoreBadge, ScoreExplainer } from "@/components/score";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge, Card, Skeleton } from "@/components/ui/misc";
@@ -42,7 +42,7 @@ function Detail({ initial }: { initial: Generation }) {
   const multi = gen.numImages > 1 || gen.images.length > 1;
 
   async function remove() {
-    if (!confirm("Delete this generation and its image?")) return;
+    if (!confirm(deleteQuestion(gen))) return;
     try {
       await api(`/api/v1/generations/${gen.id}`, { method: "DELETE" });
       toast.success("Deleted");

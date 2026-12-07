@@ -125,6 +125,12 @@ function ImageFrame({ gen, children, className, ...rest }: { gen: Generation; ch
   );
 }
 
+/** Delete confirmation, plural for several images ("its 3 images"). */
+export function deleteQuestion(gen: Pick<Generation, "images">): string {
+  const k = gen.images.length;
+  return k === 0 ? "Delete this generation?" : k === 1 ? "Delete this generation and its image?" : `Delete this generation and its ${k} images?`;
+}
+
 /** Best ArcFace score over the images made (null when none has a face). */
 export function bestScore(gen: Pick<Generation, "images">): number | null {
   const s = gen.images.map((i) => i.scores.arcface).filter((v): v is number => v != null);
@@ -221,7 +227,7 @@ export function GenerationCard({
   }
 
   async function remove() {
-    if (!confirm("Delete this generation and its image?")) return;
+    if (!confirm(deleteQuestion(gen))) return;
     try {
       await api(`/api/v1/generations/${gen.id}`, { method: "DELETE" });
       onDeleted?.(gen.id);
