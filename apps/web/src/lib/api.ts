@@ -1,0 +1,68 @@
+"use client";
+/** Browser client for /api/v1. Throws ApiProblem (with the server's code and requestId) on errors. */
+import { toast } from "sonner";
+import type { Problem } from "./api-types";
+
+export class ApiProblem extends Error {
+  constructor(public problem: Problem) {
+    super(problem.detail ?? problem.title);
+  }
+  get code() {
+    return this.problem.code;
+  }
+  get status() {
+    return this.problem.status;
+  }
+}
+
+export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, headers, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...rest,
+      headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: json !== undefined ? JSON.stringify(json) : rest.body,
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiProblem({
+      type: "about:blank",
+      title: "Network error",
+      status: 0,
+      code: "NETWORK_ERROR",
+      detail: "Could not reach the server. Check your connection.",
+      requestId: "-",
+    });
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  const body = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    throw new ApiProblem(
+      body?.code
+        ? body
+        : {
+            type: "about:blank",
+            title: res.statusText || "Error",
+            status: res.status,
+            code: "HTTP_" + res.status,
+            requestId: res.headers.get("x-request-id") ?? "-",
+          },
+    );
+  }
+  return body as T;
+}
+
+/** Error toast that always shows the error code (and request id for bug reports). */
+export function toastError(e: unknown, fallback = "Something went wrong") {
+  if (e instanceof ApiProblem) {
+    const p = e.problem;
+    const fieldMsg = p.errors?.length ? p.errors.map((x) => `${x.path || "body"}: ${x.message}`).join(" · ") : null;
+    toast.error(p.title, {
+      description: `${fieldMsg ?? p.detail ?? ""}${fieldMsg || p.detail ? " — " : ""}${p.code} · ${p.requestId}`,
+    });
+  } else {
+    toast.error(fallback, { description: e instanceof Error ? e.message : String(e) });
+  }
+}
