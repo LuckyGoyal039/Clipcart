@@ -510,6 +510,8 @@ def effective_scope(kind: str, claimed: str, *, consent: ConsentRecord | None, c
     public as its consent record says; a missing, changed or mismatched record means `local`."""
     if kind == "synthetic":
         return "public-images"
+    if kind != "consented":  # dev subjects (smoke only) never leave the laptop
+        return "local"
     if consent is None or consent.code != code or consent.scope != claimed:
         return "local"
     return claimed
@@ -545,8 +547,8 @@ def manifest_entry(
     recipe: Mapping[str, Any] | None = None,
     dev_only: bool = False,
 ) -> dict[str, Any]:
-    if kind not in ("synthetic", "consented"):
-        raise SubjectError("kind must be synthetic or consented")
+    if kind not in ("synthetic", "consented", "dev"):
+        raise SubjectError("kind must be synthetic, consented or dev")
     entries = []
     for p in photos:
         r = result.roles.get(p.id, {})

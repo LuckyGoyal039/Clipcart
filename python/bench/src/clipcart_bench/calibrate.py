@@ -143,10 +143,13 @@ def calibrate(
     k: int = GALLERY_K,
     b: int = B_CAL,
     seed: int = RNG_SEED,
-    min_identities: int = MIN_IDENTITIES,
-    min_impostors: int = MIN_IMPOSTORS,
-    max_ci_width: float = MAX_TAU_CI_WIDTH,
+    min_identities: int | None = None,
+    min_impostors: int | None = None,
+    max_ci_width: float | None = None,
 ) -> Calibration:
+    min_identities = MIN_IDENTITIES if min_identities is None else min_identities
+    min_impostors = MIN_IMPOSTORS if min_impostors is None else min_impostors
+    max_ci_width = MAX_TAU_CI_WIDTH if max_ci_width is None else max_ci_width
     sc = calibration_scores(identities, k)
     n = len(sc.identities)
     if n < 2 or sc.impostor.size == 0:

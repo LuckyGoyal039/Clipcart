@@ -226,7 +226,7 @@ def freeze_subject(
     """Write the photos (WebP as rendered) and add/replace the subject's manifest entry."""
     files: dict[str, str] = {}
     for p in photos:
-        rel = f"{code}/{p.sha256[:16]}.webp"
+        rel = f"{code}/{p.sha256[:16]}{_suffix(data[p.id])}"
         dest = Path(photo_root) / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not dest.exists():
@@ -242,6 +242,16 @@ def freeze_subject(
     man["subjects"].sort(key=lambda s: s["code"])
     write_json_atomic(Path(manifest_path), man)
     return entry
+
+
+def _suffix(data: bytes) -> str:
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data[:3] == bytes((0xFF, 0xD8, 0xFF)):
+        return ".jpg"
+    if data[:8] == bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)):
+        return ".png"
+    return ".img"
 
 
 def subject_far(subjects: Sequence[BenchSubject], tau: float) -> tuple[float | None, int]:
