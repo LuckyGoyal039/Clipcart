@@ -125,7 +125,8 @@ export type DiffView = {
   ciText: string;
   /** Axis for the interval bar (symmetric around 0). */
   domain: [number, number];
-  verdict: "a_better" | "b_better" | "unclear";
+  /** `no_interval`: fewer than 3 subjects, so no interval exists and no winner is claimed. */
+  verdict: "a_better" | "b_better" | "unclear" | "no_interval";
   sentence: string;
 };
 
@@ -145,7 +146,8 @@ export function pairedDiffs(run: BenchmarkRun): DiffView[] {
         const rate = metric === "identityPassRate" || metric === "identityPassRateNoCopy";
         const a = methodLabel(d.a);
         const b = methodLabel(d.b);
-        const verdict: DiffView["verdict"] = !d.ci95 || d.value == null ? "unclear" : d.ci95[0] > 0 ? "a_better" : d.ci95[1] < 0 ? "b_better" : "unclear";
+        const verdict: DiffView["verdict"] =
+          d.value == null ? "unclear" : !d.ci95 ? "no_interval" : d.ci95[0] > 0 ? "a_better" : d.ci95[1] < 0 ? "b_better" : "unclear";
         const valueText = rate ? signedPts(d.value) : signed(d.value, metric === "clipMean" ? 1 : 2);
         const ciText = rate ? ptsRange(d.ci95) : signedRange(d.ci95, metric === "clipMean" ? 1 : 2);
         const bound = Math.max(rate ? 1 : metric === "arcfaceMean" ? 0.5 : 5, ...(d.ci95 ? d.ci95.map(Math.abs) : []), Math.abs(d.value ?? 0));
@@ -153,12 +155,55 @@ export function pairedDiffs(run: BenchmarkRun): DiffView[] {
         const sentence =
           d.value == null
             ? `No ${what} difference could be computed.`
-            : verdict === "unclear"
-              ? `${a} vs ${b}, ${what}: ${valueText}${d.ci95 ? ` (95% interval ${ciText})` : ""}; the interval includes zero, so this run cannot tell them apart.`
-              : `${verdict === "a_better" ? a : b} is ahead on ${what}: ${a} − ${b} = ${valueText} (95% interval ${ciText}).`;
+            : verdict === "no_interval"
+              ? `${a} − ${b}, ${what}: ${valueText}. With fewer than 3 subjects no uncertainty range is shown, so this run does not say which is ahead.`
+              : verdict === "unclear"
+                ? `${a} vs ${b}, ${what}: ${valueText} (95% interval ${ciText}); the interval includes zero, so this run cannot tell them apart.`
+                : `${verdict === "a_better" ? a : b} is ahead on ${what}: ${a} − ${b} = ${valueText} (95% interval ${ciText}).`;
         return { metric, a: d.a, b: d.b, label: DIFF_LABELS[metric], value: d.value, ci95: d.ci95, valueText, ciText, domain: [-bound, bound], verdict, sentence };
       }),
   );
+}
+
+/** The headline: the identity pass-rate difference, plus the ranking flip when the summary reports one. */
+export function headline(run: BenchmarkRun): string | null {
+  const head = pairedDiffs(run).find((d) => d.metric === "identityPassRate");
+  const flip = run.rankingFlipsWithoutCopies ? " The ranking flips when images that copy the reference pose are left out." : "";
+  if (!head) return flip ? flip.trim() : null;
+  return head.sentence + flip;
+}
+
+/** Shown next to every pass rate when the threshold may be lenient on generated images. */
+export const LENIENT_NOTE = "τ may be lenient on generated images";
+export const passNote = (run: BenchmarkRun) => (run.threshold.warning ? LENIENT_NOTE : null);
+
+// ------------------------------------------------------------------ reference rows
+
+/**
+ * Rows of the method table: each method, then the reference points. The ceiling is what a real
+ * held-out photo of the same person scores; each method's floor is its outputs scored against
+ * OTHER people (with the share that would still pass at τ).
+ */
+export type BenchRow =
+  | ({ kind: "method" } & MethodView)
+  | { kind: "ceiling"; key: string; label: string; arcface: number | null }
+  | { kind: "floor"; key: string; label: string; method: string; slot: ChartSlot; arcface: number | null; falseMatch: number | null };
+
+export function benchRows(run: BenchmarkRun): BenchRow[] {
+  const methods = rankMethods(run);
+  return [
+    ...methods.map((m) => ({ kind: "method" as const, ...m })),
+    { kind: "ceiling" as const, key: "ref-ceiling", label: "Real photo (ceiling)", arcface: run.ceiling },
+    ...methods.map((m) => ({
+      kind: "floor" as const,
+      key: `ref-floor-${m.key}`,
+      label: `${m.label} vs other people (floor)`,
+      method: m.key,
+      slot: m.slot,
+      arcface: m.row.floor,
+      falseMatch: m.row.floorFar,
+    })),
+  ];
 }
 
 // ------------------------------------------------------------------ categories

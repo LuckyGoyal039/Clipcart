@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { BenchmarkRun } from "@/lib/leaderboard/schema";
-import { pairedDiffs, rankMethods, sampleMatrix } from "@/lib/leaderboard/view";
+import { benchRows, pairedDiffs, passNote, sampleMatrix } from "@/lib/leaderboard/view";
 import { CategoryBreakdown } from "./category-breakdown";
 import { LeaderboardOverview } from "./leaderboard-overview";
 import { MethodTable } from "./method-table";
@@ -25,7 +25,6 @@ export function Section({ id, title, description, children }: { id: string; titl
 
 /** Everything about one published run, top to bottom. */
 export function LeaderboardView({ run }: { run: BenchmarkRun }) {
-  const methods = rankMethods(run);
   const diffs = pairedDiffs(run);
   const samples = sampleMatrix(run);
   return (
@@ -35,14 +34,14 @@ export function LeaderboardView({ run }: { run: BenchmarkRun }) {
       <Section
         id="methods"
         title="Methods"
-        description="Each value has its 95% interval under it. Bars show the value (dot) and interval (whisker); on ArcFace the ticks mark the pass threshold τ and a real photo's score. Click a heading to sort."
+        description="Each value has its 95% interval under it. Bars show the value (dot) and interval (whisker); on ArcFace the ticks mark the pass threshold τ and a real photo's score. The reference rows under the methods show what a real photo of the same person scores (ceiling) and what each method's images score against other people (floor). Click a heading to sort."
       >
-        <MethodTable methods={methods} tau={run.threshold.arcface} ceiling={run.ceiling} costBasis={run.costBasis} />
+        <MethodTable rows={benchRows(run)} tau={run.threshold.arcface} ceiling={run.ceiling} costBasis={run.costBasis} passNote={passNote(run)} />
       </Section>
 
       {diffs.length > 0 && (
         <Section id="paired" title="Head to head">
-          <PairedDiffs diffs={diffs} />
+          <PairedDiffs diffs={diffs} passNote={passNote(run)} />
         </Section>
       )}
 

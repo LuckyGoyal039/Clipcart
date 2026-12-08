@@ -9,13 +9,14 @@ const VERDICT = {
   a_better: { tone: "ok", text: (d: DiffView) => `${methodLabel(d.a)} ahead` },
   b_better: { tone: "info", text: (d: DiffView) => `${methodLabel(d.b)} ahead` },
   unclear: { tone: "neutral", text: () => "No clear difference" },
+  no_interval: { tone: "neutral", text: () => "No interval (under 3 subjects)" },
 } as const;
 
 /**
  * Paired differences (method a − method b), computed inside the same bootstrap draws, so the
  * interval is for the difference itself, not two overlapping intervals.
  */
-export function PairedDiffs({ diffs }: { diffs: DiffView[] }) {
+export function PairedDiffs({ diffs, passNote }: { diffs: DiffView[]; passNote?: string | null }) {
   if (diffs.length === 0) return null;
   const a = methodLabel(diffs[0].a);
   const b = methodLabel(diffs[0].b);
@@ -34,8 +35,12 @@ export function PairedDiffs({ diffs }: { diffs: DiffView[] }) {
               <div className="min-w-0">
                 <p className="text-body font-medium text-fg">{d.label}</p>
                 <p className="font-mono text-caption tabular-nums text-muted">
-                  <span className="text-body text-fg">{d.valueText}</span> <span className="whitespace-nowrap">[{d.ciText}]</span>
+                  <span className="text-body text-fg">{d.valueText}</span>
+                  {d.ci95 && <span className="whitespace-nowrap"> [{d.ciText}]</span>}
                 </p>
+                {passNote && (d.metric === "identityPassRate" || d.metric === "identityPassRateNoCopy") && (
+                  <p className="text-caption text-warn">{passNote}</p>
+                )}
               </div>
               <IntervalBar value={d.value} ci={d.ci95} domain={d.domain} zero color={d.verdict === "b_better" ? 2 : 1} label={d.sentence} />
               <Badge tone={v.tone} size="md" className="justify-self-start sm:justify-self-end">

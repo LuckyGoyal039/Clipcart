@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "./fixture-run.json";
 import { toPublicRun } from "./public-run";
 import type { BenchmarkRun } from "./schema";
-import { categoryChart, costBasisText, costText, modeText, notices, pairedDiffs, rankMethods, sampleMatrix, settingsText } from "./view";
+import { benchRows, categoryChart, costBasisText, costText, headline, LENIENT_NOTE, modeText, notices, pairedDiffs, passNote, rankMethods, sampleMatrix, settingsText } from "./view";
 
 function fixtureRun(edit: (s: typeof fixture) => void = () => {}): BenchmarkRun {
   const s = JSON.parse(JSON.stringify(fixture));
@@ -87,11 +87,53 @@ describe("pairedDiffs", () => {
     expect(d.sentence).toContain("cannot tell them apart");
   });
 
-  it("is unclear without an interval", () => {
+  // Hostile round: with < 3 subjects the page claimed "the interval includes zero" for an
+  // interval that does not exist.
+  it("without an interval it says so instead of talking about one", () => {
     const run = fixtureRun((s) => {
       s.subjectCount = 2;
     });
-    expect(pairedDiffs(run).every((d) => d.verdict === "unclear" && d.ciText === "—")).toBe(true);
+    const d = pairedDiffs(run);
+    expect(d.every((x) => x.verdict === "no_interval" && x.ciText === "—")).toBe(true);
+    for (const x of d) {
+      expect(x.sentence).not.toMatch(/interval includes zero/);
+      expect(x.sentence).toContain("With fewer than 3 subjects no uncertainty range is shown");
+      expect(x.sentence).not.toMatch(/interval/i);
+    }
+    expect(headline(run)).toBe(
+      "InstantID − Prompt only, identity pass rate: +94 pts. With fewer than 3 subjects no uncertainty range is shown, so this run does not say which is ahead.",
+    );
+  });
+});
+
+describe("headline", () => {
+  it("is the pass-rate sentence, plus the ranking flip when the summary reports one", () => {
+    expect(headline(fixtureRun())).toMatch(/^InstantID is ahead on identity pass rate/);
+    const flipped = headline(fixtureRun((s) => (s.rankingFlipsWithoutCopies = true)))!;
+    expect(flipped).toMatch(/^InstantID is ahead on identity pass rate.*The ranking flips when images that copy the reference pose are left out\.$/);
+  });
+});
+
+describe("threshold warning", () => {
+  it("gives every pass rate the lenient note only when the summary warns", () => {
+    expect(passNote(fixtureRun())).toBeNull();
+    expect(passNote(fixtureRun((s) => (s.threshold.warning = true)))).toBe(LENIENT_NOTE);
+    expect(LENIENT_NOTE).toBe("τ may be lenient on generated images");
+  });
+});
+
+describe("benchRows (reference rows)", () => {
+  it("lists the methods in rank order, then the ceiling and one floor per method", () => {
+    const rows = benchRows(fixtureRun());
+    expect(rows.map((r) => [r.kind, r.key])).toEqual([
+      ["method", "instantid"],
+      ["method", "prompt_only"],
+      ["ceiling", "ref-ceiling"],
+      ["floor", "ref-floor-instantid"],
+      ["floor", "ref-floor-prompt_only"],
+    ]);
+    expect(rows[2]).toMatchObject({ label: "Real photo (ceiling)", arcface: 0.74 });
+    expect(rows[3]).toMatchObject({ label: "InstantID vs other people (floor)", arcface: 0.0812, falseMatch: 0 });
   });
 });
 

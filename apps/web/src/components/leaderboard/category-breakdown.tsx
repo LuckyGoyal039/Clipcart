@@ -4,7 +4,7 @@ import { ChartCard } from "@/components/ds/chart-card/chart-card";
 import { IntervalChart } from "@/components/ds/interval/interval-chart";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import type { BenchmarkRun } from "@/lib/leaderboard/schema";
-import { CATEGORY_METRICS, categoryChart, type CategoryMetric } from "@/lib/leaderboard/view";
+import { CATEGORY_METRICS, LENIENT_NOTE, categoryChart, type CategoryMetric } from "@/lib/leaderboard/view";
 
 const BASIS = {
   subjects_only: "One prompt per category in this run, so each interval reflects the variation between people only.",
@@ -25,7 +25,7 @@ export function CategoryBreakdown({ run, initialMetric = "identityPassRate" }: {
     <ChartCard
       testId="category-chart"
       title={`${spec.label} by prompt category`}
-      description={`${BASIS[chart.ciBasis]}${chart.marker ? " The dashed line is the pass threshold τ." : ""}`}
+      description={`${BASIS[chart.ciBasis]}${chart.marker ? " The dashed line is the pass threshold τ." : ""}${metric === "identityPassRate" && run.threshold.warning ? ` Note: ${LENIENT_NOTE}.` : ""}`}
       series={chart.series.map((s) => ({ key: s.key, label: s.label, color: s.slot }))}
       height={height}
       actions={

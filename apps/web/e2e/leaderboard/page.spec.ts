@@ -24,8 +24,14 @@ test("a published run renders every section correctly", async ({ page }) => {
 
   // Method table: ranked, values with intervals, the copy warning, the baseline tag.
   const table = page.getByRole("table", { name: "Method comparison" });
-  const rows = table.locator("tbody tr");
+  const rows = table.locator("tbody tr[data-testid^=method-row-]");
   await expect(rows).toHaveCount(2);
+  // Reference rows under the methods: a real photo's score and each method's floor.
+  await expect(table.locator("tbody tr")).toHaveCount(5);
+  await expect(table.getByTestId("ref-ceiling")).toContainText("Real photo (ceiling)");
+  await expect(table.getByTestId("ref-ceiling")).toContainText("0.74");
+  await expect(table.getByTestId("ref-floor-instantid")).toContainText("InstantID vs other people (floor)");
+  await expect(table.getByTestId("ref-floor-prompt_only")).toContainText("0.08");
   await expect(rows.nth(0)).toContainText("InstantID");
   await expect(rows.nth(0)).toContainText("94%");
   await expect(rows.nth(0)).toContainText("81–100%");
@@ -108,7 +114,9 @@ for (const theme of ["light", "dark"] as const) {
     expect(await isDark(page)).toBe(theme === "dark");
     const cards = page.getByRole("list", { name: "Method comparison" });
     await expect(cards).toBeVisible();
-    await expect(cards.getByRole("listitem")).toHaveCount(2);
+    // 2 methods, then the reference cards (ceiling + one floor per method).
+    await expect(cards.getByRole("listitem")).toHaveCount(5);
+    await expect(cards.getByRole("listitem").nth(2)).toContainText("Real photo (ceiling)");
     await expect(cards.getByRole("listitem").first()).toContainText("Identity pass rate");
     await expect(page.getByRole("region", { name: "Method comparison" })).toBeHidden();
     expect(await noHorizontalScroll(page)).toBe(true);
