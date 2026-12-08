@@ -1,0 +1,167 @@
+"""CloudRepo: the laptop worker's PgRepo SQL plus a per-attempt usage ledger (usage_events).
+
+Rules (plan R4/R5):
+- every attempt the cloud worker makes writes ONE usage_events row (kind=LEDGER_KIND): success, failure,
+  retry, skip, release (cancellation, Ctrl-C) and lost lock alike. An attempt is charged at most once.
+- the model load seconds are added to the first attempt charged after the load, once.
+- on a terminal state (done / failed), generations.cost_usd and jobs.result.{costUsd,gpuSeconds,gpuType,
+  pipeline} are set from ONE sum over usage_events for the job, inside the finish transaction.
+- on LostLock the attempt row is written in its own transaction, then the error is re-raised.
+- container overhead (boot, idle, unattributed seconds) goes in rows with job_id NULL and user_id NULL.
+
+Overrides take `(job, *args, **kwargs)` so a changed PgRepo signature passes straight through.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from decimal import Decimal
+from typing import Any
+
+from clipcart_local.db import LostLock
+
+from clipcart_worker.cloud import costs
+from clipcart_worker.cloud.constants import GPU, LEDGER_KIND, PIPELINE
+from clipcart_worker.cloud.logs import emit
+from clipcart_worker.cloud.queue_sql import QueueOps, generation_id_of
+
+INSERT_USAGE_SQL = """
+INSERT INTO usage_events (user_id, job_id, kind, gpu_type, gpu_seconds, cost_usd)
+VALUES ((SELECT user_id FROM generations WHERE id = %(gid)s::uuid), %(job)s, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
+"""
+
+INSERT_OVERHEAD_SQL = """
+INSERT INTO usage_events (user_id, job_id, kind, gpu_type, gpu_seconds, cost_usd)
+VALUES (NULL, NULL, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
+"""
+
+SET_GENERATION_COST_SQL = """
+WITH s AS (SELECT coalesce(sum(cost_usd), 0) AS usd FROM usage_events WHERE job_id = %(job)s)
+UPDATE generations g SET cost_usd = s.usd, updated_at = now() FROM s WHERE g.id = %(gid)s::uuid
+"""
+
+SET_JOB_RESULT_COST_SQL = """
+WITH s AS (SELECT coalesce(sum(cost_usd), 0) AS usd, coalesce(sum(gpu_seconds), 0) AS secs
+             FROM usage_events WHERE job_id = %(job)s)
+UPDATE jobs j SET result = coalesce(j.result, '{}'::jsonb) || jsonb_build_object(
+           'costUsd', s.usd::text, 'gpuSeconds', s.secs::text, 'gpuType', %(gpu)s::text, 'pipeline', %(pipeline)s::text),
+       updated_at = now()
+  FROM s WHERE j.id = %(job)s
+"""
+
+
+def _key(job: dict[str, Any]) -> tuple[str, int]:
+    return str(job["id"]), int(job.get("attempts") or 0)
+
+
+class CloudRepo(QueueOps):
+    def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public",
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        super().__init__(conn, worker_id, schema)
+        self.clock = clock
+        self.current_job: dict[str, Any] | None = None
+        self.attempt_started: float | None = None
+        self.charged: set[tuple[str, int]] = set()
+        self.charged_seconds = 0.0  # attempt + load seconds already in the ledger
+        self.pending_load_s = 0.0  # load seconds not yet charged to an attempt
+        self.last_claim_empty = False
+
+    # ------------------------------------------------------------------ queue
+    def claim(self) -> dict[str, Any] | None:
+        job = super().claim()
+        if job is None:
+            self.last_claim_empty = True
+        else:
+            self.last_claim_empty = False
+            self.current_job = job
+            self.attempt_started = self.clock()
+        return job
+
+    # ------------------------------------------------------------------ finish (ledger inside the transaction)
+    def finish_success(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        return self._finish(job, lambda: super(CloudRepo, self).finish_success(job, *args, **kwargs), lambda _r: True)
+
+    def finish_failure(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        return self._finish(job, lambda: super(CloudRepo, self).finish_failure(job, *args, **kwargs),
+                            lambda status: status == "failed")
+
+    def finish_skipped(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        return self._finish(job, lambda: super(CloudRepo, self).finish_skipped(job, *args, **kwargs), lambda _r: True)
+
+    def release(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        """Give the job back (attempt restored, never failed), then charge the attempt in its own transaction."""
+        try:
+            return super().release(job, *args, **kwargs)
+        finally:
+            self._charge_alone(job)
+
+    def _finish(self, job: dict[str, Any], call: Callable[[], Any], terminal: Callable[[Any], bool]) -> Any:
+        secs: float | None = None
+        try:
+            with self.conn.transaction():
+                result = call()
+                secs = self._insert_attempt(job)
+                if terminal(result):
+                    self._set_job_cost(job)
+        except LostLock:
+            self._charge_alone(job)
+            raise
+        if secs is not None:
+            self._committed(job, secs)
+        return result
+
+    # ------------------------------------------------------------------ ledger
+    def _attempt_seconds(self, job: dict[str, Any]) -> float:
+        secs = 0.0
+        cur = self.current_job
+        if cur is not None and str(cur["id"]) == str(job["id"]) and self.attempt_started is not None:
+            secs = max(0.0, self.clock() - self.attempt_started)
+        return secs + self.pending_load_s
+
+    def _insert_attempt(self, job: dict[str, Any]) -> float | None:
+        if _key(job) in self.charged:
+            return None
+        secs = self._attempt_seconds(job)
+        self.conn.execute(
+            INSERT_USAGE_SQL,
+            {"gid": generation_id_of(job.get("payload")), "job": job["id"], "kind": LEDGER_KIND, "gpu": GPU,
+             "secs": costs.seconds_3dp(secs), "cost": costs.cost_of(secs)},
+        )
+        return secs
+
+    def _committed(self, job: dict[str, Any], secs: float) -> None:
+        self.charged.add(_key(job))
+        self.charged_seconds += secs
+        self.pending_load_s = 0.0
+        cur = self.current_job
+        if cur is not None and str(cur["id"]) == str(job["id"]):
+            self.current_job = None
+            self.attempt_started = None
+
+    def _charge_alone(self, job: dict[str, Any]) -> None:
+        """Charge the attempt in its own transaction; a failure is logged (its seconds land in overhead)."""
+        try:
+            with self.conn.transaction():
+                secs = self._insert_attempt(job)
+        except Exception as exc:  # noqa: BLE001
+            emit("ledger_write_failed", level="error", jobId=str(job.get("id")), error=type(exc).__name__)
+            return
+        if secs is not None:
+            self._committed(job, secs)
+
+    def _set_job_cost(self, job: dict[str, Any]) -> None:
+        params = {"job": job["id"], "gid": generation_id_of(job.get("payload")), "gpu": GPU, "pipeline": PIPELINE}
+        if params["gid"] is not None:
+            self.conn.execute(SET_GENERATION_COST_SQL, params)
+        self.conn.execute(SET_JOB_RESULT_COST_SQL, params)
+
+    def charge_overhead(self, seconds: float) -> Decimal:
+        """One row with job_id NULL and user_id NULL (counts toward the global daily budget only)."""
+        if seconds <= 0:
+            return Decimal(0)
+        cost = costs.cost_of(seconds)
+        self.conn.execute(
+            INSERT_OVERHEAD_SQL, {"kind": LEDGER_KIND, "gpu": GPU, "secs": costs.seconds_3dp(seconds), "cost": cost}
+        )
+        return cost

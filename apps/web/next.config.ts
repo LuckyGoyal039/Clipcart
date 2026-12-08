@@ -4,6 +4,8 @@ import { loadEnvFile } from "./src/server/load-env";
 import { assertEnv } from "./src/server/env";
 
 const nextConfig: NextConfig = {
+  // A separate build dir lets the modal-mode Playwright server run beside `pnpm dev` (e2e/modal).
+  distDir: process.env.CLIPCART_NEXT_DIST_DIR || ".next",
   turbopack: {
     rules: {
       "*.css": {

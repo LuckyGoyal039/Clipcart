@@ -1,0 +1,264 @@
+"""T3: CloudRepo on a scripted FakeConn: the exact ledger SQL, where it runs (which transaction) and when."""
+
+from __future__ import annotations
+
+import inspect
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from cloud_helpers import FakeClock, FakeConn, FakeCursor
+
+from clipcart_local import db as local_db
+from clipcart_local.db import LostLock, PgRepo
+from clipcart_local.policy import Failure
+
+from clipcart_worker.cloud import costs, ledger_repo, queue_sql
+from clipcart_worker.cloud.constants import GPU, LEDGER_KIND, PIPELINE, STALE_AFTER_S, WORKER_PREFIX
+from clipcart_worker.cloud.ledger_repo import CloudRepo
+
+GID = str(uuid.uuid4())
+JID = str(uuid.uuid4())
+FAIL_FINAL = Failure("INTERNAL", "unexpected_local", "boom", False)
+FAIL_RETRY = Failure("STORAGE_ERROR", "upload_failed", "retry", True)
+
+
+def _job(attempts: int = 1) -> dict:
+    return {"id": JID, "type": "generate", "status": "running", "payload": {"generationId": GID},
+            "attempts": attempts, "max_attempts": 3}
+
+
+def make(lost: bool = False, claim_rows: list | None = None):
+    def script(sql, params):
+        if sql is local_db.CLAIM_SQL:
+            return FakeCursor(claim_rows if claim_rows is not None else [_job()])
+        if lost and sql.lstrip().startswith("UPDATE jobs SET status = 'done'"):
+            return FakeCursor([], rowcount=0)
+        if lost and sql.lstrip().startswith("UPDATE jobs SET status = 'failed'"):
+            return FakeCursor([], rowcount=0)
+        return None
+
+    conn = FakeConn(script)
+    clock = FakeClock(100)
+    repo = CloudRepo(conn, clock=clock)
+    return repo, conn, clock
+
+
+def _inserts(conn):
+    return [e for e in conn.log if e["sql"] is ledger_repo.INSERT_USAGE_SQL]
+
+
+def _gen_args():
+    gen = {"id": GID, "user_id": "u1"}
+    image = {"position": 0, "seed": 1, "storage_key": "k", "thumb_key": "t", "width": 1, "height": 1,
+             "face_detected": True, "arcface_score": 0.5}
+    stats = {"runMs": 1, "coldStartMs": 0, "gpuType": GPU, "jobResult": {"generationId": GID}}
+    return gen, image, stats
+
+
+def test_worker_id_prefix(monkeypatch):
+    repo, _, _ = make()
+    assert repo.worker_id.startswith(WORKER_PREFIX) and repo.worker_id.startswith("modal:local:")
+    monkeypatch.setenv("MODAL_TASK_ID", "ta-01ABC")
+    assert CloudRepo(FakeConn()).worker_id.startswith("modal:ta-01ABC:")
+    assert queue_sql.modal_worker_id({"MODAL_TASK_ID": "ta-9"}).startswith("modal:ta-9:")
+
+
+def test_every_usage_insert_binds_the_ledger_kind():
+    for sql in (ledger_repo.INSERT_USAGE_SQL, ledger_repo.INSERT_OVERHEAD_SQL):
+        assert "%(kind)s" in sql and "'generate'" not in sql
+    repo, conn, clock = make()
+    job = repo.claim()
+    repo.finish_success(job, *_gen_args())
+    repo.charge_overhead(12.5)
+    rows = [e for e in conn.log if e["sql"] in (ledger_repo.INSERT_USAGE_SQL, ledger_repo.INSERT_OVERHEAD_SQL)]
+    assert len(rows) == 2
+    assert all(e["params"]["kind"] == LEDGER_KIND == "generate" and e["params"]["gpu"] == GPU for e in rows)
+    over = rows[1]["params"]
+    assert "job" not in over and "gid" not in over  # NULL user and job
+    assert over["secs"] == Decimal("12.500") and over["cost"] == costs.cost_of(12.5)
+
+
+def test_success_ledger_and_cost_run_inside_the_finish_transaction():
+    repo, conn, clock = make()
+    job = repo.claim()
+    clock.advance(42)
+    assert repo.finish_success(job, *_gen_args()) is True
+    done = conn.matching("UPDATE jobs SET status = 'done'")[0]
+    ins = _inserts(conn)[0]
+    gen_cost = next(e for e in conn.log if e["sql"] is ledger_repo.SET_GENERATION_COST_SQL)
+    job_cost = next(e for e in conn.log if e["sql"] is ledger_repo.SET_JOB_RESULT_COST_SQL)
+    assert done["tx"] != 0 and done["tx"] == ins["tx"] == gen_cost["tx"] == job_cost["tx"]
+    assert conn.events == ["begin1", "begin2", "commit2", "commit1"]
+    assert ins["params"]["secs"] == Decimal("42.000") and ins["params"]["cost"] == costs.cost_of(42)
+    assert ins["params"]["job"] == JID and ins["params"]["gid"] == GID
+    # one sum feeds both: generations.cost_usd and jobs.result
+    for e in (gen_cost, job_cost):
+        assert "FROM usage_events WHERE job_id = %(job)s" in e["sql"] and e["params"]["job"] == JID
+    for key in ("'costUsd'", "'gpuSeconds'", "'gpuType'", "'pipeline'"):
+        assert key in ledger_repo.SET_JOB_RESULT_COST_SQL
+    assert job_cost["params"]["pipeline"] == PIPELINE == "modal" and job_cost["params"]["gpu"] == "A10"
+    assert repo.current_job is None and repo.charged_seconds == 42
+
+
+def test_final_failure_sets_cost_but_retry_does_not():
+    repo, conn, clock = make()
+    job = repo.claim()
+    assert repo.finish_failure(job, GID, FAIL_RETRY, timedelta(seconds=60)) == "waiting"
+    assert len(_inserts(conn)) == 1
+    assert not [e for e in conn.log if e["sql"] in (ledger_repo.SET_GENERATION_COST_SQL, ledger_repo.SET_JOB_RESULT_COST_SQL)]
+
+    repo2, conn2, _ = make()
+    job2 = repo2.claim()
+    assert repo2.finish_failure(job2, GID, FAIL_FINAL, None) == "failed"
+    ins = _inserts(conn2)[0]
+    costs_ = [e for e in conn2.log if e["sql"] in (ledger_repo.SET_GENERATION_COST_SQL, ledger_repo.SET_JOB_RESULT_COST_SQL)]
+    assert len(costs_) == 2 and all(e["tx"] == ins["tx"] != 0 for e in costs_)
+
+
+def test_skipped_is_terminal_and_charged():
+    repo, conn, _ = make()
+    job = repo.claim()
+    repo.finish_skipped(job, "generation_canceled")
+    assert len(_inserts(conn)) == 1
+    assert any(e["sql"] is ledger_repo.SET_JOB_RESULT_COST_SQL for e in conn.log)
+
+
+@pytest.mark.parametrize("which", ["success", "failure"])
+def test_lost_lock_charges_in_its_own_transaction_then_reraises(which):
+    repo, conn, clock = make(lost=True)
+    job = repo.claim()
+    clock.advance(7)
+    with pytest.raises(LostLock):
+        if which == "success":
+            repo.finish_success(job, *_gen_args())
+        else:
+            repo.finish_failure(job, GID, FAIL_FINAL, None)
+    ins = _inserts(conn)
+    assert len(ins) == 1 and ins[0]["params"]["secs"] == Decimal("7.000")
+    # the finish transaction rolled back; the charge has its own (later) transaction
+    assert conn.events == ["begin1", "begin2", "rollback2", "rollback1", "begin1", "commit1"]
+    finish_tx = conn.matching("UPDATE jobs SET status")[0]["tx"]
+    assert ins[0]["tx"] != finish_tx and ins[0]["tx"] != 0
+    assert not [e for e in conn.log if e["sql"] is ledger_repo.SET_JOB_RESULT_COST_SQL]
+
+
+def test_an_attempt_is_charged_once_and_load_seconds_once():
+    repo, conn, clock = make()
+    repo.pending_load_s = 30.0
+    job = repo.claim()
+    clock.advance(10)
+    repo.finish_failure(job, GID, FAIL_RETRY, timedelta(seconds=60))
+    repo.finish_skipped(job, "again")  # same attempt key: not charged twice
+    repo.release(job, GID)
+    ins = _inserts(conn)
+    assert len(ins) == 1 and ins[0]["params"]["secs"] == Decimal("40.000")
+    assert repo.pending_load_s == 0 and repo.charged_seconds == 40
+
+    def claim2(sql, params):
+        if sql is local_db.CLAIM_SQL:
+            return FakeCursor([_job(attempts=2)])
+        return None
+
+    conn.script = claim2
+    job2 = repo.claim()
+    clock.advance(5)
+    repo.finish_success(job2, *_gen_args())
+    ins = _inserts(conn)
+    assert len(ins) == 2 and ins[1]["params"]["secs"] == Decimal("5.000")  # no load seconds again
+
+
+def test_release_charges_after_giving_the_job_back():
+    repo, conn, clock = make()
+    job = repo.claim()
+    clock.advance(3)
+    repo.release(job, GID)
+    rel = conn.matching("attempts = GREATEST(0, attempts - 1)")[0]
+    ins = _inserts(conn)[0]
+    assert rel["tx"] != ins["tx"] and conn.log.index(rel) < conn.log.index(ins)
+    assert ins["params"]["secs"] == Decimal("3.000")
+
+
+def test_charge_failure_inside_lost_lock_path_still_reraises_lost_lock(capsys):
+    repo, conn, _ = make(lost=True)
+    original = conn.script
+
+    def script(sql, params):
+        if sql is ledger_repo.INSERT_USAGE_SQL:
+            raise RuntimeError("db down")
+        return original(sql, params)
+
+    conn.script = script
+    job = repo.claim()
+    with pytest.raises(LostLock):
+        repo.finish_success(job, *_gen_args())
+    assert "ledger_write_failed" in capsys.readouterr().err
+    assert repo.charged == set()  # not committed: its seconds land in the overhead row
+
+
+def test_overhead_skipped_when_not_positive():
+    repo, conn, _ = make()
+    assert repo.charge_overhead(0) == 0 and repo.charge_overhead(-3) == 0
+    assert not [e for e in conn.log if e["sql"] is ledger_repo.INSERT_OVERHEAD_SQL]
+
+
+def test_invalid_generation_id_binds_null():
+    repo, conn, _ = make(claim_rows=[{**_job(), "payload": {"generationId": "not-a-uuid"}}])
+    job = repo.claim()
+    repo.finish_skipped(job, "x")
+    assert _inserts(conn)[0]["params"]["gid"] is None
+    assert not [e for e in conn.log if e["sql"] is ledger_repo.SET_GENERATION_COST_SQL]
+
+
+def test_empty_claim_sets_last_claim_empty():
+    repo, _, _ = make(claim_rows=[])
+    assert repo.claim() is None and repo.last_claim_empty is True and repo.current_job is None
+
+
+def test_overrides_pass_through_and_exist_on_pgrepo():
+    for name in ("claim", "finish_success", "finish_failure", "finish_skipped", "release"):
+        assert callable(getattr(PgRepo, name)), name
+    for name in ("finish_success", "finish_failure", "finish_skipped", "release"):
+        params = list(inspect.signature(getattr(PgRepo, name)).parameters)
+        assert params[:2] == ["self", "job"], name
+        sig = inspect.signature(getattr(CloudRepo, name))
+        kinds = {p.kind for p in sig.parameters.values()}
+        assert inspect.Parameter.VAR_POSITIONAL in kinds and inspect.Parameter.VAR_KEYWORD in kinds
+    repo, conn, _ = make()
+    job = repo.claim()
+    assert repo.finish_failure(job, generation_id=GID, failure=FAIL_FINAL, retry_delay=None) == "failed"
+
+
+def test_queue_ops_sql_shapes():
+    def script(sql, params):
+        if sql is queue_sql.RUNNABLE_SQL:
+            return FakeCursor([{"n": 3}])
+        if sql is queue_sql.NEXT_DUE_SQL:
+            return FakeCursor([{"s": None if params["secs"] < 10 else 42.5}])
+        if sql is queue_sql.SPENT_TODAY_SQL:
+            return FakeCursor([{"usd": Decimal("0.5")}])
+        if sql is queue_sql.FAIL_OVERDUE_JOBS_SQL:
+            return FakeCursor([{"id": "j1", "payload": {"generationId": GID}}, {"id": "j2", "payload": {}}])
+        return FakeCursor([])
+
+    conn = FakeConn(script)
+    repo = queue_sql.QueueOps(conn)
+    assert repo.runnable_count() == 3
+    assert repo.next_due_within(5) is None and repo.next_due_within(130) == 42.5
+    assert repo.spent_today() == Decimal("0.5")
+    assert "date_trunc('day', now() AT TIME ZONE 'UTC')" in queue_sql.SPENT_TODAY_SQL
+    assert repo.fail_overdue(30) == ["j1", "j2"]
+    jobs_upd = conn.matching("WITH overdue AS")[0]
+    gens_upd = conn.matching("UPDATE generations SET status = 'failed'")[0]
+    assert jobs_upd["tx"] == gens_upd["tx"] != 0
+    assert "FOR UPDATE SKIP LOCKED" in jobs_upd["sql"] and "type = 'generate'" in jobs_upd["sql"]
+    assert jobs_upd["params"]["mins"] == 30 and "queue_timeout" in jobs_upd["params"]["result"]
+    assert gens_upd["params"]["ids"] == [GID] and "status = 'queued'" in gens_upd["sql"]
+    assert "within 30 minutes" in gens_upd["params"]["msg"]
+    for sql in (queue_sql.RUNNABLE_SQL, queue_sql.NEXT_DUE_SQL):
+        assert "type = 'generate'" in sql and "status = 'waiting'" in sql
+    repo.reset_modal_stale()
+    stale = conn.matching("UPDATE jobs SET")[-1]
+    assert stale["params"]["prefix"] == "modal:%" and stale["params"]["age"] == timedelta(seconds=STALE_AFTER_S)
+    assert "type = 'generate'" in stale["sql"]

@@ -1,0 +1,107 @@
+"""T1: cloud constants agree with M0 config, the schema and the lock files; the cost math by hand."""
+
+from __future__ import annotations
+
+import ast
+import re
+import sys
+import tomllib
+from decimal import Decimal
+from pathlib import Path
+
+from clipcart_worker import config as m0
+from clipcart_worker.cloud import constants as c
+from clipcart_worker.cloud import costs
+
+PYTHON_DIR = Path(__file__).resolve().parents[3]
+SCHEMA_SQL = PYTHON_DIR.parent / "apps" / "web" / "src" / "db" / "migrations" / "0001_init_schema.sql"
+LOCAL_LOCK = PYTHON_DIR / "local_gpu" / "uv.lock"
+
+
+def _schema() -> str:
+    return SCHEMA_SQL.read_text(encoding="utf-8")
+
+
+def test_shared_values_equal_m0_config():
+    for name in ("APP_NAME", "VOLUME_NAME", "WEIGHTS_MOUNT", "GPU", "CPU_REQUEST", "CPU_LIMIT", "MEMORY_MIB",
+                 "SOFT_DEADLINE_S", "CONTAINER_ENV", "REQUIREMENTS_PATH"):
+        assert getattr(c, name) == getattr(m0, name), name
+    assert c.SCALEDOWN_WINDOW_S == m0.SCALEDOWN_WINDOW_S and c.RETRIES == m0.RETRIES == 0
+
+
+def test_timing_relations():
+    assert c.DRAIN_STOP_S + c.JOB_MAX_S + 60 <= c.RUN_WORKER_TIMEOUT_S
+    assert c.STALE_AFTER_S > c.JOB_MAX_S > c.SOFT_DEADLINE_S
+    assert c.QUEUE_TIMEOUT_MIN == c.SWEEP_PERIOD_MIN == 30
+    assert c.RUN_WORKER_MAX_CONTAINERS == 1
+    assert c.BREAKER_WEIGHTS_S > c.BREAKER_S > 0
+    assert c.SWEEP_TIMEOUT_S <= 120 and c.WAKE_TIMEOUT_S <= 30
+
+
+def test_linger_covers_the_longest_retry_backoff():
+    from clipcart_local import policy
+
+    m = re.search(r'"max_attempts" smallint DEFAULT (\d+) NOT NULL', _schema())
+    assert m, "max_attempts default not found in 0001_init_schema.sql"
+    max_attempts = int(m.group(1))
+    # decide_retry: a retry happens after attempt k < max_attempts with delay BACKOFF_BASE_S * 2**k
+    longest = policy.BACKOFF_BASE_S * 2 ** (max_attempts - 1)
+    assert c.LINGER_S >= longest
+    assert policy.decide_retry(policy.storage_failure("x"), max_attempts - 1, max_attempts).delay.total_seconds() == longest
+
+
+def test_ledger_kind_is_allowed_by_the_usage_events_check():
+    m = re.search(r'"usage_events_kind_check" CHECK \("usage_events"\."kind" IN \(([^)]*)\)\)', _schema())
+    assert m, "usage_events kind CHECK not found"
+    kinds = re.findall(r"'([a-z_]+)'", m.group(1))
+    assert c.LEDGER_KIND in kinds and c.LEDGER_KIND == "generate"
+
+
+def test_pins_equal_local_gpu_lock():
+    lock = tomllib.loads(LOCAL_LOCK.read_text(encoding="utf-8"))
+    versions = {p["name"]: p["version"] for p in lock["package"]}
+    for pin in c.GPU_EXTRA_PINS:
+        name, _, version = pin.partition("==")
+        assert versions.get(name) == version, pin
+    assert set(c.LIGHT_PINS) <= set(c.GPU_EXTRA_PINS)
+
+
+def test_paths_on_the_laptop():
+    assert c.REQUIREMENTS_PATH.is_file()
+    assert c.LOCAL_PKG_DIR.is_dir() and (c.LOCAL_PKG_DIR / "worker.py").is_file()
+    assert (c.PYTHON_DIR / "pyproject.toml").is_file()
+
+
+def test_constants_imports_only_stdlib():
+    tree = ast.parse(Path(c.__file__).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            mods = [node.module or ""]
+        else:
+            continue
+        for m in mods:
+            assert m.split(".")[0] in sys.stdlib_module_names or m == "__future__", m
+
+
+def test_cost_functions_by_hand():
+    mem = Decimal(16384) / Decimal(1024)
+    expected = Decimal("0.000275") + Decimal("2.0") * Decimal("0.0000131") + mem * Decimal("0.00000222")
+    worst = Decimal("0.000275") + Decimal("4.0") * Decimal("0.0000131") + mem * 2 * Decimal("0.00000222")
+    assert costs.rate() == expected == Decimal("0.00033672")
+    assert costs.worst_rate() == worst == Decimal("0.00039844")
+    assert costs.worst_call_usd() == worst * (1800 + 120)
+    assert costs.worst_budget_overshoot_usd() == worst * (420 + 120)
+    assert Decimal("0.76") < costs.worst_call_usd() < Decimal("0.78")
+    assert Decimal("0.21") < costs.worst_budget_overshoot_usd() < Decimal("0.22")
+
+
+def test_cost_of_rounds_up_and_never_negative():
+    assert costs.cost_of(0) == Decimal("0.000000")
+    assert costs.cost_of(-5) == Decimal("0.000000")
+    assert costs.cost_of(1) == Decimal("0.000337")  # 0.00033672 rounded up
+    assert costs.seconds_3dp(1.0001) == Decimal("1.001")
+    assert costs.cost_of(100) == (Decimal("0.00033672") * 100).quantize(Decimal("0.000001"))
+    lines = costs.lines()
+    assert any("worst single call" in ln for ln in lines) and any("overshoot" in ln for ln in lines)
