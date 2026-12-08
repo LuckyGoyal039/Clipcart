@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { Button } from "@/components/ui/button";
 import { Field, Slider, Textarea, inputClass } from "@/components/ui/field";
 import { api, toastError } from "@/lib/api";
-import type { Character, Generation, GenerationSettings } from "@/lib/api-types";
+import type { Character, FaceMethod, Generation, GenerationSettings } from "@/lib/api-types";
 import { cn } from "@/lib/cn";
 import { FACE_METHODS_AVAILABLE, LIMITS, MAX_IMAGES, MAX_SEED, SIZES, type AvailableFaceMethod } from "@/lib/schemas";
 
@@ -28,6 +28,12 @@ const METHODS: { id: AvailableFaceMethod; label: string; note: string }[] = [
   { id: "prompt_only", label: "Prompt only", note: "no face lock, a baseline to compare" },
 ];
 const METHOD_OPTIONS = METHODS.filter((m) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(m.id));
+/** M4: shown only when the character has a ready LoRA (readiness.readyLoraId, which is null while LoRA is off). */
+const LORA_OPTIONS: { id: FaceMethod; label: string; note: string }[] = [
+  { id: "lora", label: "LoRA", note: "the trained LoRA alone" },
+  { id: "lora_instantid", label: "LoRA + InstantID", note: "trained LoRA and face lock" },
+];
+const isLora = (m: string) => m === "lora" || m === "lora_instantid";
 const IMAGE_COUNTS = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1);
 
 const chipClass = (on: boolean) =>
@@ -76,13 +82,14 @@ export type ComposerDraft = {
   prompt: string;
   negativePrompt: string;
   seed: string;
-  faceMethod: AvailableFaceMethod;
+  faceMethod: FaceMethod;
   numImages: number;
   settings: GenerationSettings;
 };
 
-const asAvailable = (m: string): AvailableFaceMethod =>
-  (FACE_METHODS_AVAILABLE as readonly string[]).includes(m) ? (m as AvailableFaceMethod) : "instantid";
+// LoRA methods are kept here; the composer falls back to instantid when the character has no ready LoRA.
+const asAvailable = (m: string): FaceMethod =>
+  (FACE_METHODS_AVAILABLE as readonly string[]).includes(m) || isLora(m) ? (m as FaceMethod) : "instantid";
 
 export const defaultDraft = (): ComposerDraft => ({
   prompt: "",
@@ -135,11 +142,20 @@ export function Composer({
   // Image i uses seed + i, so the whole span must fit.
   const seedInvalid = seedNum != null && (!Number.isInteger(seedNum) || seedNum < 0 || seedNum > MAX_SEED - (n - 1));
   const promptOnly = draft.faceMethod === "prompt_only";
+  const loraReady = Boolean(character?.readiness.readyLoraId);
+  const options: { id: FaceMethod; label: string; note: string }[] = loraReady ? [...METHOD_OPTIONS, ...LORA_OPTIONS] : METHOD_OPTIONS;
+  const usesLora = isLora(draft.faceMethod);
+  // The identity slider drives InstantID only: off for prompt_only and for the LoRA-alone method.
+  const noIdentity = promptOnly || draft.faceMethod === "lora";
   const methodRadio = useRadioGroup(
-    METHOD_OPTIONS.map((m) => m.id),
+    options.map((m) => m.id),
     draft.faceMethod,
     (v) => set({ faceMethod: v }),
   );
+  // A LoRA method with no ready LoRA (another character, or LoRA switched off): back to InstantID.
+  useEffect(() => {
+    if (usesLora && !loraReady) onDraftChange({ ...draft, faceMethod: "instantid" });
+  }, [usesLora, loraReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const countRadio = useRadioGroup(IMAGE_COUNTS, n, (v) => set({ numImages: v }));
   const notReady = !character ? "Pick a character" : !character.readiness.canUseInstantId ? "This character needs a photo first" : null;
   const blocked = disabledReason ?? notReady;
@@ -213,7 +229,7 @@ export function Composer({
       <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
         <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Face method" data-testid="method-picker">
           <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Method</span>
-          {METHOD_OPTIONS.map((m, i) => (
+          {options.map((m, i) => (
             <button
               key={m.id}
               type="button"
@@ -269,7 +285,8 @@ export function Composer({
           className={cn("flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition", advanced ? "border-line-strong bg-surface-2 text-fg" : "border-line text-muted hover:text-fg")}
           data-testid="advanced-toggle"
         >
-          <Settings2 className="h-3.5 w-3.5" /> Advanced · {draft.settings.steps} steps · id {promptOnly ? "—" : draft.settings.identityStrength.toFixed(2)}
+          <Settings2 className="h-3.5 w-3.5" /> Advanced · {draft.settings.steps} steps · id {noIdentity ? "—" : draft.settings.identityStrength.toFixed(2)}
+          {usesLora ? ` · LoRA ${draft.settings.loraStrength.toFixed(2)}` : ""}
         </button>
         <div className="ml-auto flex items-center gap-3">
           {blocked && <span className="text-xs text-warn">{blocked}</span>}
@@ -288,9 +305,14 @@ export function Composer({
           </div>
           <Slider id="steps" label="Steps" min={LIMITS.steps.min} max={LIMITS.steps.max} step={1} value={draft.settings.steps} onChange={(v) => setS({ steps: v })} hint="More steps = more detail, slower. 25-35 is a good range." />
           <Slider id="guidance" label="Guidance" min={LIMITS.guidanceScale.min} max={LIMITS.guidanceScale.max} step={0.5} value={draft.settings.guidanceScale} onChange={(v) => setS({ guidanceScale: v })} format={(v) => v.toFixed(1)} hint="How strictly to follow the prompt. Around 5 works well with InstantID." />
-          <fieldset disabled={promptOnly} className={cn("min-w-0", promptOnly && "opacity-50")} data-testid="identity-fieldset">
-            <Slider id="identity" label="Identity strength" min={LIMITS.identityStrength.min} max={LIMITS.identityStrength.max} step={0.05} value={draft.settings.identityStrength} onChange={(v) => setS({ identityStrength: v })} format={(v) => v.toFixed(2)} hint={promptOnly ? "Only used by InstantID" : "How hard InstantID pushes the reference face. Higher = closer face, less freedom."} />
+          <fieldset disabled={noIdentity} className={cn("min-w-0", noIdentity && "opacity-50")} data-testid="identity-fieldset">
+            <Slider id="identity" label="Identity strength" min={LIMITS.identityStrength.min} max={LIMITS.identityStrength.max} step={0.05} value={draft.settings.identityStrength} onChange={(v) => setS({ identityStrength: v })} format={(v) => v.toFixed(2)} hint={noIdentity ? "Only used by InstantID" : "How hard InstantID pushes the reference face. Higher = closer face, less freedom."} />
           </fieldset>
+          {usesLora && (
+            <div data-testid="lora-strength">
+              <Slider id="lora-strength" label="LoRA strength" min={LIMITS.loraStrength.min} max={LIMITS.loraStrength.max} step={0.05} value={draft.settings.loraStrength} onChange={(v) => setS({ loraStrength: v })} format={(v) => v.toFixed(2)} hint="How strongly the trained LoRA shapes the person. 0.8-1.0 is a good range." />
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-3">
             <Field label="Width">
               <select className={cn(inputClass, "h-10 py-0")} value={draft.settings.width} onChange={(e) => setS({ width: Number(e.target.value) })} aria-label="Width">
