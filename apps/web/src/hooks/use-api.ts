@@ -27,6 +27,8 @@ export function useApi<T>(path: string | null) {
   }, [path]);
 
   useEffect(() => {
+    // Fetching on mount / path change is the point of this hook; reload() sets `loading` first.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
   }, [reload]);
 

@@ -11,14 +11,18 @@ export const isActive = (g: Pick<Generation, "status">) => !TERMINAL_STATUSES.in
  */
 export function useGeneration(initial: Generation, onFinish?: (g: Generation) => void) {
   const [gen, setGen] = useState(initial);
+  // "Latest value" refs read by the polling loop, which must not restart on every render.
   const genRef = useRef(gen);
+  // eslint-disable-next-line react-hooks/refs
   genRef.current = gen;
   const finishRef = useRef(onFinish);
+  // eslint-disable-next-line react-hooks/refs
   finishRef.current = onFinish;
 
   useEffect(() => {
-    setGen(initial);
     // Only reset when a different generation is shown.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setGen(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial.id]);
 

@@ -20,7 +20,9 @@ let seq = 0;
 
 export function usePhotoUploads() {
   const [items, setItems] = useState<UploadItem[]>([]);
+  // Latest items for the async callbacks below (they must not change identity on every render).
   const itemsRef = useRef(items);
+  // eslint-disable-next-line react-hooks/refs
   itemsRef.current = items;
 
   const patch = useCallback((key: string, p: Partial<UploadItem>) => {

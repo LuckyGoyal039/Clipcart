@@ -14,6 +14,11 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "storybook-static/**",
   ]),
+  // Playwright fixtures call `use()`; it is not React's hook.
+  {
+    files: ["e2e/**/*.ts"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
+  },
   // The design system (src/components/ds) stays app-agnostic: no server, db, routes, hooks or
   // non-ds components. Domain presets live in src/lib/ui-config.
   {
