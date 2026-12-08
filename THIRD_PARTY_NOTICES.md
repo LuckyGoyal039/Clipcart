@@ -15,6 +15,18 @@ redistributed: they are downloaded at pinned revisions by `clipcart-m0 fetch-loc
 | Face detector + conditioning embedder | insightface release `model-zoo`, `antelopev2.zip` (sha256 `8e182f14fc6e80b3bfa375b33eb6cff7ee05d8ef7633e738d1c89021dcf0c5c5`): `scrfd_10g_bnkps.onnx`, `glintr100.onnx` | 2 ONNX | **Non-commercial research purposes only** (insightface model licence). insightface code: MIT. |
 | Scoring embedder | insightface release `model-zoo`, `buffalo_l.zip` (sha256 `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`): `w600k_r50.onnx` | 1 ONNX | **Non-commercial research purposes only** (insightface model licence) |
 
+## Test bench models (M5)
+
+Fetched by `clipcart-bench fetch-models` into `<models>/bench` with their own `READY.json` (core's
+manifest and `READY.json` are never touched). Pinned in `python/bench/src/clipcart_bench/bench_weights.py`.
+
+| Part | Source (pinned) | Files used | Licence |
+|---|---|---|---|
+| CLIP score | `openai/clip-vit-base-patch32` @ `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268` | `config.json`, `preprocessor_config.json`, tokenizer files, `pytorch_model.bin` | MIT (OpenAI CLIP). The model card scopes use to research; evaluation fits. Shares OpenAI training data with SDXL's CLIP-L text encoder (disclosed on the bench page). |
+| Second identity metric (SFace) | `opencv/face_recognition_sface` @ `3d7082438a6e4551e840c9b2bb60b71e8da4b524` | `face_recognition_sface_2021dec.onnx`, `LICENSE` | Apache-2.0 (the `LICENSE` file at this revision is fetched next to the model) |
+| Subject maker (synthetic bench people) | `h94/IP-Adapter` @ `018e402774aeeddd60609b4ecdb7e298259dc729` | `sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors`, `models/image_encoder/{config.json,model.safetensors}` (OpenCLIP ViT-H-14) | Apache-2.0 (model card); OpenCLIP code MIT. Used only to make `subjects-v1`; never benchmarked as a method on those subjects. |
+| Bench subjects and calibration sheets | made locally with SDXL base 1.0 (+ IP-Adapter for subjects) | synthetic people only | Our SDXL outputs (CreativeML Open RAIL++-M use restrictions respected: no real people, no impersonation) |
+
 ## Python libraries (runtime)
 
 | Library | Licence |

@@ -1,0 +1,20 @@
+[project]
+name = "clipcart-bench"
+version = "0.1.0"
+description = "ClipCart test bench (M5): measured identity, prompt and pose-copy scores for each face method."
+requires-python = "==3.11.*"
+# clipcart-core only. psycopg, boto3 and clipcart_local are imported lazily and exist only in the
+# local GPU venv (python/local_gpu), where the GPU commands run.
+dependencies = [
+    "clipcart-core",
+]
+
+[project.scripts]
+clipcart-bench = "clipcart_bench.cli:entrypoint"
+
+[tool.uv.sources]
+clipcart-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
