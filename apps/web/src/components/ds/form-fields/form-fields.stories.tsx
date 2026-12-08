@@ -91,3 +91,44 @@ export const Keyboard: Story = {
     await expect(c.getByRole("switch", { name: /Keep seed/ })).toBeChecked();
   },
 };
+
+type Every = { identity: number; hd: boolean; method: string; seed: string };
+const EVERY: FieldConfig<Every>[] = [
+  { name: "identity", kind: "range", label: "Identity strength", min: 0, max: 1.5, step: 0.05, hint: "Only used by InstantID." },
+  { name: "hd", kind: "switch", label: "High detail", hint: "Slower." },
+  { name: "method", kind: "segmented", label: "Face method", hint: "Pick how the face is locked.", options: [{ value: "a", label: "InstantID" }, { value: "b", label: "Prompt only" }] },
+  { name: "seed", kind: "text", label: "Seed", hint: "Digits only." },
+];
+
+function EveryKind({ disabled, invalid }: { disabled?: boolean; invalid?: boolean }) {
+  const [v, setV] = useState<Every>({ identity: 0.8, hd: false, method: "a", seed: "" });
+  const fields = EVERY.map((f) => ({ ...f, disabledWhen: disabled ? () => true : undefined, invalid: invalid ? () => "Bad value" : undefined }));
+  return <FormFields<Every> fields={fields} values={v} onChange={(k, x) => setV((s) => ({ ...s, [k]: x }))} testId="every-kind" />;
+}
+
+/** Regression: disabledWhen, invalid and hint reach every kind, not just text/select. Axe also checks the disabled hints stay AA. */
+export const EveryKindDisabled: Story = {
+  render: () => <EveryKind disabled />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("every-kind")).toBeInTheDocument();
+    for (const l of ["Identity strength", "High detail", "Seed"]) await expect(c.getByLabelText(l)).toBeDisabled();
+    for (const r of within(c.getByRole("radiogroup", { name: "Face method" })).getAllByRole("radio")) await expect(r).toBeDisabled();
+    await expect(c.getByLabelText("Identity strength")).toHaveAccessibleDescription("Only used by InstantID.");
+    await expect(c.getByRole("radiogroup", { name: "Face method" })).toHaveAccessibleDescription("Pick how the face is locked.");
+  },
+};
+
+export const EveryKindInvalid: Story = {
+  render: () => <EveryKind invalid />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByLabelText("Identity strength")).toHaveAttribute("aria-invalid", "true");
+    await expect(c.getByRole("switch", { name: /High detail/ })).toHaveAttribute("aria-invalid", "true");
+    await expect(c.getByRole("radiogroup", { name: "Face method" })).toHaveAttribute("aria-invalid", "true");
+    await expect(c.getAllByText("Bad value")).toHaveLength(4);
+    await expect(c.getByLabelText("Identity strength")).toHaveAccessibleDescription("Only used by InstantID. Bad value");
+    await expect(c.getByRole("radiogroup", { name: "Face method" })).toHaveAccessibleDescription("Pick how the face is locked. Bad value");
+    await expect(c.getByRole("switch", { name: /High detail/ })).toHaveAccessibleDescription(/Bad value/);
+  },
+};

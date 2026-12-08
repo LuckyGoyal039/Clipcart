@@ -1,5 +1,5 @@
 "use client";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../_internal/cn";
 import { Field } from "../field/field";
 import { Input } from "../input/input";
@@ -8,6 +8,7 @@ import { Select, type SelectOption } from "../select/select";
 import { Slider } from "../slider/slider";
 import { Switch } from "../switch/switch";
 import { Textarea } from "../textarea/textarea";
+import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import type { Option } from "../_internal/types";
 
 export type FormValues = Record<string, unknown>;
@@ -38,23 +39,23 @@ export type FieldConfig<V extends FormValues = FormValues> = Base<V> &
     | { kind: "segmented"; options: Option<string | number>[] }
   );
 
-export type FormFieldsProps<V extends FormValues> = {
-  fields: FieldConfig<V>[];
-  values: V;
-  onChange: <K extends keyof V & string>(name: K, value: V[K]) => void;
-  columns?: 1 | 2;
-  className?: string;
-};
+export type FormFieldsProps<V extends FormValues> = Omit<ComponentProps<"div">, "onChange" | "children"> &
+  TestIdProp & {
+    fields: FieldConfig<V>[];
+    values: V;
+    onChange: <K extends keyof V & string>(name: K, value: V[K]) => void;
+    columns?: 1 | 2;
+  };
 
 /**
  * Renders a FieldConfig[] with native controls only (input, textarea, select, range, checkbox
  * switch) plus SegmentedControl. Visibility, disabling and validation are functions of the values,
  * so one config drives the composer's advanced settings.
  */
-export function FormFields<V extends FormValues>({ fields, values, onChange, columns = 1, className }: FormFieldsProps<V>) {
+export function FormFields<V extends FormValues>({ fields, values, onChange, columns = 1, className, testId, ...rest }: FormFieldsProps<V>) {
   const seen = new Set<string>();
   return (
-    <div className={cn("grid gap-5", columns === 2 && "sm:grid-cols-2", className)}>
+    <div {...testIdAttr(testId)} {...rest} className={cn("grid gap-5", columns === 2 && "sm:grid-cols-2", className)}>
       {fields.map((f) => {
         if (seen.has(f.name)) {
           if (process.env.NODE_ENV !== "production") console.warn(`FormFields: duplicate field name "${f.name}" skipped`);
@@ -82,6 +83,8 @@ export function FormFields<V extends FormValues>({ fields, values, onChange, col
                 step={f.step}
                 format={f.format}
                 hint={f.hint}
+                error={error}
+                invalid={!!bad}
                 disabled={disabled}
                 onValueChange={set}
                 {...tid}
@@ -92,18 +95,49 @@ export function FormFields<V extends FormValues>({ fields, values, onChange, col
         if (f.kind === "switch") {
           return (
             <div key={f.name} className={f.className}>
-              <Switch id={id} label={f.label} description={f.description ?? f.hint} checked={Boolean(value)} disabled={disabled} onChange={(e) => set(e.target.checked)} {...tid} />
+              <Switch
+                id={id}
+                label={f.label}
+                description={f.description ?? f.hint}
+                error={error}
+                invalid={!!bad}
+                checked={Boolean(value)}
+                disabled={disabled}
+                onChange={(e) => set(e.target.checked)}
+                {...tid}
+              />
             </div>
           );
         }
         if (f.kind === "segmented") {
+          const hintId = f.hint ? `${id}-hint` : undefined;
+          const errorId = error ? `${id}-error` : undefined;
           return (
             <div key={f.name} className={cn("space-y-2", f.className)}>
-              <span className="text-label uppercase text-muted" id={`${id}-label`}>
+              <span className="block text-label uppercase text-muted" aria-hidden>
                 {f.label}
               </span>
-              <SegmentedControl label={f.label} options={f.options} value={value as string | number | undefined} onValueChange={set} testId={f.testId} />
-              {f.hint && <p className="text-caption text-muted">{f.hint}</p>}
+              <SegmentedControl
+                id={id}
+                label={f.label}
+                options={f.options}
+                value={value as string | number | undefined}
+                onValueChange={set}
+                disabled={disabled}
+                invalid={!!bad}
+                aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
+                testId={f.testId}
+              />
+              {f.hint && (
+                <p id={hintId} className="text-caption text-muted">
+                  {f.hint}
+                </p>
+              )}
+              {error && (
+                <p id={errorId} className="text-caption text-bad">
+                  {error}
+                </p>
+              )}
             </div>
           );
         }

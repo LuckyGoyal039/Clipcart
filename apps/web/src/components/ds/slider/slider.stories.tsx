@@ -26,12 +26,17 @@ export const States: Story = {
       <Controlled {...args} id="s-min" label="At min" value={0} />
       <Controlled {...args} id="s-max" label="At max" value={1.5} />
       <Controlled {...args} id="s-hint" label="With hint" hint="Only used by InstantID." />
-      <Controlled {...args} id="s-dis" label="Disabled" disabled />
+      <Controlled {...args} id="s-dis" label="Disabled" disabled hint="Only used by InstantID." />
+      <Controlled {...args} id="s-err" label="With error" error="Must be at most 1.2 for this method." />
     </Stack>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getByLabelText("Disabled")).toBeDisabled();
+    // Regression: the hint of a disabled slider keeps full contrast (axe checks the ratio); only the label row and track dim.
+    await expect(getComputedStyle(c.getByText("Only used by InstantID.", { selector: "#s-dis-hint" })).opacity).toBe("1");
+    await expect(c.getByLabelText("With error")).toHaveAttribute("aria-invalid", "true");
+    await expect(c.getByLabelText("With error")).toHaveAccessibleDescription("Must be at most 1.2 for this method.");
     await expect(c.getByLabelText("With hint")).toHaveAccessibleDescription("Only used by InstantID.");
     await expect(c.getByLabelText("At max").style.getPropertyValue("--fill")).toBe("100%");
   },
