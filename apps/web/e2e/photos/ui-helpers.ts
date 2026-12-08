@@ -57,7 +57,7 @@ export const test = base.extend<
   theme: ["light", { option: true }],
   account: [
     async ({ playwright }, use, workerInfo) => {
-      const baseURL = "http://localhost:3001";
+      const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
       const ctx = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL } });
       const email = h2Email(`w${workerInfo.workerIndex}`);
       const res = await ctx.post("/api/auth/sign-up/email", { data: { email, password: "password123", name: "H2 Tester" } });
