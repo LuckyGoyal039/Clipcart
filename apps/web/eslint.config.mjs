@@ -45,6 +45,12 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Playwright fixtures hand values to tests through a callback named `use`.
+  // It is not React's use() hook, so the hooks rule must not run on test code.
+  {
+    files: ["e2e/**/*.ts"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
+  },
 ]);
 
 export default eslintConfig;
