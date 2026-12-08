@@ -45,3 +45,6 @@ blob-report/
 
 # Local test photos (real faces never go to git)
 demoPhotos/
+
+# CI test reports (JUnit XML)
+test-reports/
