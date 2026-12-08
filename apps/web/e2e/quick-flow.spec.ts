@@ -15,6 +15,8 @@ test("sign up, create a character with a photo, and queue a generation", async (
   const gen = await startGeneration(page, "studio portrait, soft window light, 85mm photo");
   expect(gen.status).toBe("queued");
   expect(gen.stage).toBe("queued");
+  // Any signed-in user may generate: there is no invite list.
+  await expect(page.getByText(/invite list/i)).toHaveCount(0);
 
   const card = page.locator(`[data-testid="generation-card"][data-generation-id="${gen.id}"]`);
   await expect(card).toBeVisible();
