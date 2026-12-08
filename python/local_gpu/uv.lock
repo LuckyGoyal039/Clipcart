@@ -187,6 +187,17 @@ wheels = [
 ]
 
 [[package]]
+name = "clipcart-bench"
+version = "0.1.0"
+source = { editable = "../bench" }
+dependencies = [
+    { name = "clipcart-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "clipcart-core", editable = "../core" }]
+
+[[package]]
 name = "clipcart-core"
 version = "0.1.0"
 source = { editable = "../core" }
@@ -229,6 +240,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
+    { name = "clipcart-bench" },
     { name = "clipcart-core" },
     { name = "psycopg", extra = ["binary"] },
     { name = "torch" },
@@ -243,6 +255,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
+    { name = "clipcart-bench", editable = "../bench" },
     { name = "clipcart-core", editable = "../core" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "torch", specifier = "==2.14.1", index = "https://download.pytorch.org/whl/cu130" },

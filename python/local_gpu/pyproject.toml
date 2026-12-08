@@ -11,6 +11,7 @@ description = "ClipCart local GPU queue worker: claims generate jobs from Postgr
 requires-python = "==3.11.*"
 dependencies = [
     "clipcart-core",
+    "clipcart-bench",
     "torch==2.14.1",
     "psycopg[binary]>=3.2",
     "boto3>=1.35",
@@ -105,6 +106,7 @@ constraint-dependencies = [
 
 [tool.uv.sources]
 clipcart-core = { path = "../core", editable = true }
+clipcart-bench = { path = "../bench", editable = true }
 torch = { index = "pytorch-cu130" }
 
 [[tool.uv.index]]

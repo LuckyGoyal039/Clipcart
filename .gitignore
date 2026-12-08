@@ -49,3 +49,5 @@ demoPhotos/
 # Storybook build output and logs
 storybook-static/
 *storybook.log
+# CI test reports (JUnit XML)
+test-reports/

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { characterIdFromUrl, settleAnalysis } from "./fake-analyzer";
 
 export const FIXTURE = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
 
@@ -22,6 +23,9 @@ export async function createCharacter(page: Page, name: string) {
   await page.waitForURL(/\/characters\/[0-9a-f-]{36}$/, { timeout: 60_000 });
   await expect(page.getByTestId("character-name")).toHaveText(name);
   await expect(page.locator('[data-testid="photo-list"] li')).toHaveCount(1);
+  // The face check: the fake analyzer by default, the real worker with E2E_REAL_ANALYSIS=1.
+  await settleAnalysis(page, characterIdFromUrl(page));
+  await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "ready");
 }
 
 /** Starts a generation from the character page; returns the API response body. */

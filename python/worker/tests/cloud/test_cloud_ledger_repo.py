@@ -264,7 +264,9 @@ def test_queue_ops_sql_shapes():
     repo.reset_modal_stale()
     stale = conn.matching("UPDATE jobs SET")[-1]
     assert stale["params"]["prefix"] == "modal:%" and stale["params"]["age"] == timedelta(seconds=STALE_AFTER_S)
-    assert "type = 'generate'" in stale["sql"]
+    # Generate-only: either spelled out, or PgRepo's job-type filter pinned to ["generate"] (track A).
+    assert "type = 'generate'" in stale["sql"] or (
+        "type = ANY(%(types)s)" in stale["sql"] and list(stale["params"]["types"]) == ["generate"])
 
 
 # ------------------------------------------------------------------ multi-image (track B interface)
