@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ErrorPanel } from "@/components/error-panel";
 import { CharacterPhotos } from "@/components/character-photos";
 import { CharacterStudio } from "@/components/character-studio";
+import { LoraPanel } from "@/components/lora-panel";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
@@ -73,7 +74,10 @@ export default function CharacterDetailPage() {
 
       <div className="grid gap-8 xl:grid-cols-[1fr_360px]">
         <CharacterStudio character={c} />
-        <CharacterPhotos character={c} onChanged={reload} />
+        <div className="space-y-6">
+          <CharacterPhotos character={c} onChanged={reload} />
+          <LoraPanel character={c} onChanged={reload} />
+        </div>
       </div>
     </div>
   );
