@@ -8,7 +8,7 @@
  * storage URLs, no signed links, no Neon egress). With fewer than 3 subjects every interval is
  * dropped, because the page never shows intervals from fewer than 3 people.
  */
-import { benchmarkRunSchema, type BenchmarkRun, type BenchmarkRunSummary, type MethodRow } from "./schema";
+import { benchmarkRunSchema, CATEGORIES, PROMPT_ID, type BenchmarkRun, type BenchmarkRunSummary, type MethodRow } from "./schema";
 
 /** The eval_runs columns the public reads select. */
 export type StoredRun = {
@@ -18,6 +18,10 @@ export type StoredRun = {
   status: string;
   published: boolean;
   gitDirty: boolean;
+  /**
+   * The time the run is listed and sorted by: finished_at, or published_at / created_at when
+   * finished_at is missing. It is served as `finishedAt` so the list order and the shown dates agree.
+   */
   finishedAt: string | null;
   summary: unknown;
 };
@@ -44,6 +48,8 @@ export function toPublicRun(stored: StoredRun): PublicRunResult {
   const samples = s.samples.filter(
     (x) =>
       publicSubjects.has(x.subjectCode) &&
+      (CATEGORIES as readonly string[]).includes(x.category) &&
+      PROMPT_ID.test(x.promptId) &&
       THUMB_URL.test(x.thumbUrl) &&
       !x.thumbUrl.includes("..") &&
       (x.faceMethod === "reference" || methods.has(x.faceMethod)),
@@ -54,10 +60,11 @@ export function toPublicRun(stored: StoredRun): PublicRunResult {
     ...s,
     id: stored.id,
     name: stored.name,
-    finishedAt: stored.finishedAt ?? s.finishedAt,
+    finishedAt: stored.finishedAt,
     leaderboard: strip(s.leaderboard),
     byCategory: s.byCategory.map((c) => ({ ...c, leaderboard: strip(c.leaderboard) })),
-    pools: s.pools.map((p) => ({ ...p, leaderboard: strip(p.leaderboard) })),
+    // Each pool is judged on its own people: a 2-person pool never shows intervals.
+    pools: s.pools.map((p) => ({ ...p, leaderboard: noCi || p.subjectCount < MIN_SUBJECTS_FOR_CI ? p.leaderboard.map(withoutCi) : p.leaderboard })),
     pairedDiff: noCi ? s.pairedDiff.map((d) => ({ ...d, ci95: null })) : s.pairedDiff,
     ciWarning: noCi ? "too_few_subjects" : s.ciWarning,
     samples,

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from "vitest";
 import fixture from "./fixture-run.json";
 import { toPublicRun, toRunBody, toRunSummary, type StoredRun } from "./public-run";
@@ -108,5 +109,79 @@ describe("API bodies", () => {
     expect(body.totalCostUsd).toBe("0.0000");
     expect(body.leaderboard[0].costPerImageUsd).toBe("0.0000");
     expect(body.variant).toBe("public");
+  });
+});
+
+describe("hostile-round regressions", () => {
+  it.each(["NaN", "-1", "-1.5", "Infinity", "1e308", "free", "1,000", " 1.0", ""])("refuses a run whose totalCostUsd is %j", (v) => {
+    expect(toPublicRun(stored({}, { ...clone(fixture), totalCostUsd: v })).ok).toBe(false);
+  });
+
+  it.each(["n/a", "NaN", "-0.5", "1e+308"])("refuses a run whose costPerImageUsd is %j", (v) => {
+    const s = clone(fixture) as Record<string, any>;
+    s.leaderboard[0].costPerImageUsd = v;
+    expect(toPublicRun(stored({}, s)).ok).toBe(false);
+  });
+
+  it.each([-1, 1e308, -1e308, 1.5])("refuses money as the number %d when out of range", (v) => {
+    expect(toPublicRun(stored({}, { ...clone(fixture), totalCostUsd: v })).ok).toBe(v >= 0 && v <= 1e9);
+  });
+
+  it("serves valid money as a Money decimal string", () => {
+    const run = okRun(stored({}, { ...clone(fixture), totalCostUsd: "1.25" }));
+    expect(toRunBody(run).totalCostUsd).toMatch(/^\d+\.\d+$/);
+    expect(toRunSummary(run).totalCostUsd).toBe("1.2500");
+  });
+
+  it("strips the intervals of a pool with fewer than 3 subjects, keeps the others", () => {
+    const s = clone(fixture) as Record<string, any>;
+    s.subjectCount = 6;
+    const lb = s.pools[0].leaderboard;
+    s.pools = [
+      { pool: "synthetic", subjectCount: 4, leaderboard: lb },
+      { pool: "consented", subjectCount: 2, leaderboard: lb.map((r: Record<string, unknown>) => ({ ...r, arcfaceMeanCi95: [0.4321, 0.8765] })) },
+    ];
+    const run = okRun(stored({}, s));
+    expect(JSON.stringify(run.pools[1])).not.toContain("0.4321");
+    expect(run.pools[1].leaderboard.every((r) => r.identityPassRateCi95 === null && r.arcfaceMeanCi95 === null)).toBe(true);
+    expect(run.pools[0].leaderboard[0].identityPassRateCi95).not.toBeNull();
+  });
+
+  it.each([
+    ["a pool outside the public enum", (s: Record<string, any>) => (s.pools[0].pool = "local")],
+    ["an unknown ciWarning", (s: Record<string, any>) => (s.ciWarning = "whatever")],
+    ["an unknown subjectMode", (s: Record<string, any>) => (s.subjectMode = "private")],
+    ["an unknown ciBasis", (s: Record<string, any>) => (s.byCategory[0].ciBasis = "pixels")],
+    ["an unknown category", (s: Record<string, any>) => (s.byCategory[0].category = "c".repeat(400))],
+    ["a pass rate of 1e308", (s: Record<string, any>) => (s.leaderboard[1].identityPassRate = 1e308)],
+    ["a pass rate above 1", (s: Record<string, any>) => (s.leaderboard[1].identityPassRate = 1.01)],
+    ["a negative detect rate", (s: Record<string, any>) => (s.leaderboard[0].faceDetectRate = -0.1)],
+    ["a huge interval", (s: Record<string, any>) => (s.leaderboard[0].arcfaceMeanCi95 = [-1e308, 1e308])],
+    ["an ArcFace mean above 1", (s: Record<string, any>) => (s.leaderboard[0].arcfaceMean = 3)],
+    ["a CLIP score above 100", (s: Record<string, any>) => (s.leaderboard[0].clipMean = 1000)],
+    ["a floorFar above 1", (s: Record<string, any>) => (s.threshold.floorFar = { instantid: 1e308 })],
+    ["a paired pass-rate difference above 1", (s: Record<string, any>) => (s.pairedDiff[0].value = 1.5)],
+  ])("refuses %s", (_name, edit) => {
+    const s = clone(fixture) as Record<string, any>;
+    edit(s);
+    expect(toPublicRun(stored({}, s))).toEqual({ ok: false, reason: "bad_summary" });
+  });
+
+  it("drops samples with an unknown category or prompt id (they would also break the layout)", () => {
+    const s = clone(fixture) as Record<string, any>;
+    const base = s.samples[1];
+    s.samples.push(
+      { ...base, category: "night" },
+      { ...base, category: "c".repeat(400) },
+      { ...base, promptId: "closeup-1" + "p".repeat(400) },
+      { ...base, promptId: "<script>x</script>" },
+    );
+    const run = okRun(stored({}, s));
+    expect(run.samples.length).toBe(fixture.samples.length);
+  });
+
+  it("serves the row's sort time as finishedAt (never the summary's own date)", () => {
+    const run = okRun(stored({ finishedAt: "2001-01-01T00:00:00.000Z" }));
+    expect(run.finishedAt).toBe("2001-01-01T00:00:00.000Z");
   });
 });

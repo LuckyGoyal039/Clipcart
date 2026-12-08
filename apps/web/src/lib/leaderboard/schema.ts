@@ -6,14 +6,44 @@
  */
 import { z } from "zod";
 
-/** A number or null (NaN / Infinity are refused by zod, so they never reach the page). */
-const num = z.number().nullish().transform((v) => v ?? null);
-/** [low, high] 95 % interval, or null (fewer than 3 subjects). A reversed pair is refused. */
-const ci = z
-  .tuple([z.number(), z.number()])
-  .nullish()
-  .transform((v) => v ?? null)
-  .refine((v) => v === null || v[0] <= v[1], "ci low > high");
+/**
+ * A number in [lo, hi] or null. NaN and Infinity are refused by zod, and so is any value outside
+ * the metric's range (a pass rate of 1e308 is a broken summary, not a number to print).
+ */
+const num = (lo: number, hi: number) =>
+  z.number().min(lo).max(hi).nullish().transform((v) => v ?? null);
+/** [low, high] 95 % interval inside [lo, hi], or null (fewer than 3 subjects). A reversed pair is refused. */
+const ci = (lo: number, hi: number) =>
+  z
+    .tuple([z.number().min(lo).max(hi), z.number().min(lo).max(hi)])
+    .nullish()
+    .transform((v) => v ?? null)
+    .refine((v) => v === null || v[0] <= v[1], "ci low > high");
+
+/** Value ranges per kind of metric. */
+const RATE = [0, 1] as const; // shares (pass, detect, copy, failure, false-match rates)
+const SIM = [-1, 1] as const; // cosine similarities (ArcFace, SFace, floor, ceiling, tau)
+const GAP = [-2, 2] as const; // differences of two similarities
+const CLIP = [0, 100] as const;
+const rate = () => num(...RATE);
+const rateCi = () => ci(...RATE);
+const sim = () => num(...SIM);
+const simCi = () => ci(...SIM);
+const count = () => z.number().int().nonnegative().max(10_000_000);
+
+/**
+ * Money as openapi `Money` (a non-negative decimal): "0.0000" or a finite number >= 0. Anything
+ * else ("NaN", "-1", "Infinity", "1e308", "free") refuses the whole summary.
+ */
+const money = z
+  .union([z.string().regex(/^\d{1,9}(\.\d{1,10})?$/), z.number().nonnegative().max(1e9)])
+  .transform((v) => Number(v));
+
+/** The bench's prompt categories (prompts/v1.json; openapi `byCategory`). */
+export const CATEGORIES = ["closeup", "upper_body", "full_body", "profile", "expression", "style", "lighting", "accessories"] as const;
+const CATEGORY = z.enum(CATEGORIES);
+/** A prompt id of the prompt set ("closeup-1"). Samples with any other id are dropped by the gate. */
+export const PROMPT_ID = /^[a-z][a-z0-9_]{0,31}-[0-9]{1,3}$/;
 
 export const FACE_METHOD = z.string().regex(/^[a-z][a-z0-9_]{1,31}$/);
 const SUBJECT_CODE = z.string().regex(/^S[0-9]{2,3}$/);
@@ -21,80 +51,86 @@ const SUBJECT_CODE = z.string().regex(/^S[0-9]{2,3}$/);
 export const methodRowSchema = z.object({
   baseModel: z.string().default("sdxl"),
   faceMethod: FACE_METHOD,
-  n: z.number().int().nonnegative(),
-  failedCount: z.number().int().nonnegative().default(0),
-  failureRate: num,
-  identityPassRate: num,
-  identityPassRateCi95: ci,
-  identityPassRateNoCopy: num,
-  identityPassRateNoCopyCi95: ci,
-  arcfaceMean: num,
-  arcfaceMeanCi95: ci,
-  sfaceMean: num,
-  sfaceMeanCi95: ci,
-  sfacePassRate: num,
-  sfacePassRateCi95: ci,
-  clipMean: num,
-  clipMeanCi95: ci,
-  faceDetectRate: num,
-  faceDetectRateCi95: ci,
-  poseCopyRate: num,
-  poseCopyRateCi95: ci,
-  poseCopyRateProfile: num,
-  diversity: num,
-  secondsPerImage: num,
-  secondsPerImageP90: num,
+  n: count(),
+  failedCount: count().default(0),
+  failureRate: rate(),
+  identityPassRate: rate(),
+  identityPassRateCi95: rateCi(),
+  identityPassRateNoCopy: rate(),
+  identityPassRateNoCopyCi95: rateCi(),
+  arcfaceMean: sim(),
+  arcfaceMeanCi95: simCi(),
+  sfaceMean: sim(),
+  sfaceMeanCi95: simCi(),
+  sfacePassRate: rate(),
+  sfacePassRateCi95: rateCi(),
+  clipMean: num(...CLIP),
+  clipMeanCi95: ci(...CLIP),
+  faceDetectRate: rate(),
+  faceDetectRateCi95: rateCi(),
+  poseCopyRate: rate(),
+  poseCopyRateCi95: rateCi(),
+  poseCopyRateProfile: rate(),
+  diversity: num(0, 2),
+  secondsPerImage: num(0, 86_400),
+  secondsPerImageP90: num(0, 86_400),
   /** Decimal string ("0.0000"); the bench writes money as text. */
-  costPerImageUsd: z.union([z.string(), z.number()]).nullish().transform((v) => (v == null ? null : Number(v))),
+  costPerImageUsd: money.nullish().transform((v) => v ?? null),
   copiesReference: z.boolean().default(false),
-  refGap: num,
-  floor: num,
-  floorFar: num,
-  identityLift: num,
+  refGap: num(...GAP),
+  floor: sim(),
+  floorFar: rate(),
+  identityLift: num(...GAP),
 });
 export type MethodRow = z.infer<typeof methodRowSchema>;
 
 export const thresholdSchema = z.object({
-  arcface: z.number(),
-  arcfaceCi95: ci,
-  sface: num,
-  sfaceCi95: ci,
-  far: z.number().default(0.01),
-  farObserved: num,
-  farObservedCi95: ci,
-  tarCeiling: num,
-  tarCeilingCi95: ci,
-  nImpostor: z.number().int().nonnegative().default(0),
-  nGenuine: z.number().int().nonnegative().default(0),
-  nIdentities: z.number().int().nonnegative().default(0),
+  arcface: z.number().min(SIM[0]).max(SIM[1]),
+  arcfaceCi95: simCi(),
+  sface: sim(),
+  sfaceCi95: simCi(),
+  far: z.number().min(0).max(1).default(0.01),
+  farObserved: rate(),
+  farObservedCi95: rateCi(),
+  tarCeiling: rate(),
+  tarCeilingCi95: rateCi(),
+  nImpostor: count().default(0),
+  nGenuine: count().default(0),
+  nIdentities: count().default(0),
   provisional: z.boolean().default(false),
   warning: z.boolean().default(false),
-  subjectFar: num,
-  floorFar: z.record(z.string(), z.number().nullable()).default({}),
+  subjectFar: rate(),
+  floorFar: z.record(FACE_METHOD, z.number().min(0).max(1).nullable()).default({}),
 });
 export type Threshold = z.infer<typeof thresholdSchema>;
 
 export const DIFF_METRICS = ["identityPassRate", "identityPassRateNoCopy", "arcfaceMean", "clipMean"] as const;
 export type DiffMetric = (typeof DIFF_METRICS)[number];
 
-export const pairedDiffSchema = z.object({
-  a: FACE_METHOD,
-  b: FACE_METHOD,
-  metric: z.enum(DIFF_METRICS),
-  value: num,
-  ci95: ci,
-  flags: z.array(z.string()).default([]),
-});
+/** How far apart two methods can be, per metric (rates: ±1, similarities: ±2, CLIP: ±100). */
+const DIFF_BOUND: Record<DiffMetric, number> = { identityPassRate: 1, identityPassRateNoCopy: 1, arcfaceMean: 2, clipMean: 100 };
+
+export const pairedDiffSchema = z
+  .object({
+    a: FACE_METHOD,
+    b: FACE_METHOD,
+    metric: z.enum(DIFF_METRICS),
+    value: num(-100, 100),
+    ci95: ci(-100, 100),
+    flags: z.array(z.string().max(64)).default([]),
+  })
+  .refine((d) => [d.value, ...(d.ci95 ?? [])].every((v) => v == null || Math.abs(v) <= DIFF_BOUND[d.metric]), "difference out of range");
 export type PairedDiff = z.infer<typeof pairedDiffSchema>;
 
 export const sampleSchema = z.object({
   faceMethod: z.string(),
   subjectCode: z.string(),
-  promptId: z.string(),
-  category: z.string(),
-  seed: z.number().int(),
+  // Checked by the gate, which drops a sample with an unknown category or prompt id (public-run.ts).
+  promptId: z.string().max(500),
+  category: z.string().max(500),
+  seed: z.number().int().nonnegative().max(2 ** 32),
   thumbUrl: z.string(),
-  arcface: num,
+  arcface: sim(),
   pass: z.boolean().nullish().transform((v) => v ?? null),
 });
 export type Sample = z.infer<typeof sampleSchema>;
@@ -136,36 +172,37 @@ export const benchmarkRunSchema = z.object({
   mode: z.enum(["quick", "full"]),
   variant: z.literal("public"),
   baseModels: z.array(z.string()).default(["sdxl"]),
-  subjectCount: z.number().int().nonnegative(),
-  imageCount: z.number().int().nonnegative(),
-  totalCostUsd: z.union([z.string(), z.number()]).transform((v) => Number(v)),
+  subjectCount: count(),
+  imageCount: count(),
+  totalCostUsd: money,
   gitCommit: z.string().max(64),
   finishedAt: z.string().nullish().transform((v) => v ?? null),
   promptSetVersion: z.string(),
   subjectSet: z.string(),
-  subjectMode: z.string().default("synthetic"),
+  subjectMode: z.enum(["synthetic", "F2", "F1"]).default("synthetic"),
   costBasis: z.string().default(""),
   gpuType: z.string().default(""),
-  ciWarning: z.string().nullish().transform((v) => v ?? null),
+  ciWarning: z.enum(["few_subjects", "too_few_subjects"]).nullish().transform((v) => v ?? null),
   draftSettings: z.boolean().default(false),
   config: configSchema.default({}),
   threshold: thresholdSchema,
   leaderboard: z.array(methodRowSchema).min(1),
-  ceiling: num,
+  ceiling: sim(),
   pairedDiff: z.array(pairedDiffSchema).default([]),
   headline: z.string().nullish().transform((v) => v ?? null),
   rankingFlipsWithoutCopies: z.boolean().default(false),
   byCategory: z
     .array(
       z.object({
-        category: z.string(),
-        ciBasis: z.string().default("subjects_and_prompts"),
+        category: CATEGORY,
+        ciBasis: z.enum(["subjects_and_prompts", "subjects_only"]).default("subjects_and_prompts"),
         leaderboard: z.array(methodRowSchema),
       }),
     )
     .default([]),
   pools: z
-    .array(z.object({ pool: z.string(), subjectCount: z.number().int().nonnegative(), leaderboard: z.array(methodRowSchema) }))
+    // Only these two pools are public; a summary with any other pool (e.g. "local") is refused.
+    .array(z.object({ pool: z.enum(["synthetic", "consented"]), subjectCount: count(), leaderboard: z.array(methodRowSchema) }))
     .default([]),
   samples: z.array(sampleSchema).default([]),
   flags: z.array(z.string()).default([]),
