@@ -25,8 +25,19 @@ const DOT: Record<WorkerState, string> = {
   on_demand: "bg-accent",
 };
 
-/** "GPU worker online / busy / offline" badge. Polls every 60 s, and not at all while the tab is hidden. */
-export function WorkerStatusBadge({ className, testId = "worker-status" }: { className?: string; testId?: string }) {
+/**
+ * "GPU worker online / busy / offline" badge. Polls every 60 s, and not at all while the tab is hidden.
+ * `compact`: below 640 px only the coloured dot shows (the label stays for screen readers and the tooltip).
+ */
+export function WorkerStatusBadge({
+  className,
+  testId = "worker-status",
+  compact = false,
+}: {
+  className?: string;
+  testId?: string;
+  compact?: boolean;
+}) {
   const [state, setState] = useState<WorkerState | null>(null);
 
   useEffect(() => {
@@ -67,9 +78,11 @@ export function WorkerStatusBadge({ className, testId = "worker-status" }: { cla
       title={WORKER_STATUS_TITLE[state]}
       data-testid={testId}
       data-state={state}
+      role="status"
+      aria-label={WORKER_STATUS_LABEL[state]}
     >
-      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", DOT[state])} />
-      {WORKER_STATUS_LABEL[state]}
+      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", compact && "max-sm:h-2 max-sm:w-2", DOT[state])} />
+      <span className={cn(compact && "max-sm:sr-only")}>{WORKER_STATUS_LABEL[state]}</span>
     </Badge>
   );
 }

@@ -49,3 +49,22 @@ test("the badge shows every worker state", async ({ browser, baseURL }) => {
   await expect(page.getByTestId("worker-status")).toHaveAttribute("title", /fail.*do not count against your daily limit/, { timeout: PAGE_LOAD });
   await ctx.close();
 });
+
+test("phone width (390px): the badge shows as a dot with an accessible label, and nothing scrolls sideways", async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, storageState: U.state, viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.route("**/api/v1/worker-status", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "local", state: "busy", lastSeenAt: null }) }),
+  );
+  await page.goto("/gallery");
+  const dot = page.getByTestId("worker-status-mobile");
+  await expect(dot).toBeVisible({ timeout: PAGE_LOAD });
+  await expect(dot).toHaveAttribute("data-state", "busy");
+  await expect(page.getByRole("status", { name: "GPU worker busy" })).toBeVisible();
+  // the label is for screen readers only at this width: the badge stays small
+  const box = await dot.boundingBox();
+  expect(box!.width).toBeLessThan(40);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await ctx.close();
+});

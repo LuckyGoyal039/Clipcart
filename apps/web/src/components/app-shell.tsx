@@ -73,7 +73,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
           <Logo />
-          <WorkerStatusBadge testId="worker-status-mobile" className="hidden sm:inline-flex" />
+          <WorkerStatusBadge testId="worker-status-mobile" compact className="max-sm:px-1.5" />
           <nav className="flex items-center gap-1">
             {NAV.map((n) => (
               <Link
