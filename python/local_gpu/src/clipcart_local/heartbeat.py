@@ -1,0 +1,142 @@
+"""Worker heartbeat: one row per worker process in worker_heartbeats, refreshed every 30 s.
+
+The web app reads it to show "GPU worker online / busy / paused / offline", and the sweeper uses it to tell a
+dead worker's job from a live one. It runs on a daemon thread with its OWN connection (never the claim
+connection), never raises, logs once per failure streak, and reconnects. When the table does not exist yet
+(migration not applied), it turns itself off and the worker runs as before.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from clipcart_core.log import get_logger
+
+log = get_logger(component="clipcart-local-heartbeat")
+
+STATES = ("starting", "idle", "busy", "paused", "stopped")
+KINDS = ("local", "modal", "bench")
+INFO_KEYS = ("offload", "version", "pausedReason")  # nothing else is ever written to info
+
+UPSERT_SQL = """
+INSERT INTO worker_heartbeats (worker_id, kind, host, job_types, state, current_job_id, info, started_at, last_seen_at)
+VALUES (%(id)s, %(kind)s, %(host)s, %(types)s, %(state)s, %(job)s, %(info)s::jsonb, now(), now())
+ON CONFLICT (worker_id) DO UPDATE SET
+    kind = EXCLUDED.kind, host = EXCLUDED.host, job_types = EXCLUDED.job_types, state = EXCLUDED.state,
+    current_job_id = EXCLUDED.current_job_id, info = EXCLUDED.info, last_seen_at = now()
+"""
+
+
+def _is_undefined_table(exc: BaseException) -> bool:
+    return type(exc).__name__ == "UndefinedTable" or getattr(exc, "sqlstate", None) == "42P01"
+
+
+class Heartbeat:
+    def __init__(self, connect: Callable[[], Any], worker_id: str, host: str, job_types: tuple[str, ...] | list[str],
+                 *, kind: str = "local", interval_s: float = 30.0, info: dict[str, Any] | None = None) -> None:
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of {KINDS}")
+        self.connect = connect
+        self.worker_id = worker_id
+        self.host = host
+        self.job_types = list(job_types)
+        self.kind = kind
+        self.interval_s = interval_s
+        self.state = "starting"
+        self.current_job_id: str | None = None
+        self.info: dict[str, Any] = self._filter(info or {})
+        self.disabled = False
+        self.writes = 0
+        self._conn: Any = None
+        self._failing = False
+        self._io_lock = threading.Lock()  # one DB write at a time
+        self._state_lock = threading.Lock()  # fields read by the thread, written by set()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @staticmethod
+    def _filter(info: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in info.items() if k in INFO_KEYS and v is not None}
+
+    # ------------------------------------------------------------------ writes
+    def beat(self) -> bool:
+        """Write the current state once. Never raises. Returns True when the row was written."""
+        if self.disabled:
+            return False
+        with self._io_lock:
+            with self._state_lock:
+                params = {"id": self.worker_id, "kind": self.kind, "host": self.host, "types": list(self.job_types),
+                          "state": self.state, "job": self.current_job_id, "info": json.dumps(self.info)}
+            try:
+                if self._conn is None:
+                    self._conn = self.connect()
+                self._conn.execute(UPSERT_SQL, params)
+            except Exception as exc:  # noqa: BLE001 - a heartbeat never takes the worker down
+                self._close()
+                if _is_undefined_table(exc):
+                    self.disabled = True
+                    log.warning("heartbeat_disabled", reason="worker_heartbeats table is missing (migration not applied)")
+                    return False
+                if not self._failing:
+                    log.warning("heartbeat_failed", error=type(exc).__name__, hint="retrying; logged once per streak")
+                self._failing = True
+                return False
+            if self._failing:
+                log.info("heartbeat_recovered")
+            self._failing = False
+            self.writes += 1
+            return True
+
+    def _close(self) -> None:
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def set(self, state: str, current_job_id: Any = None, **info: Any) -> None:
+        """Change the state and write it now (on the heartbeat thread when it runs, else right here)."""
+        if state not in STATES:
+            raise ValueError(f"state must be one of {STATES}")
+        job = str(current_job_id) if current_job_id else None
+        new_info = dict(self.info)
+        new_info.pop("pausedReason", None)
+        new_info.update(self._filter(info))
+        with self._state_lock:
+            changed = state != self.state or job != self.current_job_id or new_info != self.info
+            self.state, self.current_job_id, self.info = state, job, new_info
+        if not changed:
+            return
+        if self._thread is not None and self._thread.is_alive():
+            self._wake.set()
+        else:
+            self.beat()
+
+    # ------------------------------------------------------------------ thread
+    def start(self) -> Heartbeat:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="clipcart-heartbeat", daemon=True)
+            self._thread.start()
+        return self
+
+    def _run(self) -> None:
+        while not self._stop.is_set() and not self.disabled:
+            self.beat()
+            self._wake.wait(self.interval_s)
+            self._wake.clear()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        """Write `stopped` and end the thread (joined within `timeout` seconds)."""
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+        with self._state_lock:
+            self.state, self.current_job_id = "stopped", None
+        self.beat()
+        self._close()
