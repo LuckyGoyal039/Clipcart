@@ -4,7 +4,7 @@ import { usageEvents } from "@/db/schema";
 import { db } from "@/server/db";
 import { env, isEmailAllowed } from "@/server/env";
 import { authed, json } from "@/server/http";
-import { DAILY_IMAGE_LIMIT, MAX_ACTIVE_GENERATIONS, imagesUsedToday, userTier } from "@/server/guards";
+import { DAILY_IMAGE_LIMIT_PER_USER, MAX_ACTIVE_GENERATIONS, imagesUsedToday } from "@/server/guards";
 
 export const GET = authed(async ({ user }) => {
   const e = env();
@@ -21,21 +21,20 @@ export const GET = authed(async ({ user }) => {
   ]);
 
   const allowed = isEmailAllowed(user.email);
-  const tier = userTier(user.email);
 
   const body: Me = {
     id: user.id,
     name: user.name,
     email: user.email,
     image: user.image ?? null,
-    tier,
     canGenerate: allowed && e.GENERATION_ENABLED,
     generationEnabled: e.GENERATION_ENABLED,
     usageToday: { images, loraTrainings: 0, costUsd: Number(cost?.usd ?? 0).toFixed(4) },
     limits: {
-      imagesPerDay: DAILY_IMAGE_LIMIT[tier],
-      loraTrainingsPerDay: tier === "demo" ? 0 : 2,
-      characters: tier === "demo" ? 1 : 5,
+      // One limit for every signed-in user; there are no tiers.
+      imagesPerDay: DAILY_IMAGE_LIMIT_PER_USER,
+      loraTrainingsPerDay: 2,
+      characters: 5,
       queuedJobs: MAX_ACTIVE_GENERATIONS,
     },
   };

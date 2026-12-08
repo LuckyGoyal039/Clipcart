@@ -7,13 +7,12 @@ import { db } from "@/server/db";
 import { env, isEmailAllowed } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
 import {
-  DAILY_IMAGE_LIMIT,
+  DAILY_IMAGE_LIMIT_PER_USER,
   MAX_ACTIVE_GENERATIONS,
   MAX_ACTIVE_IMAGES,
   activeLoad,
   imagesUsedToday,
   secondsUntilUtcMidnight,
-  userTier,
 } from "@/server/guards";
 import {
   ApiError,
@@ -55,7 +54,8 @@ export const GET = authed(async ({ req, user }) => {
 /**
  * Queue a generation. Order of checks: signed in, kill switch, body, allowlist, character
  * owned, idempotency replay, reference photo, then inside the per-user lock: idempotency replay
- * again, per-user queue limit (3 generations / 8 images), daily image cap, global daily budget.
+ * again, per-user queue limit (3 generations / 8 images), daily image cap
+ * (DAILY_IMAGE_LIMIT_PER_USER), global daily budget.
  * Inserts the generation and its job in one transaction; the local worker polls `jobs`.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
@@ -127,7 +127,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
           { "Retry-After": "60" },
         );
       }
-      const limit = DAILY_IMAGE_LIMIT[userTier(user.email)];
+      const limit = DAILY_IMAGE_LIMIT_PER_USER;
       const used = await imagesUsedToday(tx, user.id);
       if (used + body.numImages > limit) {
         throw new ApiError(

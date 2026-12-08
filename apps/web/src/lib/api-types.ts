@@ -16,7 +16,6 @@ export type Me = {
   name: string;
   email: string;
   image: string | null;
-  tier: "owner" | "invited" | "demo";
   canGenerate: boolean;
   generationEnabled: boolean;
   usageToday: { images: number; loraTrainings: number; costUsd: string };
