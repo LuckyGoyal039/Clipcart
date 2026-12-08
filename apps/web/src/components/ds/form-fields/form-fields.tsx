@@ -26,11 +26,21 @@ type Base<V extends FormValues> = {
   testId?: string;
   /** Extra class on the field wrapper (e.g. "sm:col-span-2"). */
   className?: string;
+  /** Extra class on the native control itself (e.g. "font-mono"). */
+  controlClassName?: string;
 };
 
 export type FieldConfig<V extends FormValues = FormValues> = Base<V> &
   (
-    | { kind: "text" | "textarea"; placeholder?: string; inputMode?: "numeric" | "text" | "decimal"; rows?: number; maxLength?: number }
+    | {
+        kind: "text" | "textarea";
+        placeholder?: string;
+        inputMode?: "numeric" | "text" | "decimal";
+        rows?: number;
+        maxLength?: number;
+        /** Text only: a small control at the right end of the input (e.g. a "Random seed" IconButton). */
+        trailing?: (ctx: { values: V; set: (value: string) => void; disabled: boolean }) => ReactNode;
+      }
     | { kind: "number"; placeholder?: string; min?: number; max?: number; step?: number }
     | { kind: "select"; options: SelectOption[]; placeholder?: string }
     | { kind: "range"; min: number; max: number; step?: number; format?: (n: number) => string }
@@ -110,9 +120,9 @@ export function FormFields<V extends FormValues>({ fields, values, onChange, col
         return (
           <Field key={f.name} id={id} label={f.label} hint={f.hint} error={error} disabled={disabled} className={f.className}>
             {f.kind === "select" ? (
-              <Select options={f.options} placeholder={f.placeholder} value={String(value ?? "")} invalid={!!bad} onChange={(e) => set(e.target.value)} {...tid} />
+              <Select options={f.options} placeholder={f.placeholder} value={String(value ?? "")} invalid={!!bad} onChange={(e) => set(e.target.value)} className={f.controlClassName} {...tid} />
             ) : f.kind === "textarea" ? (
-              <Textarea placeholder={f.placeholder} rows={f.rows} maxLength={f.maxLength} value={String(value ?? "")} invalid={!!bad} onChange={(e) => set(e.target.value)} {...tid} />
+              <Textarea placeholder={f.placeholder} rows={f.rows} maxLength={f.maxLength} value={String(value ?? "")} invalid={!!bad} onChange={(e) => set(e.target.value)} className={f.controlClassName} {...tid} />
             ) : f.kind === "number" ? (
               <Input
                 type="number"
@@ -122,6 +132,7 @@ export function FormFields<V extends FormValues>({ fields, values, onChange, col
                 step={f.step}
                 value={value === undefined || value === null ? "" : String(value)}
                 invalid={!!bad}
+                className={f.controlClassName}
                 onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value))}
                 {...tid}
               />
@@ -132,6 +143,8 @@ export function FormFields<V extends FormValues>({ fields, values, onChange, col
                 maxLength={f.maxLength}
                 value={String(value ?? "")}
                 invalid={!!bad}
+                className={f.controlClassName}
+                trailing={f.trailing?.({ values, set: (x) => set(x), disabled })}
                 onChange={(e) => set(e.target.value)}
                 {...tid}
               />
