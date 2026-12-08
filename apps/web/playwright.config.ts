@@ -23,6 +23,14 @@ export default defineConfig({
   projects: [
     { name: "api", testMatch: /api\/.*\.spec\.ts/ },
     { name: "e2e", testMatch: /(quick-flow|theme|options-ui)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Extra UI tests for generation options (adopted from the hostile round; ~20 min, no worker needed).
+    {
+      name: "e2e-extra",
+      testMatch: /extra\/ui-.*\.spec\.ts/,
+      timeout: 120_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

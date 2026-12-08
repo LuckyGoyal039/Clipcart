@@ -231,6 +231,120 @@ test("Reuse settings copies the method and the image count", async ({ page }) =>
   await expect(page.getByTestId("generate-button")).toContainText("Generate 4");
 });
 
+test("pickers follow the WAI-ARIA radio group pattern (one Tab stop, arrows move the selection)", async ({ page }) => {
+  await page.goto(`/characters/${charId}`);
+  await expect(card(page, gens.grid.id)).toBeVisible({ timeout: PAGE_LOAD });
+  const methods = page.getByRole("radiogroup", { name: "Face method" }).getByRole("radio");
+  const counts = page.getByRole("radiogroup", { name: "Images" }).getByRole("radio");
+  // One Tab stop per group: the checked radio.
+  await expect(methods.nth(0)).toHaveAttribute("tabindex", "0");
+  await expect(methods.nth(1)).toHaveAttribute("tabindex", "-1");
+  await expect(counts.nth(0)).toHaveAttribute("tabindex", "0");
+  for (const i of [1, 2, 3]) await expect(counts.nth(i)).toHaveAttribute("tabindex", "-1");
+
+  await methods.nth(0).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("method-prompt_only")).toBeFocused();
+  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("tabindex", "0");
+  await expect(page.getByTestId("method-instantid")).toHaveAttribute("tabindex", "-1");
+  await page.keyboard.press("ArrowRight"); // wraps
+  await expect(page.getByTestId("method-instantid")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("method-instantid")).toBeFocused();
+  await page.keyboard.press("ArrowLeft"); // wraps back
+  await expect(page.getByTestId("method-prompt_only")).toBeFocused();
+
+  // Tab leaves the group and lands on the checked radio of the next group.
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("num-images-1")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("num-images-4")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("num-images-4")).toBeFocused();
+  await page.keyboard.press("ArrowDown"); // wraps to 1
+  await expect(page.getByTestId("num-images-1")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("num-images-4")).toBeFocused();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("generate-button")).toContainText("Generate 3");
+  // Shift+Tab goes back to the method group's checked radio.
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByTestId("method-prompt_only")).toBeFocused();
+});
+
+test("delete confirmation names the number of images", async ({ page }) => {
+  await page.goto(`/characters/${charId}`);
+  await expect(card(page, gens.grid.id)).toBeVisible({ timeout: PAGE_LOAD });
+  const asked: string[] = [];
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    void d.dismiss(); // nothing is deleted
+  });
+  for (const id of [gens.grid.id, gens.partial.id, gens.single.id]) {
+    await card(page, id).getByRole("button", { name: "Delete", exact: true }).click();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+  }
+  await expect.poll(() => asked).toEqual([
+    "Delete this generation and its 4 images?",
+    "Delete this generation and its 3 images?",
+    "Delete this generation and its image?",
+  ]);
+  await expect(card(page, gens.grid.id)).toBeVisible();
+
+  await page.goto(`/generations/${gens.grid.id}`);
+  await expect(page.getByTestId("detail-thumb").first()).toBeVisible({ timeout: PAGE_LOAD });
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(() => asked.at(-1)).toBe("Delete this generation and its 4 images?");
+});
+
+test("Studio keeps Generate off until /me answers, and reloads /me after a 429", async ({ page }) => {
+  // Hold /me until released, to see the loading state.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let meCalls = 0;
+  await page.route(
+    (url) => url.pathname === "/api/v1/me",
+    async (route) => {
+      meCalls += 1;
+      if (meCalls === 1) await held;
+      await route.fallback();
+    },
+  );
+  await page.goto(`/characters/${charId}`);
+  await expect(page.getByTestId("prompt-input")).toBeVisible({ timeout: PAGE_LOAD });
+  await page.getByTestId("prompt-input").fill("a portrait");
+  await expect(page.getByTestId("generate-button")).toBeDisabled();
+  await expect(page.getByTestId("composer")).toContainText("Checking your daily limit");
+  release();
+  await expect(page.getByTestId("generate-button")).toBeEnabled({ timeout: PAGE_LOAD });
+  await expect(page.getByTestId("composer")).not.toContainText("Checking your daily limit");
+
+  // A 429 from the create (usage rose elsewhere) refreshes /me.
+  await page.route(
+    (url) => url.pathname === "/api/v1/generations",
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fulfill({
+        status: 429,
+        contentType: "application/problem+json",
+        headers: { "Retry-After": "3600" },
+        body: JSON.stringify({
+          type: "https://clipcart.dev/errors/user-daily-limit", title: "Daily image limit reached", status: 429,
+          code: "USER_DAILY_LIMIT", detail: "You have used 50 of 50 images today. This needs 1. Resets at 00:00 UTC.", requestId: "req_test",
+        }),
+      });
+    },
+  );
+  const before = meCalls;
+  const meReload = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/me");
+  await page.getByTestId("generate-button").click();
+  await meReload;
+  expect(meCalls).toBeGreaterThan(before);
+  await expect(page.getByText("USER_DAILY_LIMIT").first()).toBeVisible();
+});
+
 test("daily cap in Studio: Generate is disabled when the images would pass it", async ({ browser, baseURL }) => {
   // NOTE: a run that crosses 00:00 UTC here can flake (the day changes under it).
   const ctx = await browser.newContext({ baseURL, storageState: undefined });
