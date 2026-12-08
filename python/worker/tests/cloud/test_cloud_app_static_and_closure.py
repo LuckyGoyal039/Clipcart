@@ -29,8 +29,9 @@ CLOUD_APP = WORKER_PKG / "cloud_app.py"
 CLOUD_DIR = WORKER_PKG / "cloud"
 REQ = PYTHON_DIR / "worker" / "requirements.modal.txt"
 
-LIGHT_MODULES = ("constants", "settings", "logs", "queue_sql", "breaker", "spawn_policy", "wake", "sweep")
-GPU_MODULES = ("drain", "ledger_repo", "costs", "caching_storage")
+LIGHT_MODULES = ("constants", "settings", "logs", "queue_sql", "breaker", "spawn_policy", "wake", "sweep", "train_sql",
+                 "lora_gc")
+GPU_MODULES = ("drain", "ledger_repo", "costs", "caching_storage", "train")
 BLOCKED = ("PIL", "torch", "numpy", "structlog", "boto3", "botocore", "clipcart_core", "cv2", "diffusers",
            "onnxruntime", "insightface", "clipcart_local.worker", "clipcart_local.storage", "clipcart_local.config",
            "clipcart_local.progress")
@@ -125,13 +126,14 @@ def test_function_kwargs_come_from_the_constants():
     # the timeout covers a 4-image job (numImages 1-4) claimed just before the drain stops claiming
     assert c.RUN_WORKER_TIMEOUT_S >= c.DRAIN_STOP_S + c.JOB_MAX_S + 60 and c.MAX_IMAGES == 4
     assert rw["cpu"] == "(c.CPU_REQUEST, c.CPU_LIMIT)" and rw["memory"] == "c.MEMORY_MIB" and rw["retries"] == "c.RETRIES"
-    assert rw["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
+    assert rw["volumes"] == "{c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras}"
     assert "CLIPCART_MODELS_DIR" in rw["env"] and "c.CONTAINER_ENV" in rw["env"]
     for kw in (wk, sw):
         assert kw["image"] == "light_image" and "gpu" not in kw and kw["max_containers"] == "1"
         assert kw["cpu"] == "c.LIGHT_CPU" and kw["memory"] == "c.LIGHT_MEMORY_MIB" and kw["retries"] == "c.RETRIES"
     for kw in (rw, wk, sw):
         assert kw["secrets"] == "[secret]"
+    assert sw["volumes"] == "{c.LORA_MOUNT: loras}" and "volumes" not in wk  # sweep GCs LoRA files; wake never
     assert sw["schedule"] == "modal.Period(minutes=c.SWEEP_PERIOD_MIN)" and sw["timeout"] == "c.SWEEP_TIMEOUT_S"
     assert wk["timeout"] == "c.WAKE_TIMEOUT_S"
     decs = [ast.unparse(d) for d in fns["wake"].decorator_list]
@@ -142,9 +144,27 @@ def test_function_kwargs_come_from_the_constants():
     assert "c.LOCAL_PKG_DIR" in images["gpu_image"] and "c.LOCAL_PKG_DIR" in images["light_image"]
 
 
+def test_train_worker_shape():
+    """M4: one A10, one container, no retries, the 2700 s timeout; mounts the weights and the LoRA Volume."""
+    tw = _app_function_kwargs(_functions()["train_worker"])
+    assert tw["image"] == "gpu_image" and tw["gpu"] == "c.TRAIN_GPU" and c.TRAIN_GPU == "A10"
+    assert tw["max_containers"] == "c.TRAIN_MAX_CONTAINERS" and c.TRAIN_MAX_CONTAINERS == 1
+    assert tw["retries"] == "c.RETRIES" and c.RETRIES == 0
+    assert tw["timeout"] == "c.TRAIN_TIMEOUT_S" and c.TRAIN_TIMEOUT_S == 2700
+    assert tw["scaledown_window"] == "c.TRAIN_SCALEDOWN_S" and tw["memory"] == "c.TRAIN_MEMORY_MIB"
+    assert tw["cpu"] == "(c.TRAIN_CPU_REQUEST, c.TRAIN_CPU_LIMIT)" and tw["secrets"] == "[secret]"
+    assert tw["volumes"] == "{c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras}"
+    assert "schedule" not in tw and "min_containers" not in tw
+    src = CLOUD_APP.read_text(encoding="utf-8")
+    assert "train.train_once(train.default_deps(state, commit=loras.commit))" in src
+    assert "spawn_train=train_worker.spawn" in src and "lora_reload=loras.reload" in src
+    assert "lora_commit=loras.commit" in src
+
+
 def test_named_objects_and_forbidden_calls():
     src = CLOUD_APP.read_text(encoding="utf-8")
     assert "modal.Volume.from_name(c.VOLUME_NAME, create_if_missing=False)" in src
+    assert "modal.Volume.from_name(c.LORA_VOLUME_NAME, create_if_missing=False)" in src
     assert "modal.Dict.from_name(c.STATE_DICT, create_if_missing=True)" in src
     assert src.count("create_if_missing=True") == 1  # only the free Dict
     assert "modal.Secret.from_name(c.SECRET_NAME)" in src
