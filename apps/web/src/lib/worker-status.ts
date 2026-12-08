@@ -17,14 +17,14 @@ const BY_STATE: Record<string, WorkerState> = { idle: "online", busy: "busy", st
 
 export function computeWorkerStatus(rows: HeartbeatRow[], mode: WorkerMode): WorkerState {
   if (mode === "modal") return "on_demand";
-  const fresh = rows
-    .filter((r) => r.kind === "local" && r.jobTypes.includes("generate") && r.ageS < FRESH_S && r.state !== "stopped")
-    .filter((r) => r.state in BY_STATE)
-    .sort((a, b) => a.ageS - b.ageS);
-  if (fresh.length === 0) return "offline";
-  // Several fresh workers (rare): the most useful state wins, so one idle worker means "online".
-  const rank: WorkerState[] = ["online", "busy", "starting", "paused"];
-  return fresh.map((r) => BY_STATE[r.state]).sort((a, b) => rank.indexOf(a) - rank.indexOf(b))[0];
+  // Only fresh, running local GPU workers count; then the FRESHEST row decides. (After a crash the dead process's
+  // last "idle" row is still fresh for up to 120 s, but the restarted process's newer "starting" row wins.)
+  let best: HeartbeatRow | undefined;
+  for (const r of rows) {
+    if (r.kind !== "local" || !r.jobTypes.includes("generate") || !(r.ageS < FRESH_S) || !(r.state in BY_STATE)) continue;
+    if (!best || r.ageS < best.ageS) best = r;
+  }
+  return best ? BY_STATE[best.state] : "offline";
 }
 
 export const WORKER_STATUS_LABEL: Record<WorkerState, string> = {

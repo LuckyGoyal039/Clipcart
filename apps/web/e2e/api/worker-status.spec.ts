@@ -24,9 +24,15 @@ test("status rule: truth table", () => {
   expect(computeWorkerStatus([row({ jobTypes: ["analyze_photos"] })], "local")).toBe("offline");
   expect(computeWorkerStatus([row({ kind: "bench" })], "local")).toBe("offline");
   expect(computeWorkerStatus([row({ kind: "modal" })], "local")).toBe("offline");
-  // several workers: one idle one means online; a stale idle one does not
-  expect(computeWorkerStatus([row({ state: "busy", ageS: 2 }), row({ state: "idle", ageS: 20 })], "local")).toBe("online");
+  // several rows: the FRESHEST counted row decides, in any input order
+  expect(computeWorkerStatus([row({ state: "idle", ageS: 20 }), row({ state: "busy", ageS: 2 })], "local")).toBe("busy");
+  expect(computeWorkerStatus([row({ state: "paused", ageS: 2 }), row({ state: "idle", ageS: 100 })], "local")).toBe("paused");
   expect(computeWorkerStatus([row({ state: "busy", ageS: 2 }), row({ state: "idle", ageS: 500 })], "local")).toBe("busy");
+  // crash + restart: the dead pid's idle row (30 s old) loses to the new pid's "starting" row
+  expect(computeWorkerStatus([row({ state: "idle", ageS: 30 }), row({ state: "starting", ageS: 0 })], "local")).toBe("starting");
+  // a stopped row is dropped, not "freshest"; an analyzer row fresher than a paused GPU row never counts
+  expect(computeWorkerStatus([row({ state: "stopped", ageS: 1 }), row({ state: "idle", ageS: 60 })], "local")).toBe("online");
+  expect(computeWorkerStatus([row({ state: "paused", ageS: 40 }), row({ jobTypes: ["analyze_photos"], ageS: 0 })], "local")).toBe("paused");
   // Modal mode: a GPU starts on demand, whatever the rows say
   expect(computeWorkerStatus([], "modal")).toBe("on_demand");
   expect(computeWorkerStatus([row()], "modal")).toBe("on_demand");

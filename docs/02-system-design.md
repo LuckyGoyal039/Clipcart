@@ -457,7 +457,8 @@ Generations without a job are never touched. Failed images do not count against 
 (`starting`, `idle`, `busy` + `current_job_id`, `paused` with `pausedReason=gpu_in_use` while the bench holds the GPU
 lock, `stopped` on exit). It never raises; a missing table turns it off. `GET /api/v1/worker-status` reads rows seen in
 the last 10 minutes by DB time (memoized 15 s) and `computeWorkerStatus` keeps only `kind='local'` rows whose
-`job_types` include `generate`, younger than 120 s and not `stopped`: an analyzer-only process or a bench run never
+`job_types` include `generate`, younger than 120 s and not `stopped`, and the freshest of those rows decides (after a crash the restarted
+process's newer `starting` row beats the dead one's last `idle`): an analyzer-only process or a bench run never
 shows "online". Rows whose `worker_id` starts with `test:` are ignored, and no test writes heartbeat rows outside a
 throwaway schema. Modal mode always shows "On demand".
 
