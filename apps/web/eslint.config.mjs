@@ -31,6 +31,15 @@ const eslintConfig = defineConfig([
               regex: "^@/components/(?!ds/)",
               message: "Design-system components may only import other ds components.",
             },
+            // The same boundary through relative paths (../../../server/env, ../../ui/button, …).
+            {
+              regex: "^(\\.\\./)+(server|db|app|hooks)(/|$)",
+              message: "Design-system components must not import app code.",
+            },
+            {
+              regex: "^(\\.\\./){2,}(?!ds/|styles/|lib/|types/|components/ds/)[^./]",
+              message: "Design-system components may only import other ds components (and src/lib, src/styles).",
+            },
           ],
         },
       ],
