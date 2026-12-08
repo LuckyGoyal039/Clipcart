@@ -88,12 +88,13 @@ def test_cut_sheet_gives_four_tiles():
     assert len(tiles) == 4 and all(t.size == (512, 512) for t in tiles)
 
 
-# ------------------------------------------------------------------ calibration
+# ------------------------------------------------------------------ calibration (old 2x2 sheet recipe)
 @pytest.fixture(scope="module")
 def cal32(tmp_path_factory):
     d = tmp_path_factory.mktemp("cal")
     faces = bf.PoseFaces(fakes.FakeWorld())
-    rec = wf.run_calibration(FakeMaker(), faces, d / "cal-v1.json", d / "pool.npz", sface=bf.FakeSFace(), b=200)
+    rec = wf.run_calibration(FakeMaker(), faces, d / "cal-v1.json", d / "pool.npz", sface=bf.FakeSFace(), b=200,
+                             recipe="sheet")
     return d, rec
 
 
@@ -108,7 +109,7 @@ def test_calibration_end_to_end_with_a_fake_maker(cal32, faces):
     assert th["arcface"] == a["tau"] and th["provisional"] is False and th["calibrationSha256"].startswith("sha256:")
     # re-running reuses the saved pool and renders nothing
     m = FakeMaker()
-    wf.run_calibration(m, faces, d / "again.json", d / "pool.npz", b=200)
+    wf.run_calibration(m, faces, d / "again.json", d / "pool.npz", b=200, recipe="sheet")
     assert m.calls == []
 
 
@@ -121,12 +122,12 @@ def test_a_failing_gate_gets_exactly_one_top_up(cal32, tmp_path, faces, monkeypa
     shutil.copyfile(d / "pool.npz", tmp_path / "p.npz")
     monkeypatch.setattr(cal, "MIN_IDENTITIES", 40)  # 32 cannot pass; 48 can
     m = FakeMaker()
-    rec = wf.run_calibration(m, faces, tmp_path / "c.json", tmp_path / "p.npz", b=200)
+    rec = wf.run_calibration(m, faces, tmp_path / "c.json", tmp_path / "p.npz", b=200, recipe="sheet")
     assert rec["pool"]["toppedUp"] and rec["pool"]["sheetsMade"] == 48 and rec["passed"]
     assert len(m.calls) == 16
     monkeypatch.setattr(cal, "MIN_IDENTITIES", 60)
     m2 = FakeMaker()
-    rec2 = wf.run_calibration(m2, faces, tmp_path / "c2.json", tmp_path / "p.npz", b=200)
+    rec2 = wf.run_calibration(m2, faces, tmp_path / "c2.json", tmp_path / "p.npz", b=200, recipe="sheet")
     assert not rec2["passed"] and rec2["pool"]["sheetsMade"] == 48 and m2.calls == []  # no 2nd top-up: stop
 
 
@@ -142,10 +143,10 @@ def test_a_crash_mid_calibration_keeps_every_finished_sheet(tmp_path, faces):
 
     pool_path = tmp_path / "p.npz"
     with pytest.raises(RuntimeError):
-        wf.run_calibration(CrashingMaker(), faces, tmp_path / "c.json", pool_path, b=200)
+        wf.run_calibration(CrashingMaker(), faces, tmp_path / "c.json", pool_path, b=200, recipe="sheet")
     assert wf.load_pool(pool_path).made == 11 and not (tmp_path / "p.npz.tmp").exists()
     m = FakeMaker()
-    rec = wf.run_calibration(m, faces, tmp_path / "c.json", pool_path, b=200)
+    rec = wf.run_calibration(m, faces, tmp_path / "c.json", pool_path, b=200, recipe="sheet")
     assert [s for _, s in m.calls] == [mk.CAL_SEED_BASE + i for i in range(11, 32)]
     assert rec["pool"]["sheetsMade"] == 32 and rec["arcface"]["n_identities"] == 32
 
@@ -155,7 +156,7 @@ def test_a_refused_sheet_records_each_tiles_reject_reason(tmp_path):
         def detect(self, rgb):
             return []
 
-    pool = wf.make_calibration_pool(FakeMaker(), NoFaces(), [0], save_to=tmp_path / "p.npz")
+    pool = wf.make_calibration_pool(FakeMaker(), NoFaces(), [0], recipe="sheet", save_to=tmp_path / "p.npz")
     assert pool.refused[0]["reason"] == "a tile has no usable face (no_face, no_face, no_face, no_face)"
     assert wf.load_pool(tmp_path / "p.npz").refused == pool.refused
 

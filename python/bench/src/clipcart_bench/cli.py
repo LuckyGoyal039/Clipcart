@@ -1,6 +1,6 @@
 """clipcart-bench: the M5 test bench command line.
 
-GPU commands (run, resume, calibrate --make-sheets, subjects pilot/build/dev) need the local GPU
+GPU commands (run, resume, calibrate --make, subjects pilot/build/dev) need the local GPU
 venv:  uv run --project local_gpu clipcart-bench ...   and the local worker STOPPED (they take the
 GPU lock and check that 3.5 GiB of VRAM is free; otherwise exit 2 "stop the local worker first"). Everything else also runs in the workspace venv.
 
@@ -145,7 +145,7 @@ def load_calibration(mode: str) -> tuple[dict[str, Any], str | None]:
         th = wf.threshold_from_record(rec)
         return th, th["calibrationSha256"]
     if mode != "smoke":
-        raise Refused(f"no {CAL_FILE.name}: run `clipcart-bench calibrate --make-sheets` first (quick/full need it)")
+        raise Refused(f"no {CAL_FILE.name}: run `clipcart-bench calibrate --make` first (quick/full need it)")
     return wf.provisional_threshold(), None
 
 
@@ -395,23 +395,31 @@ def cmd_fetch(args: argparse.Namespace) -> int:  # pragma: no cover - network
 def cmd_calibrate(args: argparse.Namespace, factory: RuntimeFactory) -> int:
     from clipcart_bench import workflows as wf
 
-    pool_path = cfg.bench_home() / "calibration" / "cal-v1-pool.npz"
-    if not args.make_sheets:
+    pool_path = wf.pool_path_for(cfg.bench_home() / "calibration", args.recipe)
+    scale = args.scale if args.recipe == "siblings" else None
+    if args.scale is not None and args.recipe != "siblings":
+        raise Refused("--scale is for --recipe siblings (the IP-Adapter scale)")
+    if not args.make:
         if not pool_path.exists():
-            raise Refused("no calibration pool yet: use --make-sheets (GPU, about 40 min)")
-        rec = wf.calibration_record(wf.load_pool(pool_path), b=args.b)
+            raise Refused(f"no {args.recipe} calibration pool yet: use --make ({wf.DEFAULT_RECIPE}: GPU, about 1.8 h)")
+        pool = wf.open_pool(pool_path, args.recipe, scale)
+        rec = wf.calibration_record(pool, b=args.b, topped_up=pool.made > wf.CAL_FIRST)
         write_json_atomic(CAL_FILE, rec)
     else:
+        pool = wf.open_pool(pool_path, args.recipe, scale)  # refuse a mismatched pool before loading models
+        err(f"calibration recipe {args.recipe}: {pool.made} identities already in {pool_path.name}")
         rt = factory(args, False)
         try:
-            maker = rt.maker_factory(False)
-            rec = wf.run_calibration(maker, rt.faces, CAL_FILE, pool_path, sface=rt.sface, b=args.b, progress=err)
+            maker = rt.maker_factory(args.recipe == "siblings")  # siblings need IP-Adapter
+            rec = wf.run_calibration(maker, rt.faces, CAL_FILE, pool_path, sface=rt.sface, b=args.b, progress=err,
+                                     recipe=args.recipe, scale=scale)
         finally:
             rt.close()
     a = rec["arcface"]
-    out_json({"passed": rec["passed"], "tau": a["tau"], "tauCi95": a["tau_ci95"], "nIdentities": a["n_identities"],
+    out_json({"passed": rec["passed"], "recipe": rec["pool"]["recipe"], "tau": a["tau"], "tauCi95": a["tau_ci95"],
+              "nIdentities": a["n_identities"], "identitiesMade": rec["pool"]["identitiesMade"],
               "nImpostor": a["n_impostor"], "nGenuine": a["n_genuine"], "problems": a["problems"],
-              "file": str(CAL_FILE)})
+              "toppedUp": rec["pool"]["toppedUp"], "file": str(CAL_FILE)})
     return EXIT_OK if rec["passed"] else EXIT_REFUSED
 
 
@@ -601,8 +609,14 @@ def build_parser() -> argparse.ArgumentParser:
     f = sub.add_parser("fetch-models", help="fetch CLIP + SFace (and with --with-maker the IP-Adapter) to <models>/bench")
     f.add_argument("--with-maker", action="store_true")
 
-    c = sub.add_parser("calibrate", help="threshold tau from an out-of-pool sheet set (cal-v1.json)")
-    c.add_argument("--make-sheets", action="store_true", help="render the calibration sheets (GPU, about 40 min)")
+    c = sub.add_parser("calibrate", help="threshold tau from an out-of-pool set of synthetic identities (cal-v1.json)")
+    c.add_argument("--make", "--make-sheets", dest="make", action="store_true",
+                   help="render the calibration identities (GPU; siblings: 5 renders per identity, about 1.8 h for 32, "
+                        "top-up about 0.9 h). --make-sheets is the old name and does the same")
+    c.add_argument("--recipe", choices=("siblings", "sheet"), default="siblings",
+                   help="siblings (default): seed face + 4 IP-Adapter photos per identity; sheet: one 2x2 SDXL sheet "
+                        "cut into 4 tiles (1 of 11 usable on the RTX 4050; kept for comparison)")
+    c.add_argument("--scale", type=float, default=None, help="IP-Adapter scale for siblings (default 0.6)")
     c.add_argument("--b", type=int, default=2000)
 
     s = sub.add_parser("subjects", help="make, review, freeze or add bench subjects")
