@@ -62,3 +62,6 @@ export function subtleToMutedOnHover(cls: string) {
     return sel.includes(":hover") && sel.includes("text-subtle") && sel.includes(CSS.escape(cls).slice(0, 12)) && /--fg-muted|--color-muted/.test(r.cssText);
   });
 }
+
+/** "rgb(…)" / "rgba(…)" (what getComputedStyle returns) → WCAG contrast against another. */
+export { contrast as cssContrast } from "../../../styles/tokens/color";
