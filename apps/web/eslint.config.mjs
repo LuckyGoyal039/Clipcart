@@ -15,6 +15,12 @@ const eslintConfig = defineConfig([
     // Build dir of the Google-on test server (playwright.google.config.ts).
     ".next-e2e-google/**",
   ]),
+  // Playwright fixtures hand values to tests through a callback named `use`.
+  // It is not React's use() hook, so the hooks rule must not run on test code.
+  {
+    files: ["e2e/**/*.ts"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
+  },
 ]);
 
 export default eslintConfig;
