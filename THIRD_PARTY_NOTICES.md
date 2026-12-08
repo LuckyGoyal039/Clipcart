@@ -15,12 +15,18 @@ redistributed: they are downloaded at pinned revisions by `clipcart-m0 fetch-loc
 | Face detector + conditioning embedder | insightface release `model-zoo`, `antelopev2.zip` (sha256 `8e182f14fc6e80b3bfa375b33eb6cff7ee05d8ef7633e738d1c89021dcf0c5c5`): `scrfd_10g_bnkps.onnx`, `glintr100.onnx` | 2 ONNX | **Non-commercial research purposes only** (insightface model licence). insightface code: MIT. |
 | Scoring embedder | insightface release `model-zoo`, `buffalo_l.zip` (sha256 `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`): `w600k_r50.onnx` | 1 ONNX | **Non-commercial research purposes only** (insightface model licence) |
 
+Trained LoRAs (M4) are fine-tunes of SDXL base 1.0 and so inherit its CreativeML Open RAIL++-M use restrictions.
+They are made only from photos of a consenting person, stay on the private Modal Volume `clipcart-loras`, are
+never downloadable through the app and are deleted with their character. The trainer
+(`python/core/src/clipcart_core/lora/train.py`) is adapted from diffusers' Apache-2.0 DreamBooth LoRA SDXL example
+(see `python/core/src/clipcart_core/vendor/NOTICE.md`). SimpleTuner (AGPL) is deliberately not used.
+
 ## Python libraries (runtime)
 
 | Library | Licence |
 |---|---|
 | torch, numpy, scipy, scikit-image | BSD-3-Clause |
-| diffusers, transformers, accelerate, safetensors, huggingface-hub, OpenCV (opencv-python-headless), onnx, modal | Apache-2.0 |
+| diffusers, transformers, accelerate, peft (LoRA training and loading, M4), safetensors, huggingface-hub, OpenCV (opencv-python-headless), onnx, modal | Apache-2.0 |
 | onnxruntime, insightface (code), pydantic | MIT |
 | structlog | MIT or Apache-2.0 |
 | Pillow | MIT-CMU (HPND) |

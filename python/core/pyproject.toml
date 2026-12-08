@@ -9,6 +9,8 @@ dependencies = [
     "diffusers==0.43.0",
     "transformers==5.26.0",
     "accelerate==1.16.0",
+    # LoRA training and loading (M4): diffusers 0.43 needs peft >= 0.17.
+    "peft==0.22.0",
     "safetensors==0.8.0",
     "huggingface-hub==2.6.0",
     "insightface==2.1",
