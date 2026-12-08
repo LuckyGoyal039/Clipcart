@@ -26,8 +26,10 @@ SELECT count(*)::int AS n FROM jobs
  WHERE type = 'generate' AND status = 'waiting' AND run_after <= now()
 """
 
+# No GREATEST(0, ...) here: Postgres GREATEST skips NULL, so an empty queue would read as "due now".
+# min() is NULL when nothing is due -> None; next_due_within() clamps negatives to 0 in Python.
 NEXT_DUE_SQL = """
-SELECT GREATEST(0, EXTRACT(EPOCH FROM (min(run_after) - now())))::float8 AS s FROM jobs
+SELECT EXTRACT(EPOCH FROM (min(run_after) - now()))::float8 AS s FROM jobs
  WHERE type = 'generate' AND status = 'waiting' AND run_after <= now() + make_interval(secs => %(secs)s)
 """
 
