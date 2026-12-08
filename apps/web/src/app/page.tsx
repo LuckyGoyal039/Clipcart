@@ -1,20 +1,90 @@
-import { ArrowRight, Fingerprint, Gauge, ScanFace } from "lucide-react";
-import { LinkButton } from "@/components/ui/button";
-import { Logo } from "@/components/logo";
+import { ArrowRight, Fingerprint, Gauge, ScanFace, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ds/badge/badge";
+import { Card } from "@/components/ds/card/card";
+import { Footer } from "@/components/ds/footer/footer";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { LinkButton } from "@/components/ds/link-button/link-button";
+import { Progress } from "@/components/ds/progress/progress";
+import { ScoreBadge, ScoreMeter } from "@/components/ds/score/score";
+import { Stepper } from "@/components/ds/stepper/stepper";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
+import { Logo } from "@/components/logo";
+import { SCORE_BANDS } from "@/components/score";
 import { getSession } from "@/server/auth";
+
+const STEPS = [
+  {
+    icon: ScanFace,
+    title: "Add a character",
+    body: "One person: a name, a consent record and a few reference photos. Every photo is checked for one clear face.",
+  },
+  {
+    icon: Fingerprint,
+    title: "Describe a scene",
+    body: "InstantID steers SDXL with the face from the best reference photo, at the strength you choose. Up to 4 images at once.",
+  },
+  {
+    icon: Gauge,
+    title: "See how close it is",
+    body: "ArcFace compares each result with the reference and turns it into a plain-English face-match score.",
+  },
+];
+
+/** The hero picture: a studio card built from real components and two synthetic sample faces. */
+function StudioPreview() {
+  return (
+    <Card variant="raised" padding="none" className="overflow-hidden" aria-label="Example: four images of one character, each with its face-match score" role="img">
+      <div className="flex items-center gap-2 border-b border-line px-5 py-3.5">
+        <span aria-hidden className="h-2 w-2 rounded-pill bg-accent" />
+        <p className="truncate text-sm text-fg">walking down a rainy Tokyo street at night, neon reflections</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5 px-5 pt-4">
+        <Badge tone="accent" size="md">InstantID</Badge>
+        <Badge size="md">4 images</Badge>
+        <Badge size="md">Portrait</Badge>
+      </div>
+      <div className="grid grid-cols-2 gap-3 p-5">
+        <ImageFrame src="/samples/face-a.webp" alt="" aspect="portrait" topLeft={<ScoreBadge overlay value={0.62} label="Strong match" tone="strong" size="sm" />} />
+        <ImageFrame
+          src="/samples/face-a.webp"
+          alt=""
+          aspect="portrait"
+          slotProps={{ img: { className: "scale-125 object-top" } }}
+          topLeft={<ScoreBadge overlay value={0.48} label="Likely same person" tone="likely" size="sm" />}
+        />
+        <ImageFrame src="/samples/face-b.webp" alt="" aspect="portrait" topLeft={<ScoreBadge overlay value={0.04} label="Looks different" tone="different" size="sm" />} />
+        <ImageFrame alt="" aspect="portrait" state="loading" />
+      </div>
+      <div className="space-y-3 border-t border-line bg-surface-sunken px-5 py-4">
+        <Progress value={64} label="Generating image 4 of 4" caption="Generating · image 4 of 4 · 64%" />
+        <Stepper
+          label="Stages"
+          current={2}
+          steps={[
+            { id: "l", label: "Loading" },
+            { id: "g", label: "Generating" },
+            { id: "s", label: "Scoring" },
+          ]}
+          className="text-caption"
+        />
+      </div>
+    </Card>
+  );
+}
 
 export default async function Landing() {
   const session = await getSession();
   return (
-    <div className="grain relative min-h-screen overflow-hidden">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
+    <div className="relative min-h-dvh overflow-hidden bg-bg">
+      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-96 w-full max-w-3xl -translate-x-1/2 rounded-pill bg-accent/10 blur-3xl" />
+      <header className="relative px-page-x">
+        <div className="mx-auto flex max-w-6xl items-center justify-between py-5">
         <Logo />
-        <nav className="flex items-center gap-2">
+        <nav aria-label="Account" className="flex items-center gap-2">
           <ThemeToggle />
           {session ? (
-            <LinkButton href="/create" size="sm">
-              Open studio <ArrowRight className="h-3.5 w-3.5" />
+            <LinkButton href="/create" size="sm" trailingIcon={ArrowRight}>
+              Open studio
             </LinkButton>
           ) : (
             <>
@@ -27,55 +97,96 @@ export default async function Landing() {
             </>
           )}
         </nav>
+        </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 pb-24 pt-14 md:pt-24">
-        <div className="max-w-3xl animate-fade-up">
-          <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-surface/60 px-3 py-1 text-xs text-muted backdrop-blur">
-            <span className="h-1.5 w-1.5 rounded-full bg-ok" /> SDXL + InstantID, scored with ArcFace
-          </p>
-          <h1 className="text-4xl font-semibold leading-[1.05] tracking-tight md:text-6xl">
-            Same face. <span className="bg-gradient-to-r from-accent to-accent-2 bg-clip-text text-transparent">Any scene.</span>
-            <br />
-            Measured, not guessed.
-          </h1>
-          <p className="mt-6 max-w-xl text-base leading-relaxed text-muted md:text-lg">
-            Upload a few photos of someone (with their consent), describe a scene, and ClipCart generates an image that
-            keeps their face. Every image gets a face-match score, so you can see how close it really is.
-          </p>
-          <div className="mt-9 flex flex-wrap gap-3">
-            <LinkButton href={session ? "/create" : "/sign-up"} size="lg">
-              {session ? "Open studio" : "Create your first character"} <ArrowRight className="h-4 w-4" />
-            </LinkButton>
-            {!session && (
-              <LinkButton href="/sign-in" variant="secondary" size="lg">
-                I have an account
+      <main className="relative">
+        <section className="px-page-x">
+          <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 pb-section pt-10 md:pt-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+          <div className="min-w-0 animate-fade-up">
+            <Badge size="md" dot className="mb-6 bg-surface">
+              SDXL + InstantID, scored with ArcFace
+            </Badge>
+            <h1 className="text-h1 md:text-display">
+              Same face. <span className="bg-gradient-to-r from-accent to-accent-2 bg-clip-text text-transparent">Any scene.</span>
+              <br />
+              Measured, not guessed.
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-muted md:text-lg">
+              Upload a few photos of someone (with their consent), describe a scene, and ClipCart generates images that keep their
+              face. Every image gets a face-match score, so you can see how close it really is.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <LinkButton href={session ? "/create" : "/sign-up"} size="lg" trailingIcon={ArrowRight}>
+                {session ? "Open studio" : "Create your first character"}
               </LinkButton>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-20 grid gap-4 md:grid-cols-3">
-          {[
-            { icon: ScanFace, title: "Characters", body: "A character is one person: a name, a consent record and their reference photos." },
-            { icon: Fingerprint, title: "Identity-locked generation", body: "InstantID steers SDXL with the face from the reference photo, at the strength you choose." },
-            { icon: Gauge, title: "Face-match score", body: "ArcFace compares the result with the reference. Higher means more like the same person." },
-          ].map((f, i) => (
-            <div
-              key={f.title}
-              className="animate-fade-up rounded-2xl border border-line bg-surface/60 p-6 backdrop-blur"
-              style={{ animationDelay: `${120 + i * 80}ms` }}
-            >
-              <f.icon className="h-5 w-5 text-accent" />
-              <h3 className="mt-4 font-semibold">{f.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.body}</p>
+              {!session && (
+                <LinkButton href="/sign-in" variant="secondary" size="lg">
+                  I have an account
+                </LinkButton>
+              )}
             </div>
-          ))}
-        </div>
+            <p className="mt-6 flex items-center gap-2 text-caption text-muted">
+              <ShieldCheck aria-hidden className="h-4 w-4 text-ok" />
+              Consent first: only photos of yourself or of people who agreed.
+            </p>
+          </div>
+          <div className="min-w-0 animate-fade-up">
+            <StudioPreview />
+          </div>
+          </div>
+        </section>
+
+        <section id="how" aria-labelledby="how-title" className="border-t border-line bg-bg-elev px-page-x">
+          <div className="mx-auto max-w-6xl py-section">
+            <p className="text-label uppercase text-accent">How it works</p>
+            <h2 id="how-title" className="mt-2 text-h2">
+              From a few photos to a measured image
+            </h2>
+            <ol className="mt-8 grid gap-4 md:grid-cols-3">
+              {STEPS.map((s, i) => (
+                <li key={s.title}>
+                  <Card className="h-full">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-control bg-accent-subtle text-accent-subtle-fg">
+                        <s.icon aria-hidden className="h-5 w-5" />
+                      </span>
+                      <span className="font-mono text-caption text-muted">Step {i + 1}</span>
+                    </div>
+                    <h3 className="mt-4 text-h3">{s.title}</h3>
+                    <p className="mt-1.5 text-body text-muted">{s.body}</p>
+                  </Card>
+                </li>
+              ))}
+            </ol>
+
+            <Card className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-center" padding="lg">
+              <div>
+                <h3 className="text-h3">What the score means</h3>
+                <p className="mt-1.5 text-body text-muted">
+                  ArcFace turns a face into 512 numbers and compares them with the reference photo. 1.0 is identical; around 0.4 and
+                  above usually reads as the same person.
+                </p>
+              </div>
+              <ul className="space-y-3">
+                {SCORE_BANDS.map((b) => (
+                  <li key={b.label} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-3">
+                    <span className="text-sm text-fg">{b.label}</span>
+                    <ScoreMeter value={b.example} label={b.label} tone={b.tone} ticks={[0.25, 0.4, 0.55]} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </div>
+        </section>
       </main>
-      <footer className="mx-auto max-w-6xl px-6 pb-10 text-xs text-subtle">
-        ClipCart is an engineering project. Only upload photos of yourself or of people who agreed.
-      </footer>
+
+      <Footer
+        brand={<Logo className="text-body" />}
+        testId="landing-footer"
+        note="ClipCart is an engineering project. Only upload photos of yourself or of people who agreed."
+        className="relative"
+      />
     </div>
   );
 }
