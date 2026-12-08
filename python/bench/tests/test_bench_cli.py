@@ -6,37 +6,8 @@ import json
 
 import pytest
 
-import benchfakes as bf
-import fakes
 from clipcart_bench import cli
 from clipcart_bench import config as cfg
-
-
-@pytest.fixture
-def bench(monkeypatch, tmp_path, bench_set):
-    monkeypatch.setenv("CLIPCART_BENCH_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(cli, "committed_paths", lambda: (bench_set.manifest, bench_set.photo_root))
-    monkeypatch.setattr(cli, "CAL_FILE", tmp_path / "no-cal.json")
-    state = {"dirty": False}
-    monkeypatch.setattr(cli.cfg, "git_state", lambda repo, runner=None: cfg.GitState("abc123", state["dirty"]))
-    made = []
-
-    def factory(args, need_engine):
-        world = fakes.FakeWorld()
-        engine = bf.BenchFakeEngine(world)
-        rt = cli.Runtime(engine=engine, faces=bf.PoseFaces(world), gpu_type="fake-gpu", sface=bf.FakeSFace(),
-                         clip=bf.FakeClip(), run_job_fn=bf.shim_run_job(engine), methods=b.methods)
-        made.append(rt)
-        return rt
-
-    class B:
-        pass
-
-    b = B()
-    b.factory, b.state, b.made, b.home = factory, state, made, tmp_path / "home"
-    b.methods = ("prompt_only", "instantid")  # the test shim runs both on any core
-    b.main = lambda argv: cli.main(argv, factory=factory)
-    return b
 
 
 def last_json(capsys) -> dict:

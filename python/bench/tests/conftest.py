@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+import benchcli
 import benchfakes as bf
 import fakes
 from benchutil import make_config
@@ -91,7 +92,7 @@ def make_env(bench_set: BenchSet) -> Env:
     subjects = store.load_subjects(bench_set.manifest, bench_set.photo_root, faces, TAU, sface=sface,
                                    cache_root=bench_set.cache)
     scorer = OutputScorer(faces, TAU, sface=sface, tau_sface=TAU_SFACE, clip=bf.FakeClip())
-    executor = LocalExecutor(engine, faces, run_job_fn=bf.shim_run_job(engine), gpu_type="fake-cpu")
+    executor = LocalExecutor(engine, faces, run_job_fn=bf.cached_run_job(engine), gpu_type="fake-cpu")
     return Env(world, faces, engine, subjects, load_prompt_set("v1"), scorer, executor)
 
 
@@ -110,3 +111,8 @@ def small_config():
         return make_config("smoke", **base)
 
     return make
+
+
+@pytest.fixture
+def bench(monkeypatch, tmp_path, bench_set):
+    return benchcli.make_bench(monkeypatch, tmp_path, bench_set)
