@@ -3,6 +3,7 @@ import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { activeNavId, type NavConfig, type NavItem } from "@/lib/ui-config/nav";
 import { Drawer } from "../drawer/drawer";
@@ -23,6 +24,7 @@ export type AppShellProps = TestIdProp & {
   /** Overrides usePathname() (stories, tests). */
   pathname?: string;
   children: ReactNode;
+  className?: string;
 };
 
 function NavLinks({ items, active, onNavigate }: { items: NavItem[]; active: string | null; onNavigate?: () => void }) {
@@ -57,7 +59,7 @@ function NavLinks({ items, active, onNavigate }: { items: NavItem[]; active: str
  * The signed-in frame: a sidebar from NavConfig on md+, a top bar with a menu Drawer below md.
  * Includes a "Skip to content" link.
  */
-export function AppShell({ nav, brand, homeHref = "/", user, mobileActions, header, pathname: pathProp, children, testId }: AppShellProps) {
+export function AppShell({ nav, brand, homeHref = "/", user, mobileActions, header, pathname: pathProp, children, className, testId, ...rest }: AppShellProps & Omit<ComponentProps<"div">, keyof AppShellProps>) {
   const routerPath = usePathname();
   const pathname = pathProp ?? routerPath ?? "/";
   const active = activeNavId(nav, pathname);
@@ -75,7 +77,7 @@ export function AppShell({ nav, brand, homeHref = "/", user, mobileActions, head
   );
 
   return (
-    <div className="min-h-dvh bg-bg text-fg md:flex" {...testIdAttr(testId)}>
+    <div {...testIdAttr(testId)} {...rest} className={cn("min-h-dvh bg-bg text-fg md:flex", className)}>
       <a
         href="#main"
         className="sr-only z-toast rounded-lg bg-surface px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus-ring"

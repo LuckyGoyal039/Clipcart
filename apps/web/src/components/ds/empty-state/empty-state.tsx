@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
@@ -16,7 +16,7 @@ export type EmptyStateConfig = {
 
 export type EmptyStateProps = EmptyStateConfig & TestIdProp & { className?: string; size?: "sm" | "md" };
 
-export function EmptyState({ icon: Icon, title, body, action, suggestions, size = "md", className, testId }: EmptyStateProps) {
+export function EmptyState({ icon: Icon, title, body, action, suggestions, size = "md", className, testId, ...rest }: EmptyStateProps & Omit<ComponentProps<"div">, keyof EmptyStateProps>) {
   return (
     <div
       className={cn(
@@ -25,6 +25,7 @@ export function EmptyState({ icon: Icon, title, body, action, suggestions, size 
         className,
       )}
       {...testIdAttr(testId)}
+      {...rest}
     >
       {Icon && (
         <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-line bg-surface-2 text-accent">

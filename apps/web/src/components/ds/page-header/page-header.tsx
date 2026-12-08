@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { Breadcrumbs, type Crumb } from "../breadcrumbs/breadcrumbs";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
@@ -15,9 +16,9 @@ export type PageHeaderProps = TestIdProp & {
 };
 
 /** The page's <h1> with optional breadcrumbs and actions. One per page. */
-export function PageHeader({ title, subtitle, eyebrow, breadcrumbs, actions, className, testId }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, eyebrow, breadcrumbs, actions, className, testId, ...rest }: PageHeaderProps & Omit<ComponentProps<"header">, keyof PageHeaderProps>) {
   return (
-    <header className={cn("mb-8 space-y-3", className)} {...testIdAttr(testId)}>
+    <header {...testIdAttr(testId)} {...rest} className={cn("mb-8 space-y-3", className)}>
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 space-y-1.5">

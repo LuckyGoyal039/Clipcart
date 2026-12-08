@@ -1,5 +1,6 @@
 import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
@@ -31,10 +32,10 @@ export function stepStatus(i: number, current: number, state: StepperProps["stat
 const SR: Record<S, string> = { done: "done", current: "in progress", failed: "failed", canceled: "canceled", todo: "not started" };
 
 /** Generation stages (queued → loading → generating → scoring) as an ordered list with aria-current=step. */
-export function Stepper({ steps, current, state = "active", orientation = "horizontal", label = "Progress", className, testId }: StepperProps) {
+export function Stepper({ steps, current, state = "active", orientation = "horizontal", label = "Progress", className, testId, ...rest }: StepperProps & Omit<ComponentProps<"ol">, keyof StepperProps>) {
   const vertical = orientation === "vertical";
   return (
-    <ol aria-label={label} className={cn("flex", vertical ? "flex-col gap-3" : "flex-wrap items-center gap-x-2 gap-y-2", className)} {...testIdAttr(testId)}>
+    <ol aria-label={label} {...testIdAttr(testId)} {...rest} className={cn("flex", vertical ? "flex-col gap-3" : "flex-wrap items-center gap-x-2 gap-y-2", className)}>
       {steps.map((s, i) => {
         const st = stepStatus(i, current, state);
         return (

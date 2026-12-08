@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
@@ -8,10 +9,10 @@ export type Crumb = { label: string; href?: string; testId?: string };
 export type BreadcrumbsProps = TestIdProp & { items: Crumb[]; className?: string };
 
 /** Where this page sits. The last item is the current page (aria-current="page", not a link). */
-export function Breadcrumbs({ items, className, testId }: BreadcrumbsProps) {
+export function Breadcrumbs({ items, className, testId, ...rest }: BreadcrumbsProps & Omit<ComponentProps<"nav">, keyof BreadcrumbsProps>) {
   if (!items.length) return null;
   return (
-    <nav aria-label="Breadcrumb" className={className} {...testIdAttr(testId)}>
+    <nav aria-label="Breadcrumb" {...testIdAttr(testId)} {...rest} className={className}>
       <ol className="flex flex-wrap items-center gap-1 text-caption text-muted">
         {items.map((c, i) => {
           const last = i === items.length - 1;

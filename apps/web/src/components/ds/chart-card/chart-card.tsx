@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { Alert } from "../alert/alert";
 import { Skeleton } from "../skeleton/skeleton";
@@ -27,9 +28,9 @@ export type ChartCardProps = TestIdProp & {
 export const chartColor = (n: ChartSeries["color"]) => `var(--chart-${n})`;
 
 /** Frame for a chart: title, legend, loading/error/empty states and a screen-reader-only data table. */
-export function ChartCard({ title, description, series = [], data, state = "ready", error, children, height = 240, actions, className, testId }: ChartCardProps) {
+export function ChartCard({ title, description, series = [], data, state = "ready", error, children, height = 240, actions, className, testId, ...rest }: ChartCardProps & Omit<ComponentProps<"figure">, keyof ChartCardProps>) {
   return (
-    <figure aria-label={title} className={cn("rounded-2xl border border-line bg-surface p-5", className)} {...testIdAttr(testId)}>
+    <figure aria-label={title} {...testIdAttr(testId)} {...rest} className={cn("rounded-2xl border border-line bg-surface p-5", className)}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <span className="block text-h3">{title}</span>
