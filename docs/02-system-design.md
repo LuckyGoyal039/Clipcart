@@ -108,12 +108,20 @@ CREATE TABLE loras (
   cost_usd      numeric(10,4),
   error_code    text,
   error_message text,
+  idempotency_key text,                     -- M4: replay of POST /characters/{id}/loras
   created_at    timestamptz NOT NULL DEFAULT now(),
   started_at    timestamptz,
   completed_at  timestamptz,
-  updated_at    timestamptz NOT NULL DEFAULT now()
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  -- M4 (migration 0004_loras): CHECKs on preset/status, trigger_word ~ '^[a-z]{3,12}$', total_steps 1..1500,
+  -- 0 <= step <= total_steps, ready => volume_path set, 1..20 photo_ids
+  UNIQUE (character_id, idempotency_key)
 );
 CREATE INDEX loras_char_idx ON loras (character_id, created_at DESC);
+CREATE UNIQUE INDEX loras_one_active_idx ON loras (character_id) WHERE status IN ('queued','training');
+-- also: generations_lora_idx ON generations (lora_id);
+--       jobs_train_user_day_idx ON jobs ((payload->>'userId'), created_at) WHERE type = 'train_lora'
+--       (the 2-trainings-per-day count reads jobs, so deleting a character cannot reset it)
 
 CREATE TABLE generations (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -253,7 +261,10 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
 
 ## 5. Worker on Modal
 
-- One Modal app `clipcart-worker`: `run_worker` (GPU, A10G), `train_lora` (GPU), `wake` (web endpoint, CPU), `sweep` (scheduled, CPU).
+- One Modal app `clipcart-worker`: `run_worker` (GPU, A10G), `train_worker` (GPU, M4 LoRA), `wake` (web endpoint, CPU), `sweep` (scheduled, CPU).
+- Other GPUs for training (L4, A100-40GB) are NOT priced in `pricing.GPU_USD_S` and so cannot be used; their
+  numbers (unverified estimates: L4 ~1.6x slower than the A10 at a similar price, A100-40GB ~2x faster at ~2.5x
+  the price) need a re-check on modal.com/pricing and a new `RATES_DATE` first.
 - Model weights on a Modal Volume (downloaded once). Loaded in `@modal.enter()` once per container.
 - `wake`: checks bearer token, calls `run_worker.spawn()`, returns 202.
 - `run_worker`: loop `takeNextJob → process → finishJob/failJob` until queue empty, then return. Container stays warm for `scaledown_window`.
@@ -273,6 +284,24 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
     job's rows; `jobs.result.pipeline = 'modal'`. The budget is checked before every claim.
   - `wake` and `sweep` run on a light CPU image (stdlib + psycopg only); they fail open with one spawn when the
     DB is unreachable (safe because `run_worker` has `max_containers = 1`).
+- M4 LoRA as built (locked until runbook section 10; the web flag `LORA_ENABLED` is off by default):
+  - `train_worker` (A10, `max_containers = 1`, `retries = 0`, timeout 2700 s, scaledown 60 s) trains ONE LoRA per
+    call (`cloud/train.py`, our own small trainer `clipcart_core/lora/train.py`: one caption `a photo of ohwx
+    person`, face-centred crops, UNet attention LoRA via peft, no prior preservation). Jobs `type = 'train_lora'`,
+    payload `{loraId, characterId, userId}`, `max_attempts = 1` (every failure is final), `locked_by =
+    'modal-train:<task>:<pid>'` (never `modal:`: the generate sweep and the laptop never touch them).
+  - The file goes to the Modal Volume `clipcart-loras` (`/loras`) at `u/{userId}/c/{characterId}/{loraId}.safetensors`
+    (written to a `.tmp` dir, renamed, then `commit()`); `loras.volume_path` stores that path. It never goes to S3
+    and the API never returns it. `run_worker` mounts the Volume read-side (one `reload()` when a file is missing).
+  - Generation: `lora` = the LoRA on plain SDXL (prompt_only base), `lora_instantid` = LoRA + InstantID. The engine
+    loads the LoRA for one call and always unloads it, restoring the exact attention processors and every
+    `requires_grad` flag (peft flips them; the tiny A/B/A test caught the drift); a LoRA layer left behind retires
+    the container (`INTERNAL/lora_unload_failed`). LoRA needs `offload = none`, so it runs on Modal only.
+  - `wake` also runs the training spawn check (waiting training, none running, spend + reserve <= budget, breaker
+    closed); it fails CLOSED on a DB error, and the wake response is unchanged. The `sweep` mounts the LoRA Volume:
+    it fails stale (15 min without heartbeat), overdue (90 min waiting) and orphan trainings, spawns
+    `train_worker` when needed and deletes LoRA files whose lora row is not queued/training/ready (character or
+    account deleted -> file gone within 30 min).
 
 ## 6. Live progress
 
@@ -287,7 +316,11 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 - JSON logs: pino (Next.js), structlog (Python). Fields: ts, level, msg, requestId, userId, jobId, generationId, durationMs.
 - No Sentry (D16). Unhandled errors are logged as JSON with stack traces and requestId; job failures are kept in the DB.
 - Durable error record in DB: `jobs.last_error`, `*.error_code`, `*.error_message`.
-- Error codes split into retryable (GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED, STORAGE_ERROR) and final (NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, VALIDATION).
+- Error codes split into retryable (GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED, STORAGE_ERROR) and final (NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, NOT_ENOUGH_PHOTOS, VALIDATION).
+- M4 reasons (all final; exit codes 50-56 in `clipcart_worker/exit_codes.py`): `LORA_FILE_MISSING/lora_file_missing`,
+  `LORA_FILE_MISSING/lora_not_on_this_worker` (the laptop), `VALIDATION_FAILED/lora_file_invalid`,
+  `VALIDATION_FAILED/lora_needs_full_gpu`, `NOT_ENOUGH_PHOTOS/photos_removed`, `INTERNAL/non_finite_loss`,
+  `INTERNAL/lora_unload_failed` (retires the container). A training job is never retried (`max_attempts = 1`).
 - Retry with backoff: `run_after = now() + 30s * 2^attempts`.
 - Users see `code` + safe message + requestId; never stack traces.
 
@@ -296,17 +329,18 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 | Layer | Guard | Default |
 |---|---|---|
 | Modal | Workspace budget | $30/month |
-| Modal | `timeout` | generate 300 s (M0 CLI) / 2520 s per M3 `run_worker` call (covers a 4-image job claimed at the 1200 s drain stop), analyze 300 s, train 3600 s |
+| Modal | `timeout` | generate 300 s (M0 CLI) / 2520 s per M3 `run_worker` call (covers a 4-image job claimed at the 1200 s drain stop), analyze 300 s, train 2700 s (`train_worker`: the largest soft deadline 2000 s + 300 s and more; a hung run costs at most ~$1.11) |
 | Modal | `max_containers` | generate 1 (M3: one A10 drains the queue serially; extra wakes queue as inputs), train 1 |
 | Modal | `scaledown_window` | 120 s |
 | App | Kill switch env `GENERATION_ENABLED` | true |
 | App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
-| App | Per user per day (same for every signed-in user; no allowlist) | 50 images (`DAILY_IMAGE_LIMIT_PER_USER`; counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 LoRA trainings |
+| App | Per user per day (same for every signed-in user; no allowlist) | 50 images (`DAILY_IMAGE_LIMIT_PER_USER`; counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 LoRA trainings (counted from `jobs`, any state, also after the character is deleted) |
+| App | LoRA training (M4, `LORA_ENABLED`) | 1 queued/running training per user and per character; steps <= 1500; soft deadline quick 1200 s / standard 2000 s; every queued/running training reserves its worst case (quick $0.508, standard $0.827) and the POST refuses when today's spend + reserves + the new reserve > `DAILY_BUDGET_USD`; the training and generation POSTs share the per-user advisory lock `gen:<userId>` and the generation check also counts the reserves; the worker re-checks spend + reserve before it claims |
 | App | Queued jobs per user | 3 generations and 8 images (queued + running) |
 | App | Characters per user | 5 |
 | App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
 | App | Idempotency-Key on paid POSTs | 24 h |
-| Queue | max_attempts | 3 |
+| Queue | max_attempts | 3 (train_lora: 1) |
 | Bench | `--max-cost` flag; quick mode by default | $1 |
 | Neon | Sweeper every 30 min, not every minute | — |
 | Storage | Sweeper deletes `pending_upload` leftovers after 1 day (Neon stores lifecycle rules but does not run them) | — |
