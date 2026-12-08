@@ -71,6 +71,14 @@ def test_install_dry_run_registers_nothing():
     assert q.returncode == 0, "the dry run must not register a task"
 
 
+def test_install_dry_run_trims_a_trailing_backslash():
+    name = f"ClipCart Test DryRun {uuid.uuid4().hex[:8]}"
+    r = ps_file(SERVICE / "install-worker-task.ps1", "-TaskName", name, "-DryRun",
+                "-VenvPath", r"C:\venvs\clipcart" + "\\", "-EnvFile", r"C:\cfg\env" + "\\")
+    assert r.returncode == 0, r.stderr
+    assert r'-VenvPath "C:\venvs\clipcart"' in r.stdout and r'-EnvFile "C:\cfg\env"' in r.stdout, r.stdout
+
+
 # ---------------------------------------------------------------- supervisor
 @pytest.fixture
 def sup(tmp_path: Path):

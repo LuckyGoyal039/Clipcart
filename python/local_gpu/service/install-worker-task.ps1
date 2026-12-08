@@ -20,6 +20,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $supervisor = Join-Path $PSScriptRoot "run-worker-service.ps1"
+# A trailing backslash would escape the closing quote in the task's command line ("C:\venv\" breaks it).
+$VenvPath = $VenvPath.TrimEnd('\')
+$EnvFile = $EnvFile.TrimEnd('\')
 if (-not (Test-Path -LiteralPath $supervisor)) { throw "missing $supervisor" }
 $user = "$env:USERDOMAIN\$env:USERNAME"
 

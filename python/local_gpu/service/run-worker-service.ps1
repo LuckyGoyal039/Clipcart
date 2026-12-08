@@ -31,6 +31,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# A trailing backslash would escape the closing quote in the task's command line ("C:\venv\" breaks it).
+$VenvPath = $VenvPath.TrimEnd('\')
+$EnvFile = $EnvFile.TrimEnd('\')
 (Get-Process -Id $PID).PriorityClass = "BelowNormal"
 $env:CLIPCART_WORKER_PRIORITY = "below_normal"
 
