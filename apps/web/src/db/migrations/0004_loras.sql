@@ -1,7 +1,8 @@
 -- M4 LoRA (track H). Additive only: a new table, a new FK on the always-NULL generations.lora_id, three indexes.
--- Its journal "when" sits between track A's 0003_photo_analysis and track C's 0004_eval_tables, so applying it to
--- a shared database never makes drizzle skip either of them. Whoever merges second regenerates the
--- snapshot/journal (and the number) on top of the other branch.
+-- Its journal "when" sits between track A's 0003_photo_analysis and track C's 0004_eval_tables, so running it can
+-- never make drizzle skip another track's migration. The flip side: drizzle skips THIS file on any database that
+-- already has a later-dated migration (the shared dev DB has C's). Before merging, re-date it after every
+-- migration already on dev (and renumber it if C or I merged first), then `drizzle-kit migrate`.
 CREATE TABLE "loras" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"character_id" uuid NOT NULL,
