@@ -11,6 +11,30 @@ const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
+/** Trims strings; blank or whitespace-only means "not set". */
+const trimToUndefined = (v: unknown) => (typeof v === "string" ? v.trim() || undefined : v);
+
+/**
+ * Google sign-in is optional: set both values or neither. With neither, the app has no Google button and
+ * every Google endpoint answers 404. Values come from the Google Cloud console (docs/runbooks/google-oauth.md).
+ */
+const googleShape = {
+  GOOGLE_CLIENT_ID: z.preprocess(
+    trimToUndefined,
+    z.string().regex(/^[0-9A-Za-z-]+\.apps\.googleusercontent\.com$/, "must look like <digits>-<id>.apps.googleusercontent.com").optional(),
+  ),
+  GOOGLE_CLIENT_SECRET: z.preprocess(trimToUndefined, z.string().min(10).regex(/^\S+$/).optional()),
+};
+
+function checkGooglePair(v: { GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string }, ctx: z.RefinementCtx) {
+  if (!!v.GOOGLE_CLIENT_ID === !!v.GOOGLE_CLIENT_SECRET) return;
+  ctx.addIssue({
+    code: "custom",
+    path: [v.GOOGLE_CLIENT_ID ? "GOOGLE_CLIENT_SECRET" : "GOOGLE_CLIENT_ID"],
+    message: "set both Google values or neither",
+  });
+}
+
 const schema = z.object({
   DATABASE_URL: z.string().url(),
   BETTER_AUTH_SECRET: z.string().min(16),
@@ -27,6 +51,7 @@ const schema = z.object({
   // Checked only when WORKER_MODE=modal; any value (or none) is accepted in local mode.
   MODAL_WAKE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
   MODAL_WAKE_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  ...googleShape,
 }).superRefine((v, ctx) => {
   if (v.WORKER_MODE !== "modal") return;
   if (!v.MODAL_WAKE_URL) {
@@ -48,7 +73,7 @@ const schema = z.object({
   } else if (v.MODAL_WAKE_TOKEN.length < 32) {
     ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_TOKEN"], message: "must be at least 32 characters" });
   }
-});
+}).superRefine(checkGooglePair);
 
 export type Env = z.infer<typeof schema>;
 
@@ -59,6 +84,17 @@ export function parseServerEnv(raw: Record<string, string | undefined>): ParsedE
   const parsed = schema.safeParse(raw);
   if (parsed.success) return { ok: true, env: parsed.data };
   return { ok: false, names: [...new Set(parsed.error.issues.map((i) => i.path.join(".")))] };
+}
+
+const googleSchema = z.object(googleShape).superRefine(checkGooglePair);
+
+/**
+ * Checks only the two Google values (used by `next build`, which skips the full check because build machines
+ * have no runtime secrets). Returns the names of bad keys, never their values; [] means fine.
+ */
+export function parseGoogleEnv(raw: Record<string, string | undefined>): string[] {
+  const parsed = googleSchema.safeParse(raw);
+  return parsed.success ? [] : [...new Set(parsed.error.issues.map((i) => i.path.join(".")))];
 }
 
 let cached: Env | undefined;

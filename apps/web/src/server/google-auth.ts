@@ -1,0 +1,51 @@
+/**
+ * Google sign-in settings for Better Auth. Pure on purpose (no db, no next/*): auth.ts uses these objects and
+ * the node tests (node-tests/) run the real OAuth callback with the very same objects.
+ *
+ * Linking rule: Google joins an existing password account only after two proofs, the password (a live
+ * session that starts `linkSocial`) and Google's verified, matching email. So no trusted providers, no
+ * different emails, and the deprecated `requireLocalEmailVerified` is never set (its default keeps the
+ * pre-hijack gate on: an attacker who registers victim@gmail.com never receives the victim's Google login).
+ */
+import type { BetterAuthOptions } from "better-auth";
+import type { Env } from "./env";
+
+export type GoogleEnv = Pick<Env, "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET">;
+
+export const isGoogleEnabled = (e: GoogleEnv): boolean => !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET);
+
+/** The redirect URI to register in Google Cloud for a given BETTER_AUTH_URL. */
+export const googleRedirectUri = (base: string): string => new URL("/api/auth/callback/google", base).toString();
+
+/**
+ * Where Better Auth sends OAuth errors that have no per-request error URL (for example an expired or forged
+ * state). A small route that forwards to /connect-google when signed in, or /sign-in when not, so the error
+ * text is always shown.
+ */
+export const authErrorURL = (base: string): string => new URL("/oauth-error", base).toString();
+
+/** `{}` when Google is off: Better Auth then has no Google provider and its Google endpoints answer 404. */
+export function socialProviders(e: GoogleEnv) {
+  if (!isGoogleEnabled(e)) return {};
+  return {
+    google: {
+      clientId: e.GOOGLE_CLIENT_ID!,
+      clientSecret: e.GOOGLE_CLIENT_SECRET!,
+      // Always show Google's account chooser (people often have several Google accounts).
+      prompt: "select_account" as const,
+      // Only the redirect flow: no id-token sign-in endpoint to defend.
+      disableIdTokenSignIn: true,
+    },
+  };
+}
+
+export const accountOptions = {
+  // Google tokens are stored encrypted with BETTER_AUTH_SECRET (we never call Google APIs with them).
+  encryptOAuthTokens: true,
+  accountLinking: {
+    enabled: true,
+    allowDifferentEmails: false,
+    updateUserInfoOnLink: false,
+    // Never set requireLocalEmailVerified (deprecated; its default is the safe gate) or trustedProviders.
+  },
+} satisfies BetterAuthOptions["account"];
