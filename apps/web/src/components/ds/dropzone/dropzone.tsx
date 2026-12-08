@@ -1,10 +1,11 @@
 "use client";
-import { ImagePlus, RotateCcw, X } from "lucide-react";
+import { Check, ImagePlus, RotateCcw, X } from "lucide-react";
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { cn } from "../_internal/cn";
 import { IconButton } from "../icon-button/icon-button";
 import { ImageFrame } from "../image-frame/image-frame";
 import { Progress } from "../progress/progress";
+import { Spinner } from "../spinner/spinner";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import { formatBytes, validateFiles, type FileRules, type Rejection } from "./validate";
 
@@ -128,10 +129,19 @@ export type UploadItem = {
   key: string;
   name: string;
   previewUrl?: string | null;
-  status: "queued" | "uploading" | "done" | "error";
+  /**
+   * `queued` waits, `preparing` is being processed in the browser (resize), `ready` is prepared and
+   * waits for the upload, `uploading` shows a bar, `done` is stored, `error` failed. The value is also
+   * the item's `data-status` (a test hook).
+   */
+  status: "queued" | "preparing" | "ready" | "uploading" | "done" | "error";
   /** 0..100 while uploading. */
   progress?: number;
   error?: string;
+  /** Short line under the name ("312 KB"). */
+  note?: string;
+  /** Show the remove button for this item (default true when `onRemove` is given). */
+  removable?: boolean;
   testId?: string;
 };
 
@@ -142,30 +152,61 @@ export type UploadGridProps = TestIdProp & {
   className?: string;
 };
 
-/** Thumbnails of picked files with per-file progress, errors, retry and remove. */
+const STATUS_PILL: Partial<Record<UploadItem["status"], { label: string; tone: string; spin?: boolean; icon?: typeof Check }>> = {
+  preparing: { label: "Preparing", tone: "text-fg", spin: true },
+  ready: { label: "Ready", tone: "text-info-fg", icon: Check },
+  uploading: { label: "Uploading", tone: "text-fg", spin: true },
+  done: { label: "Uploaded", tone: "text-ok-fg", icon: Check },
+};
+
+/** Thumbnails of picked files with per-file status, progress, errors, retry and remove. */
 export function UploadGrid({ items, onRemove, onRetry, className, testId }: UploadGridProps) {
   if (!items.length) return null;
   return (
     <ul role="list" aria-label="Selected photos" className={cn("grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6", className)} {...testIdAttr(testId)}>
-      {items.map((it) => (
-        <li key={it.key} className="space-y-1.5" data-testid={it.testId} data-status={it.status}>
-          <ImageFrame
-            src={it.previewUrl}
-            alt=""
-            state={it.status === "error" ? "error" : it.previewUrl ? "ready" : "loading"}
-            errorLabel={`${it.name} failed`}
-            topRight={
-              <span className="flex gap-1">
-                {it.status === "error" && onRetry && <IconButton icon={RotateCcw} size="sm" variant="secondary" label={`Retry ${it.name}`} onClick={() => onRetry(it.key)} />}
-                {onRemove && <IconButton icon={X} size="sm" variant="secondary" label={`Remove ${it.name}`} onClick={() => onRemove(it.key)} />}
-              </span>
-            }
-          />
-          {it.status === "uploading" && <Progress size="xs" value={it.progress} label={`Uploading ${it.name}`} />}
-          {it.status === "error" && <p className="truncate text-caption text-bad" title={it.error}>{it.error ?? "Upload failed"}</p>}
-          {it.status !== "error" && <p className="truncate text-caption text-muted">{it.name}</p>}
-        </li>
-      ))}
+      {items.map((it) => {
+        const pill = STATUS_PILL[it.status];
+        const PillIcon = pill?.icon;
+        return (
+          <li key={it.key} className="min-w-0 space-y-1.5" data-testid={it.testId} data-status={it.status}>
+            <ImageFrame
+              src={it.previewUrl}
+              alt=""
+              radius="md"
+              state={it.status === "error" && !it.previewUrl ? "error" : it.previewUrl ? "ready" : "loading"}
+              errorLabel={`${it.name} failed`}
+              className="ring-1 ring-line"
+              slotProps={{ img: { className: cn(it.status === "error" && "opacity-40 grayscale", (it.status === "preparing" || it.status === "uploading") && "opacity-70") } }}
+              topRight={
+                <span className="flex gap-1">
+                  {it.status === "error" && onRetry && <IconButton icon={RotateCcw} size="sm" variant="secondary" label={`Retry ${it.name}`} onClick={() => onRetry(it.key)} />}
+                  {onRemove && it.removable !== false && <IconButton icon={X} size="sm" variant="secondary" label={`Remove ${it.name}`} onClick={() => onRemove(it.key)} />}
+                </span>
+              }
+              bottomLeft={
+                pill ? (
+                  <span className={cn("inline-flex items-center gap-1 rounded-pill border border-line-strong bg-bg/75 px-1.5 py-0.5 text-caption backdrop-blur-md", pill.tone)}>
+                    {pill.spin ? <Spinner size="xs" label="" /> : PillIcon ? <PillIcon aria-hidden className="h-3 w-3" /> : null}
+                    {pill.label}
+                    {it.status === "uploading" && it.progress != null ? ` ${it.progress}%` : ""}
+                  </span>
+                ) : undefined
+              }
+            />
+            {it.status === "uploading" && <Progress size="xs" value={it.progress} label={`Uploading ${it.name}`} />}
+            {it.status === "error" && (
+              <p className="truncate text-caption text-bad" title={it.error}>
+                {it.error ?? "Upload failed"}
+              </p>
+            )}
+            {it.status !== "error" && (
+              <p className="truncate text-caption text-muted" title={it.name}>
+                {it.note ?? it.name}
+              </p>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
