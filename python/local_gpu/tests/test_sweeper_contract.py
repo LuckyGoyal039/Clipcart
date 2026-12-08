@@ -43,7 +43,7 @@ def test_reset_writes_match_pgrepo_reset_stale():
     assert Q.WORKER_LOST_ERROR in db_text and Q.WORKER_LOST_ERROR in Q.STUCK_SQL and Q.WORKER_LOST_ERROR in Q.STUCK_SQL_NO_HB
     assert Q.WORKER_LOST_MESSAGE in db_text and Q.WORKER_LOST_MESSAGE in Q.FAIL_GENERATION_SQL
     # the SET list of reset_stale, word for word
-    m = re.search(r"UPDATE jobs SET(\s+status = CASE.*?)WHERE status = 'running' AND type = 'generate'", db_text, re.S)
+    m = re.search(r"UPDATE jobs SET(\s+status = CASE.*?)WHERE status = 'running' AND type", db_text, re.S)
     assert m is not None
     assert norm(m.group(1)) in norm(Q.STUCK_SQL)
     # both generation writes, as the concatenated Python strings in db.py

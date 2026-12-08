@@ -29,7 +29,8 @@ def faked(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "connect", lambda url, schema=None: object())
 
     class FakeRepo:
-        def __init__(self, conn: Any, worker_id: str, schema: str = "public", only_job: Any = None) -> None:
+        def __init__(self, conn: Any, worker_id: str, schema: str = "public", only_job: Any = None, **kw: Any) -> None:
+            rec.repo_kw = kw
             self.conn = type("C", (), {"close": lambda self: None})()
 
         def missing_tables(self) -> list[str]:
@@ -44,7 +45,8 @@ def faked(monkeypatch, tmp_path):
 
     class FakeHb:
         def __init__(self, connect: Any, worker_id: str, host: str, job_types: Any, **kw: Any) -> None:
-            assert worker_id == "host:42" and tuple(job_types) == ("generate",)
+            assert worker_id == "host:42"
+            rec.job_types = tuple(job_types)
             self.disabled = False
 
         def start(self) -> FakeHb:
@@ -96,6 +98,8 @@ def faked(monkeypatch, tmp_path):
 
 def test_startup_order(faked):
     assert W.main([]) == 0
+    assert faked.job_types == ("generate", "analyze_photos")  # the default worker runs both job types
+    assert faked.repo_kw["types"] == ("generate", "analyze_photos")
     assert faked.events == [
         "priority", "hb_start(disabled=False)", "wait_for_gpu", "hb_starting", "reset_stale", "sweep_startup",
         "load_models", "run_loop", "hb_stop", "lock_release",
@@ -122,3 +126,16 @@ def test_lock_and_heartbeat_are_released_when_startup_fails(faked, monkeypatch):
     with pytest.raises(RuntimeError):
         W.main([])
     assert faked.events[-2:] == ["hb_stop", "lock_release"]
+
+
+def test_cpu_only_analyzer_takes_no_gpu_lock_and_never_sweeps(faked, monkeypatch):
+    monkeypatch.setattr(W, "load_face_models", lambda: (None, object(), 1))
+    assert W.main(["--types", "analyze_photos"]) == 0
+    assert faked.job_types == ("analyze_photos",)  # its heartbeat never counts as an online GPU worker
+    assert "wait_for_gpu" not in faked.events and "sweep_startup" not in faked.events
+    assert "run_loop(no sweeper)" in faked.events
+
+
+def test_test_users_only_run_writes_no_heartbeat(faked):
+    assert W.main(["--user-email-like", "e2e-%@test.clipcart.local"]) == 0
+    assert "hb_start(disabled=True)" in faked.events and "sweep_startup" not in faked.events

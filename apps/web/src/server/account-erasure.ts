@@ -70,6 +70,9 @@ export async function eraseUser(user: { id: string; email: string }, requestId: 
   const pass1 = await deleteFiles(prefix, requestId);
 
   const counts = await db.transaction(async (tx) => {
+    // Lock the user's characters first: the photo analyzer locks a character before its photos and its job,
+    // so taking the character rows before the jobs keeps the same order and the two wait instead of deadlocking.
+    await tx.execute(sql`select id from characters where user_id = ${user.id} order by id for update`);
     const one = async (q: ReturnType<typeof sql>) =>
       Number(((await tx.execute(q)) as unknown as { n: number }[])[0]?.n ?? 0);
     const characters = await one(sql`select count(*)::int as n from characters where user_id = ${user.id}`);

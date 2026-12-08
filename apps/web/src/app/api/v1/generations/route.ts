@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
-import { characterPhotos, generations, jobs, usageEvents } from "@/db/schema";
+import { generations, jobs, usageEvents } from "@/db/schema";
 import { createGenerationSchema, listGenerationsQuerySchema } from "@/lib/schemas";
-import { REFERENCE_STATUSES, getOwnedCharacter } from "@/server/characters";
+import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
@@ -26,6 +26,7 @@ import {
 } from "@/server/http";
 import { log } from "@/server/log";
 import { newestFirst, olderThan } from "@/server/pagination";
+import { assertReadyForMethod } from "@/server/photo-analysis";
 import { scheduleWake } from "@/server/wake";
 
 export const GET = authed(async ({ req, user, requestId }) => {
@@ -90,14 +91,8 @@ export const POST = authed(async ({ req, user, requestId }) => {
     if (prev) return replay(prev);
   }
 
-  const [ref] = await db
-    .select({ id: characterPhotos.id })
-    .from(characterPhotos)
-    .where(and(eq(characterPhotos.characterId, character.id), inArray(characterPhotos.status, [...REFERENCE_STATUSES])))
-    .limit(1);
-  if (!ref) {
-    throw new ApiError(409, "NOT_ENOUGH_PHOTOS", "Add a photo first", "This character needs at least one uploaded photo before generating.");
-  }
+  // Methods that copy a reference face need an accepted photo (409 PHOTOS_STILL_ANALYZING / NOT_ENOUGH_PHOTOS).
+  await assertReadyForMethod(character.id, body.faceMethod);
 
   // Frees queue slots held by generations no worker picked up in 30 minutes (before the queue limit check).
   await expireOverdueForUser(user.id, requestId);

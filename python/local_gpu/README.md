@@ -1,8 +1,9 @@
 # Local GPU worker (laptop)
 
 Runs ClipCart `generate` jobs from the Postgres `jobs` table on the laptop GPU, with the same
-`clipcart_core.run_job` pipeline the Modal worker uses. It stands in for Modal while there is no
-Modal account. Zero Modal calls, zero spend.
+`clipcart_core.run_job` pipeline the Modal worker uses, and `analyze_photos` jobs (the M2 face
+check) on the CPU. It stands in for Modal while there is no Modal account. Zero Modal calls,
+zero spend.
 
 Machine it was built for: NVIDIA RTX 4050 Laptop (6 GB VRAM), driver 581.86 (CUDA 13.0), 23.7 GB RAM,
 Windows 11.
@@ -47,12 +48,12 @@ Equivalent without the helper (same env vars as Setup):
   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`. Values are never logged.
 - Stop: Ctrl-C once = finish the current job, then exit. Ctrl-C twice = give the job back
   (`waiting`, attempt not counted) and exit (code 41).
-- Exit codes: 0 ok, 3 config/tables missing, 4 no CUDA, 5 retired after a CUDA error (restart it), 41 interrupted.
+- Exit codes: 0 ok, 3 config/tables missing (or bad `--types`), 4 no CUDA (only when claiming `generate`), 5 retired after a CUDA error (restart it), 41 interrupted.
 - Startup: waits (polling every 30 s) until the web app's migration has created the tables, resets
   this host's jobs stuck in `running` for > 10 min, then loads the models.
 
 What one job does: claim (`FOR UPDATE SKIP LOCKED`, oldest `waiting` `generate` job) -> load the
-generation + the character's earliest `uploaded`/`accepted` photo -> download it -> `run_job` ->
+generation + the character's reference photo (accepted, not holdout, best quality) -> download it -> `run_job` ->
 upload `u/{userId}/c/{characterId}/gen/{generationId}/0.webp` and `0-thumb.webp` (256 px long side,
 `image/webp`, `Cache-Control: private, max-age=31536000, immutable`) -> insert `generation_images`,
 set the generation `succeeded` and the job `done`. Progress (`stage`, `progress` 0-100, monotonic:
@@ -70,6 +71,29 @@ otherwise, with >= 1 image saved -> `succeeded` with `error_code` set and "Made 
 `prompt_only` (plain SDXL, no face lock, still scored with ArcFace) runs on the same loaded weights.
 Kill switch: `CLIPCART_DISABLED_FACE_METHODS=prompt_only` (process env, comma list) or `--disable-face-method
 prompt_only` fails those jobs at once with `VALIDATION_FAILED`, before any GPU work.
+
+## Photo analysis (`analyze_photos`, CPU)
+
+By default the worker claims both job types and runs photo checks first (they take seconds and
+unblock the user). A CPU-only analyzer needs no GPU and no SDXL weights, only the face models:
+
+```powershell
+uv run --frozen --no-sync clipcart-local-worker --types analyze_photos          # CPU analyzer only
+uv run --frozen --no-sync clipcart-local-worker --types generate                # GPU generations only
+uv run --frozen --no-sync clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local"  # test users only
+```
+
+One job = one character: the photos waiting for a check are marked `analyzing`; only photos without
+facts of the current analyzer version are downloaded (~0.6 s each on the CPU) and get a 256 px
+thumbnail `u/{userId}/c/{characterId}/photos/{photoId}-thumb.webp`; then the whole set is decided
+again in one transaction (rules: docs/02-system-design.md, "Photo analysis (M2)"). A delete or a
+re-check of analysed photos downloads nothing. A missing object is `unreadable`; other storage
+errors retry with backoff; after the last attempt the photos go back to `uploaded` with
+`analysis.error` (the UI shows "Check failed" and a Re-check button). Over 240 s, the job finalizes
+what it has and queues a follow-up job.
+
+Do not leave the GPU worker and a CPU analyzer polling idle 24/7: each poll keeps the Neon compute
+awake (free plan: 100 CU-hours/month).
 
 ## Auto-start on Windows, pause, status
 
@@ -90,6 +114,10 @@ The worker cleans up by itself: at startup (before the first claim) and every 10
 30 minutes past `run_after` (Modal's exact rule), removes photo uploads that never finished after a day and old
 heartbeat rows; once a day it deletes stored files of users that no longer exist (24 h grace, breaker on). By hand:
 `.\sweep.ps1` (a dry run until `--apply`; see the runbook). Other job types (`analyze_photos`) are never touched.
+
+A CPU-only analyzer (`--types analyze_photos`) takes no GPU lock and never sweeps; its heartbeat (job types
+without `generate`) never makes the badge say "online". Test runs (`--job-id`, `--user-email-like`) write no heartbeat
+and never sweep.
 
 ## Low-VRAM placement (measured)
 
@@ -117,6 +145,7 @@ uv run --frozen pytest                    # fakes only: no GPU, no DB, no networ
 uv run --frozen pytest -m integration -k "sweeper_integration or cloud_sql"  # real SQL in a throwaway schema, no GPU
 uv run --frozen pytest -m integration -s  # ONE real job: dev DB + storage + GPU; cleans up after itself
 uv run --frozen pytest -m gpu -s          # GPU only: instantid -> prompt_only -> instantid, no leak (~5 min)
+uv run --frozen pytest -m integration tests/test_analyze_integration.py -s  # photo analysis only: CPU, no GPU
 ```
 
 The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,

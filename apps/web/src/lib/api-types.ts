@@ -10,6 +10,16 @@ export type GenerationStage =
   | "uploading"
   | "done";
 export type PhotoStatus = "pending_upload" | "uploaded" | "analyzing" | "accepted" | "rejected";
+/** snake_case, same values as the DB CHECK and the worker (clipcart_core.photo_analysis.REJECT_REASONS). */
+export type RejectReason =
+  | "no_face"
+  | "multiple_faces"
+  | "face_too_small"
+  | "too_blurry"
+  | "duplicate"
+  | "different_person"
+  | "unreadable";
+export type ReadinessState = "analyzing" | "ready" | "needs_photos";
 
 export type Me = {
   id: string;
@@ -26,8 +36,26 @@ export type Character = {
   id: string;
   name: string;
   coverPhotoUrl: string | null;
-  photos: { total: number; uploaded: number; accepted: number; rejected: number; analyzing: number; pending: number };
-  readiness: { canUseInstantId: boolean; canTrainLora: boolean; readyLoraId: string | null };
+  /**
+   * analyzing = waiting for or in the face check (a photo whose check failed for good is not counted:
+   * it waits for a Re-check); holdout = accepted scoring-only photos.
+   */
+  photos: {
+    total: number;
+    uploaded: number;
+    accepted: number;
+    rejected: number;
+    analyzing: number;
+    pending: number;
+    holdout: number;
+  };
+  readiness: {
+    canUseInstantId: boolean;
+    canTrainLora: boolean;
+    readyLoraId: string | null;
+    referencePhotoId: string | null;
+    state: ReadinessState;
+  };
   consent: { version: string; acceptedAt: string };
   generationCount?: number;
   createdAt: string;
@@ -38,8 +66,20 @@ export type Photo = {
   id: string;
   status: PhotoStatus;
   role: "unassigned" | "train" | "holdout";
-  rejectReason: string | null;
+  rejectReason: RejectReason | null;
   thumbnailUrl: string | null;
+  /** Face-check facts; null until the photo has been analysed. */
+  analysis: {
+    detScore: number | null;
+    faceSize: number | null;
+    sharpness: number | null;
+    pose: { yaw: number; pitch: number; roll: number } | null;
+    quality: number | null;
+  } | null;
+  /** Error code of a face check that failed for good (the photo is back to `uploaded`); null otherwise. */
+  analysisError: string | null;
+  /** The face the generator copies (rule: accepted, not holdout, best quality, oldest). */
+  isReference: boolean;
   contentType: string;
   sizeBytes: number;
   width: number | null;

@@ -26,6 +26,10 @@ class StorageError(Exception):
     """Any object storage failure (network, auth, missing object, too large)."""
 
 
+class StorageNotFound(StorageError):
+    """The object does not exist (404 / NoSuchKey): a fact about the object, not a transient failure."""
+
+
 class S3Storage:
     def __init__(self, *, endpoint: str, region: str, access_key_id: str, secret_access_key: str, bucket: str) -> None:
         import boto3
@@ -74,6 +78,10 @@ class S3Storage:
         except StorageError:
             raise
         except Exception as exc:  # noqa: BLE001 - botocore raises many types; all are storage failures
+            err = getattr(exc, "response", None) or {}
+            code = str((err.get("Error") or {}).get("Code", "")) if isinstance(err, dict) else ""
+            if type(exc).__name__ == "NoSuchKey" or code in ("NoSuchKey", "404", "NotFound"):
+                raise StorageNotFound("NoSuchKey") from None
             raise StorageError(type(exc).__name__) from None
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
