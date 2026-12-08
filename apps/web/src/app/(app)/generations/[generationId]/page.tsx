@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorPanel } from "@/components/error-panel";
-import { LiveProgress, PartialNotice, StatusBadge, deleteQuestion } from "@/components/generation-card";
+import { GenerationStatusBadge, LiveProgress, PartialNotice, deleteQuestion } from "@/components/generation-card";
 import { ImageScoreBadge, ScoreExplainer } from "@/components/score";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge, Card, Skeleton } from "@/components/ui/misc";
@@ -127,7 +127,7 @@ function Detail({ initial }: { initial: Generation }) {
         <aside className="space-y-4 lg:col-start-2 lg:row-start-1 lg:row-span-2">
           <Card className="space-y-4 p-5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge gen={gen} />
+              <GenerationStatusBadge gen={gen} />
               {gen.characterName && (
                 <Link href={`/characters/${gen.characterId}`}>
                   <Badge className="hover:text-fg">{gen.characterName}</Badge>
