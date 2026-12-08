@@ -17,7 +17,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
 
-MIN_FREE_GIB: Final[float] = 5.0
+# The pipeline with group offload peaks at ~2.7-3.0 GiB (measured on the RTX 4050 6 GB, 1024px/30 steps).
+# 5.0 could never pass there: Windows' display keeps ~0.5 GiB, so at most ~4.99 GiB is ever free.
+MIN_FREE_GIB: Final[float] = 3.5
 WATCHDOG_S: Final[float] = 600.0
 WATCHDOG_EXIT: Final[int] = 75
 
