@@ -61,4 +61,24 @@ def lines() -> list[str]:
         f"{pricing.money(worst_budget_overshoot_usd())} USD",
         f"max GPU containers: {c.RUN_WORKER_MAX_CONTAINERS}; sweep every {c.SWEEP_PERIOD_MIN} min (CPU only); "
         f"default daily budget {c.DEFAULT_DAILY_BUDGET_USD} USD",
+        *train_lines(),
     ]
+
+
+def train_worst_call_usd() -> Decimal:
+    """train_worker hits its timeout, plus its scaledown tail and the boot (same container shape as run_worker)."""
+    mem = Decimal(c.TRAIN_MEMORY_MIB) / Decimal(1024)
+    return pricing.worst_rate(c.TRAIN_GPU, c.TRAIN_CPU_LIMIT, mem) * (c.TRAIN_TIMEOUT_S + c.TRAIN_SCALEDOWN_S
+                                                                      + c.BOOT_OVERHEAD_S)
+
+
+def train_lines() -> list[str]:
+    from clipcart_core.lora import presets
+
+    out = [f"train_worker {c.TRAIN_GPU} (M4 LoRA, one training per call): worst call "
+           f"({c.TRAIN_TIMEOUT_S}s timeout + {c.TRAIN_SCALEDOWN_S}s idle + {c.BOOT_OVERHEAD_S}s boot): "
+           f"{pricing.money(train_worst_call_usd())} USD"]
+    for name in presets.PRESET_NAMES:
+        out.append(f"  preset {name}: about {presets.est_minutes(name)} min, about {presets.est_usd(name)} USD "
+                   f"(estimate); reserves {presets.reserve_usd(name)} USD of the daily budget")
+    return out

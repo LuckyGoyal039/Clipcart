@@ -3,10 +3,13 @@
     uv run python -m clipcart_worker.cloud.ops costs              # free: worst-case numbers
     uv run python -m clipcart_worker.cloud.ops deploy --confirm   # PAID: needs Gate G (CLIPCART_ALLOW_PAID=1)
     uv run python -m clipcart_worker.cloud.ops stop [--dry-run]   # not gated: stopping never costs money
+    uv run python -m clipcart_worker.cloud.ops fail-train-queue --confirm  # LoRA rollback: SQL only, free
 
 `deploy` prints the cost lines first, then runs `python -m modal deploy -m clipcart_worker.cloud_app` from
 python/. With the gate closed it exits 14 and never runs anything; without --confirm it exits 2.
 The runner is injected so tests never start a subprocess. Nothing here prints a secret.
+`fail-train-queue` fails every waiting LoRA training and its lora (runbook section 10, rollback); it reads
+DATABASE_URL from the environment of this shell only, and its connection is injected in tests.
 """
 
 from __future__ import annotations
@@ -43,6 +46,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("stop", help="stop the Modal app (not gated)")
     s.add_argument("--dry-run", action="store_true", help="print the command only")
     sub.add_parser("costs", help="print the worst-case cost lines (free)")
+    f = sub.add_parser("fail-train-queue", help="fail every waiting LoRA training (rollback; SQL only, free)")
+    f.add_argument("--confirm", action="store_true", help="really fail them")
     return p
 
 
@@ -59,9 +64,30 @@ def _run(runner: Runner, argv: list[str]) -> int:
     return int(rc) if rc is not None else 1
 
 
-def main(argv: Sequence[str] | None = None, *, runner: Runner = subprocess.run, out: TextIO | None = None) -> int:
+def _train_queue_from_env() -> Any:
+    from clipcart_worker.cloud.settings import CloudSettings
+    from clipcart_worker.cloud.train_sql import connect_train_queue
+
+    settings = CloudSettings.from_environ()
+    settings.require("DATABASE_URL")
+    return connect_train_queue(settings.database_url, "clipcart-ops")
+
+
+def main(argv: Sequence[str] | None = None, *, runner: Runner = subprocess.run, out: TextIO | None = None,
+         train_queue: Callable[[], Any] = _train_queue_from_env) -> int:
     out = out or sys.stdout
     args = build_parser().parse_args(list(argv) if argv is not None else None)
+    if args.cmd == "fail-train-queue":
+        if not args.confirm:
+            print("not failing anything: add --confirm (fails every WAITING LoRA training and its lora).", file=out)
+            return EXIT_USAGE
+        q = train_queue()
+        try:
+            ids = q.fail_queue()
+        finally:
+            q.close()
+        print(f"failed {len(ids)} waiting LoRA training(s)", file=out)
+        return EXIT_OK
     if args.cmd == "costs":
         _print_costs(out)
         return EXIT_OK

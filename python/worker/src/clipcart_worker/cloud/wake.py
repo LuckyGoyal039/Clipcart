@@ -3,7 +3,9 @@
 Light module (stdlib + cloud.* + clipcart_local.{db,policy}). `asgi_app` is a raw ASGI-3 callable, so the
 light image needs no web framework. Rules:
 - no token configured -> 503 {"error":"not_configured"}; missing or wrong token -> 401
-- authorized -> always 202 {"spawned": bool, "reason": str}
+- authorized -> always 202 {"spawned": bool, "reason": str} (about the generate worker; unchanged by M4)
+- M4: with spawn_train set, an authorized wake ALSO runs the training spawn check (train_sql.check_and_spawn_train:
+  fails closed on a DB error). Its result is only logged; the response body stays exactly as above
 - a DB error fails open with ONE spawn (bounded: run_worker has max_containers=1), unless the breaker is open
 - never raises, never logs the token or the body
 """
@@ -22,6 +24,7 @@ from clipcart_worker.cloud.constants import WAKE_MAX_BODY_BYTES
 from clipcart_worker.cloud.logs import emit
 from clipcart_worker.cloud.settings import CloudSettings
 from clipcart_worker.cloud.spawn_policy import decide_spawn
+from clipcart_worker.cloud.train_sql import check_and_spawn_train
 
 PATHS = ("/", "/wake")
 
@@ -32,6 +35,8 @@ class WakeDeps:
     repo_factory: Callable[[], Any]  # -> QueueOps (closed by the caller)
     breaker: Breaker
     spawn: Callable[[], Any]
+    spawn_train: Callable[[], Any] | None = None  # M4: train_worker.spawn
+    train_repo_factory: Callable[[], Any] | None = None  # M4: -> train_sql.TrainQueue (closed by the caller)
 
 
 def _bearer(auth_header: str | None) -> str | None:
@@ -97,6 +102,9 @@ def handle_wake(auth_header: str | None, deps: WakeDeps) -> tuple[int, dict[str,
             return 401, {"error": "unauthorized"}
         spawned, reason = check_and_spawn(deps, "wake")
         emit("wake", spawned=spawned, reason=reason)
+        if getattr(deps, "spawn_train", None) is not None:
+            t_spawned, t_reason = check_and_spawn_train(deps, "wake")
+            emit("wake_train", spawned=t_spawned, reason=t_reason)
         return 202, {"spawned": spawned, "reason": reason}
     except Exception as exc:  # noqa: BLE001 - the endpoint never raises
         emit("wake_error", level="error", error=type(exc).__name__)
@@ -165,9 +173,10 @@ def asgi_app(deps_factory: Callable[[], WakeDeps]) -> Callable[..., Any]:
     return app
 
 
-def default_deps(state: Any, spawn: Callable[[], Any]) -> WakeDeps:
+def default_deps(state: Any, spawn: Callable[[], Any], spawn_train: Callable[[], Any] | None = None) -> WakeDeps:
     """The real deps inside the Modal container: settings from the Secret, light DB connections."""
     from clipcart_worker.cloud.queue_sql import QueueOps, connect_light
+    from clipcart_worker.cloud.train_sql import connect_train_queue
 
     settings = CloudSettings.from_environ()
 
@@ -175,4 +184,9 @@ def default_deps(state: Any, spawn: Callable[[], Any]) -> WakeDeps:
         settings.require("DATABASE_URL")
         return QueueOps(connect_light(settings.database_url))
 
-    return WakeDeps(settings=settings, repo_factory=repo_factory, breaker=Breaker(state), spawn=spawn)
+    def train_repo_factory() -> Any:
+        settings.require("DATABASE_URL")
+        return connect_train_queue(settings.database_url)
+
+    return WakeDeps(settings=settings, repo_factory=repo_factory, breaker=Breaker(state), spawn=spawn,
+                    spawn_train=spawn_train, train_repo_factory=train_repo_factory if spawn_train else None)
