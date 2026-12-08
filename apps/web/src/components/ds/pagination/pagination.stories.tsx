@@ -62,8 +62,12 @@ export const LoadMoreButton: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.queryByTestId("single")).toBeNull();
-    await userEvent.click(c.getByRole("button", { name: "Load more" }));
+    const more = c.getByRole("button", { name: "Load more" });
+    more.focus();
+    await userEvent.keyboard("{Enter}");
     await expect(await c.findByText("Showing 48 of 60 generations")).toBeInTheDocument();
+    // Regression: loading must not drop keyboard focus to <body>.
+    await expect(c.getByRole("button", { name: "Load more" })).toHaveFocus();
     await userEvent.click(c.getByRole("button", { name: "Load more" }));
     await expect(await c.findByText("Showing 60 of 60 generations")).toBeInTheDocument();
     await expect(c.queryByRole("button", { name: "Load more" })).toBeNull();
