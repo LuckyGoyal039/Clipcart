@@ -1,4 +1,4 @@
-import { Images, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Images, Sparkles, UserRound, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   id: string;
@@ -26,6 +26,8 @@ export const APP_NAV: NavConfig = {
       match: (p) => isUnder(p, "/generations"),
     },
   ],
+  // Your sign-in details and "Delete my account" (housekeeping).
+  secondary: [{ id: "account", label: "Account", href: "/account", icon: UserRound }],
 };
 
 /** True when `path` is `href` itself or a page under it (segment-aware: /characters-old is not /characters). */

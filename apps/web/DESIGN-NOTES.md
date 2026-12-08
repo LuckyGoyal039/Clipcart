@@ -130,12 +130,16 @@ the specs that deleted things press the dialog's Delete button (`confirmDelete()
   button; `google-linked` / `google-linked-detail` show the connected state. `/oauth-error` is a
   redirect route (no page).
 
-**Track I (housekeeping).**
+**Track I (housekeeping): wired (merged from PR #17).**
 
-- "Delete my account": add `{ id: "settings", label: "Settings", href: "/settings", icon: Settings }`
-  to `APP_NAV.secondary`; build the page with PageHeader + Card and a `ConfirmDialog tone="danger"`.
-- "GPU worker online/offline": `AppShell` takes `status?: ReactNode`, shown above the user card in
-  the sidebar and at the top of the mobile menu. Use a Badge, e.g.
-  `<Badge tone={online ? "ok" : "warn"} dot={online ? "pulse" : true}>GPU worker {online ? "online" : "offline"}</Badge>`.
+- "Account" is `APP_NAV.secondary` (`/account`, UserRound icon), rendered under a divider in the
+  sidebar and the phone menu, plus an "Account" icon link in the phone top bar. The page is PageHeader
+  + an email Card + a "Danger zone" Card (`danger-zone`). "Delete my account" (`account-delete-*`)
+  opens a native modal `<dialog>` (the specs check `dialog[open]` and `:modal`) dressed like the ds
+  Dialog, with ds Field/Input for the typed email and password, an Alert for errors and a danger Button.
+- The GPU worker badge (`worker-status`, `data-state`, role status, tooltip) is a ds Badge in the
+  AppShell `status` slot above the user card; on phones it is `worker-status-mobile` in the top bar
+  (`mobileActions`), dot-only below 640px with the label kept for screen readers and the tooltip.
+  `mobileStatus={null}` keeps it out of the phone menu so it is not shown twice.
 
 The ds `AppShell` stories `WithSlots` and `WithSlotsMobile` show both slots filled.

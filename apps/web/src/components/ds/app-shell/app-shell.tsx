@@ -27,6 +27,8 @@ export type AppShellProps = TestIdProp & {
   mobileNavFooter?: ReactNode;
   /** A small live status above the user card (e.g. "GPU worker online"). Also at the top of the mobile drawer. */
   status?: ReactNode;
+  /** What the mobile drawer shows as the status (defaults to `status`; `null` hides it, e.g. when the top bar has its own). */
+  mobileStatus?: ReactNode;
   /** Optional sticky header above the content on desktop. */
   header?: ReactNode;
   /** Overrides usePathname() (stories, tests). */
@@ -50,7 +52,7 @@ function NavLinks({ items, active, onNavigate }: { items: NavItem[]; active: str
               data-testid={n.testId}
               className={cn(
                 "group relative flex items-center gap-3 rounded-control px-3 py-2 text-sm font-medium transition-colors duration-fast focus-ring",
-                on ? "bg-surface text-fg shadow-card ring-1 ring-line" : "text-muted hover:bg-surface-2 hover:text-fg",
+                on ? "bg-surface text-fg shadow-card ring-1 ring-line hover:bg-surface-2" : "text-muted hover:bg-surface-2 hover:text-fg",
               )}
             >
               {on && <span aria-hidden className="absolute inset-y-2 -left-3 w-1 rounded-r-full bg-accent" />}
@@ -79,6 +81,7 @@ export function AppShell({
   navFooter,
   mobileNavFooter,
   status,
+  mobileStatus,
   header,
   pathname: pathProp,
   children,
@@ -146,7 +149,7 @@ export function AppShell({
             onOpenChange={setOpen}
             trigger={<IconButton icon={Menu} label="Open menu" />}
           >
-            {status && <div className="mb-4">{status}</div>}
+            {(mobileStatus !== undefined ? mobileStatus : status) && <div className="mb-4">{mobileStatus !== undefined ? mobileStatus : status}</div>}
             <nav aria-label="Main">{sections(() => setOpen(false), mobileNavFooter ?? navFooter)}</nav>
             {(mobileUser ?? user) && <div className="mt-6 border-t border-line pt-4">{mobileUser ?? user}</div>}
           </Drawer>

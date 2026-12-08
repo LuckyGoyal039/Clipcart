@@ -1,5 +1,5 @@
 "use client";
-import { KeyRound, LogOut } from "lucide-react";
+import { KeyRound, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ds/avatar/avatar";
 import { Button } from "@/components/ds/button/button";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
+import { WorkerStatusBadge } from "@/components/worker-status";
 import { signOut } from "@/lib/auth-client";
 import { APP_NAV, isUnder } from "@/lib/ui-config/nav";
 
@@ -18,12 +19,31 @@ export type AppShellProps = {
   googleEnabled?: boolean;
   /** More actions under the nav links that are not pages (rendered after the Google entry). */
   navFooter?: ReactNode;
-  /** A live indicator above the user card and at the top of the mobile menu (e.g. "GPU worker online"). */
+  /** Extra live indicators above the user card (the GPU worker badge is always there). */
   status?: ReactNode;
   children: ReactNode;
 };
 
 const GOOGLE_HREF = "/connect-google";
+const ACCOUNT_HREF = "/account";
+
+/** A small icon link for the phone top bar (the sidebar is hidden there). */
+function TopBarLink({ href, label, on, children }: { href: string; label: string; on: boolean; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      aria-current={on ? "page" : undefined}
+      className={cn(
+        "grid h-9 w-9 place-items-center rounded-lg transition-colors duration-fast focus-ring",
+        on ? "bg-surface-2 text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
 
 /** The sidebar entry for Google sign-in (testid nav-connect-google), styled like the nav links. */
 function GoogleNavLink({ on, testId }: { on: boolean; testId?: string }) {
@@ -92,26 +112,28 @@ export function AppShell({ user, googleEnabled = false, navFooter, status, child
       mobileUser={card(false)}
       mobileActions={
         <>
+          {/* Dot only below 640px; the label stays for screen readers and in the tooltip. */}
+          <WorkerStatusBadge testId="worker-status-mobile" compact className="max-sm:px-1.5" />
+          <TopBarLink href={ACCOUNT_HREF} label="Account" on={isUnder(pathname, ACCOUNT_HREF)}>
+            <UserRound aria-hidden className="h-4 w-4" />
+          </TopBarLink>
           {googleEnabled && (
-            <Link
-              href={GOOGLE_HREF}
-              aria-label="Google sign-in"
-              title="Google sign-in"
-              aria-current={googleOn ? "page" : undefined}
-              className={cn(
-                "grid h-9 w-9 place-items-center rounded-lg transition-colors duration-fast focus-ring",
-                googleOn ? "bg-surface-2 text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
-              )}
-            >
+            <TopBarLink href={GOOGLE_HREF} label="Google sign-in" on={googleOn}>
               <KeyRound aria-hidden className="h-4 w-4" />
-            </Link>
+            </TopBarLink>
           )}
           <ThemeToggle testId="theme-toggle-mobile" />
         </>
       }
       navFooter={footer(false)}
       mobileNavFooter={footer(true)}
-      status={status}
+      status={
+        <div className="space-y-2">
+          <WorkerStatusBadge />
+          {status}
+        </div>
+      }
+      mobileStatus={status ?? null}
     >
       {children}
     </Shell>

@@ -99,8 +99,9 @@ export function AuthForm({ mode, googleEnabled = false, oauthError, extraActions
           />
         </Field>
         {error && (
-          <Alert tone="bad" testId="auth-error">
-            {error}
+          <Alert tone="bad">
+            {/* The test id sits on a bare <p> holding only the text (a server-HTML spec matches it exactly). */}
+            <p data-testid="auth-error">{error}</p>
           </Alert>
         )}
         {linkAfterSignIn && (
