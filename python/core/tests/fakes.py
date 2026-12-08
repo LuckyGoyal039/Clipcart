@@ -165,7 +165,8 @@ class FakeEngine:
         width, height = int(s.width), int(s.height)
         emb = np.asarray(cond_emb_raw, dtype=np.float32).reshape(-1)
         self.calls.append(
-            {"seed": seed, "embNorm": float(np.linalg.norm(emb)), "kps": np.asarray(kps_canvas).copy(), "size": (width, height)}
+            {"seed": seed, "embNorm": float(np.linalg.norm(emb)), "kps": np.asarray(kps_canvas).copy(), "size": (width, height),
+             "faceMethod": req.face_method}
         )
         for i in range(int(s.steps)):
             if on_step is not None:

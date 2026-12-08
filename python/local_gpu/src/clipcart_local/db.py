@@ -137,40 +137,72 @@ class PgRepo:
             (stage, progress, generation_id),
         )
 
+    # -------------------------------------------------------------------- images
+    def saved_images(self, generation_id: Any) -> dict[int, dict[str, Any]]:
+        """Images already saved for this generation (a retry or a crash resumes from them), by position."""
+        rows = self.conn.execute(
+            """
+            SELECT position, seed, storage_key, thumb_key, face_detected, arcface_score
+              FROM generation_images WHERE generation_id = %s ORDER BY position
+            """,
+            (generation_id,),
+        ).fetchall()
+        return {int(r["position"]): dict(r) for r in rows}
+
+    def save_image(self, job: dict[str, Any], generation_id: Any, image: dict[str, Any]) -> None:
+        """Insert one finished image under the job lock. Refreshing locked_at doubles as a heartbeat."""
+        import psycopg
+
+        try:
+            with self.conn.transaction():
+                cur = self.conn.execute(
+                    "UPDATE jobs SET locked_at = now(), updated_at = now() WHERE id = %s AND status = 'running' AND locked_by = %s",
+                    (job["id"], self.worker_id),
+                )
+                if cur.rowcount != 1:
+                    raise LostLock(job["id"])
+                self.conn.execute(
+                    """
+                    INSERT INTO generation_images
+                        (generation_id, position, seed, storage_key, thumb_key, width, height, face_detected, arcface_score)
+                    VALUES (%(gid)s, %(position)s, %(seed)s, %(storage_key)s, %(thumb_key)s, %(width)s, %(height)s,
+                            %(face_detected)s, %(arcface_score)s)
+                    ON CONFLICT (generation_id, position) DO UPDATE SET
+                        seed = EXCLUDED.seed, storage_key = EXCLUDED.storage_key, thumb_key = EXCLUDED.thumb_key,
+                        width = EXCLUDED.width, height = EXCLUDED.height, face_detected = EXCLUDED.face_detected,
+                        arcface_score = EXCLUDED.arcface_score
+                    """,
+                    {"gid": generation_id, **image},
+                )
+        except psycopg.errors.ForeignKeyViolation:
+            raise LostLock(job["id"]) from None  # the generation was deleted while it ran
+
     # -------------------------------------------------------------------- finish
-    def finish_success(self, job: dict[str, Any], gen: dict[str, Any], image: dict[str, Any], stats: dict[str, Any]) -> bool:
+    def finish_success(
+        self, job: dict[str, Any], gen: dict[str, Any], stats: dict[str, Any], partial: Failure | None = None
+    ) -> bool:
+        """Images are already saved (save_image). `partial`: fewer than numImages were made."""
         with self.conn.transaction():
             cur = self.conn.execute(
                 """
-                UPDATE jobs SET status = 'done', finished_at = now(), result = %s, last_error = NULL, updated_at = now()
+                UPDATE jobs SET status = 'done', finished_at = now(), result = %s, last_error = %s, updated_at = now()
                  WHERE id = %s AND status = 'running' AND locked_by = %s
                 """,
-                (json.dumps(stats["jobResult"]), job["id"], self.worker_id),
+                (json.dumps(stats["jobResult"]), partial.last_error if partial else None, job["id"], self.worker_id),
             )
             if cur.rowcount != 1:
                 raise LostLock(job["id"])
             self.conn.execute(
                 """
-                INSERT INTO generation_images
-                    (generation_id, position, seed, storage_key, thumb_key, width, height, face_detected, arcface_score)
-                VALUES (%(gid)s, %(position)s, %(seed)s, %(storage_key)s, %(thumb_key)s, %(width)s, %(height)s,
-                        %(face_detected)s, %(arcface_score)s)
-                ON CONFLICT (generation_id, position) DO UPDATE SET
-                    seed = EXCLUDED.seed, storage_key = EXCLUDED.storage_key, thumb_key = EXCLUDED.thumb_key,
-                    width = EXCLUDED.width, height = EXCLUDED.height, face_detected = EXCLUDED.face_detected,
-                    arcface_score = EXCLUDED.arcface_score
-                """,
-                {"gid": gen["id"], **image},
-            )
-            self.conn.execute(
-                """
                 UPDATE generations SET status = 'succeeded', stage = 'done', progress = 100,
                        run_ms = %(run_ms)s, cold_start_ms = %(cold_start_ms)s, gpu_type = %(gpu_type)s, cost_usd = 0,
                        started_at = COALESCE(started_at, now()), completed_at = now(),
-                       error_code = NULL, error_message = NULL, updated_at = now()
+                       error_code = %(error_code)s, error_message = %(error_message)s, updated_at = now()
                  WHERE id = %(gid)s
                 """,
-                {"gid": gen["id"], "run_ms": stats["runMs"], "cold_start_ms": stats["coldStartMs"], "gpu_type": stats["gpuType"]},
+                {"gid": gen["id"], "run_ms": stats["runMs"], "cold_start_ms": stats["coldStartMs"],
+                 "gpu_type": stats["gpuType"], "error_code": partial.code if partial else None,
+                 "error_message": partial.message if partial else None},
             )
         return True
 

@@ -6,7 +6,15 @@ import { REFERENCE_STATUSES, getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env, isEmailAllowed } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
-import { MAX_ACTIVE_GENERATIONS } from "@/server/guards";
+import {
+  DAILY_IMAGE_LIMIT,
+  MAX_ACTIVE_GENERATIONS,
+  MAX_ACTIVE_IMAGES,
+  activeLoad,
+  imagesUsedToday,
+  secondsUntilUtcMidnight,
+  userTier,
+} from "@/server/guards";
 import {
   ApiError,
   authed,
@@ -45,7 +53,8 @@ export const GET = authed(async ({ req, user }) => {
 
 /**
  * Queue a generation. Order of checks: signed in, kill switch, body, allowlist, character
- * owned, reference photo, idempotency, per-user queue limit, global daily budget.
+ * owned, idempotency replay, reference photo, then inside the per-user lock: idempotency replay
+ * again, per-user queue limit (3 generations / 8 images), daily image cap, global daily budget.
  * Inserts the generation and its job in one transaction; the local worker polls `jobs`.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
@@ -61,18 +70,24 @@ export const POST = authed(async ({ req, user, requestId }) => {
 
   const idemHeader = req.headers.get("idempotency-key");
   const idempotencyKey = idemHeader && /^[0-9a-f-]{36}$/i.test(idemHeader) ? idemHeader.toLowerCase() : null;
-  if (idempotencyKey) {
-    const [prev] = await db
+  // A replay returns the first result (200), whatever the body says now.
+  const findPrev = (exec: Pick<typeof db, "select">, withinDay = true) =>
+    exec
       .select()
       .from(generations)
       .where(
         and(
           eq(generations.userId, user.id),
-          eq(generations.idempotencyKey, idempotencyKey),
-          gte(generations.createdAt, sql`now() - interval '24 hours'`),
+          eq(generations.idempotencyKey, idempotencyKey!),
+          withinDay ? gte(generations.createdAt, sql`now() - interval '24 hours'`) : undefined,
         ),
-      );
-    if (prev) return json((await serializeGenerations([prev], { withQueuePosition: true }))[0], 200);
+      )
+      .limit(1);
+  const replay = async (prev: typeof generations.$inferSelect) =>
+    json((await serializeGenerations([prev], { withQueuePosition: true }))[0], 200);
+  if (idempotencyKey) {
+    const [prev] = await findPrev(db);
+    if (prev) return replay(prev);
   }
 
   const [ref] = await db
@@ -84,62 +99,99 @@ export const POST = authed(async ({ req, user, requestId }) => {
     throw new ApiError(409, "NOT_ENOUGH_PHOTOS", "Add a photo first", "This character needs at least one uploaded photo before generating.");
   }
 
-  // Server-drawn seeds are < 2^53 so a JS client reads them exactly.
-  const seed = body.seed ?? Number(randomBytes(8).readBigUInt64BE() >> BigInt(11));
+  // Server-drawn seeds are < 2^52, so seed + numImages - 1 (image i uses seed + i) stays exact in JS.
+  const seed = body.seed ?? Number(randomBytes(8).readBigUInt64BE() >> BigInt(12));
 
-  const created = await db.transaction(async (tx) => {
-    // One user at a time through the queue-limit check, so two fast clicks cannot both pass.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"gen:" + user.id}))`);
-    const [{ active }] = await tx
-      .select({ active: sql<number>`count(*)::int` })
-      .from(generations)
-      .where(and(eq(generations.userId, user.id), inArray(generations.status, ["queued", "running"])));
-    if (active >= MAX_ACTIVE_GENERATIONS) {
-      throw new ApiError(
-        429,
-        "USER_QUEUE_LIMIT",
-        "Too many generations in progress",
-        `You can have ${MAX_ACTIVE_GENERATIONS} generations queued or running at once. Wait for one to finish.`,
-        {},
-        { "Retry-After": "60" },
-      );
-    }
-    const startOfDay = new Date();
-    startOfDay.setUTCHours(0, 0, 0, 0);
-    const [{ spent }] = await tx
-      .select({ spent: sql<string>`coalesce(sum(${usageEvents.costUsd}), 0)::text` })
-      .from(usageEvents)
-      .where(gte(usageEvents.createdAt, startOfDay));
-    if (Number(spent) >= e.DAILY_BUDGET_USD) {
-      throw new ApiError(429, "GLOBAL_DAILY_BUDGET", "Daily budget used up", "Today's GPU budget is used up. It resets at 00:00 UTC.");
-    }
+  let created: { gen: typeof generations.$inferSelect; jobId: string } | { replayOf: typeof generations.$inferSelect };
+  try {
+    created = await db.transaction(async (tx) => {
+      // One user at a time through the queue-limit check, so two fast clicks cannot both pass.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"gen:" + user.id}))`);
+      // Parallel requests with the same key all passed the first lookup; the lock serializes them,
+      // so look again here. Before the limits: a replay is never blocked by the queue it filled.
+      if (idempotencyKey) {
+        const [prev] = await findPrev(tx);
+        if (prev) return { replayOf: prev };
+      }
+      const active = await activeLoad(tx, user.id);
+      if (active.generations >= MAX_ACTIVE_GENERATIONS || active.images + body.numImages > MAX_ACTIVE_IMAGES) {
+        throw new ApiError(
+          429,
+          "USER_QUEUE_LIMIT",
+          "Too many generations in progress",
+          active.generations >= MAX_ACTIVE_GENERATIONS
+            ? `You can have ${MAX_ACTIVE_GENERATIONS} generations queued or running at once. Wait for one to finish.`
+            : `You can have ${MAX_ACTIVE_IMAGES} images queued or running at once (${active.images} now, this needs ${body.numImages}). Wait for one to finish.`,
+          {},
+          { "Retry-After": "60" },
+        );
+      }
+      const limit = DAILY_IMAGE_LIMIT[userTier(user.email)];
+      const used = await imagesUsedToday(tx, user.id);
+      if (used + body.numImages > limit) {
+        throw new ApiError(
+          429,
+          "USER_DAILY_LIMIT",
+          "Daily image limit reached",
+          `You have used ${used} of ${limit} images today. This needs ${body.numImages}. Resets at 00:00 UTC.`,
+          {},
+          { "Retry-After": String(secondsUntilUtcMidnight()) },
+        );
+      }
+      const startOfDay = new Date();
+      startOfDay.setUTCHours(0, 0, 0, 0);
+      const [{ spent }] = await tx
+        .select({ spent: sql<string>`coalesce(sum(${usageEvents.costUsd}), 0)::text` })
+        .from(usageEvents)
+        .where(gte(usageEvents.createdAt, startOfDay));
+      if (Number(spent) >= e.DAILY_BUDGET_USD) {
+        throw new ApiError(429, "GLOBAL_DAILY_BUDGET", "Daily budget used up", "Today's GPU budget is used up. It resets at 00:00 UTC.");
+      }
 
-    const [gen] = await tx
-      .insert(generations)
-      .values({
-        userId: user.id,
-        characterId: character.id,
-        baseModel: body.baseModel,
-        faceMethod: body.faceMethod,
-        prompt: body.prompt,
-        negativePrompt: body.negativePrompt ?? null,
-        numImages: body.numImages,
-        seed,
-        settings: body.settings,
-        status: "queued",
-        stage: "queued",
-        progress: 0,
-        idempotencyKey,
-      })
-      .returning();
-    const [job] = await tx
-      .insert(jobs)
-      .values({ type: "generate", status: "waiting", payload: { generationId: gen.id }, requestId })
-      .returning({ id: jobs.id });
-    return { gen, jobId: job.id };
-  });
+      const [gen] = await tx
+        .insert(generations)
+        .values({
+          userId: user.id,
+          characterId: character.id,
+          baseModel: body.baseModel,
+          faceMethod: body.faceMethod,
+          prompt: body.prompt,
+          negativePrompt: body.negativePrompt ?? null,
+          numImages: body.numImages,
+          seed,
+          settings: body.settings,
+          status: "queued",
+          stage: "queued",
+          progress: 0,
+          idempotencyKey,
+        })
+        .returning();
+      const [job] = await tx
+        .insert(jobs)
+        .values({ type: "generate", status: "waiting", payload: { generationId: gen.id }, requestId })
+        .returning({ id: jobs.id });
+      return { gen, jobId: job.id };
+    });
+  } catch (err) {
+    // Belt and braces: another request inserted the same key first (unique per user).
+    if (idempotencyKey && isUniqueViolation(err, "generations_user_id_idempotency_key_key")) {
+      const [prev] = await findPrev(db, false);
+      if (prev) return replay(prev);
+    }
+    throw err;
+  }
+  if ("replayOf" in created) return replay(created.replayOf);
 
   log.info("generation_queued", { requestId, userId: user.id, generationId: created.gen.id, jobId: created.jobId });
   const [out] = await serializeGenerations([created.gen], { withQueuePosition: true });
   return json(out, 202, { Location: `/api/v1/generations/${created.gen.id}` });
 });
+
+/** Postgres unique_violation (23505) on `constraint`, also when wrapped by drizzle (`cause`). */
+function isUniqueViolation(err: unknown, constraint: string): boolean {
+  for (let e = err as { code?: string; constraint_name?: string; cause?: unknown } | undefined, i = 0; e && i < 5; i++) {
+    if (e.code === "23505" && (e.constraint_name === undefined || e.constraint_name === constraint)) return true;
+    e = e.cause as typeof e;
+  }
+  return false;
+}

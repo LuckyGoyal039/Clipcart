@@ -59,7 +59,11 @@ def test_create_generation_request_match(schemas):
     assert props["numImages"]["default"] == LIMITS["numImages"]["default"]
     assert schemas["BaseModel"]["enum"] == LIMITS["baseModel"]["enum"]
     assert schemas["FaceMethod"]["enum"] == LIMITS["faceMethod"]["enum"]
-    assert set(LIMITS["faceMethod"]["m0Allowed"]) <= set(schemas["FaceMethod"]["enum"])
+    assert set(LIMITS["faceMethod"]["allowed"]) <= set(schemas["FaceMethod"]["enum"])
+    assert set(LIMITS["baseModel"]["allowed"]) <= set(schemas["BaseModel"]["enum"])
+    lo, hi = props["numImages"]["minimum"], props["numImages"]["maximum"]
+    assert set(LIMITS["numImages"]["allowed"]) <= set(range(lo, hi + 1))
+    assert not any(m.startswith("lora") for m in LIMITS["faceMethod"]["allowed"])
 
 
 def test_core_request_fields_are_contract_fields(schemas):

@@ -43,6 +43,22 @@ def overall_progress(stage: str, stage_progress: int = 0) -> int:
     return _STAGE_START[stage]
 
 
+def image_progress(stage: str, p: int, k: int, n: int) -> tuple[str, int]:
+    """Per-image (stage, progress) from run_job -> one input for ProgressWriter.update.
+
+    `k` = images already made, `n` = numImages. Image k owns the slice [100k/n, 100(k+1)/n] of
+    `generating`. Every image but the last reports its scoring/uploading as `generating` at the end
+    of its slice, so neither the value nor the stage label ever goes back. n=1 is today's mapping.
+    """
+    n = max(1, int(n))
+    k = max(0, min(int(k), n - 1))
+    if stage == "generating":
+        return "generating", (100 * k + max(0, min(100, int(p)))) // n
+    if stage in ("scoring", "uploading") and k < n - 1:
+        return "generating", 100 * (k + 1) // n
+    return stage, p
+
+
 def build_request(gen: Mapping[str, Any]) -> dict[str, Any]:
     """camelCase request for clipcart_core.run_job from a generations row (snake_case columns).
 
@@ -111,6 +127,18 @@ def missing_generation_failure() -> Failure:
 
 def worker_failure() -> Failure:
     return Failure("INTERNAL", "unexpected_local", "An unexpected error occurred.", False)
+
+
+def partial_failure(failure: Failure, made: int, n: int) -> Failure:
+    """A generation that stopped after `made` of `n` images: it succeeds, with this as its error."""
+    return Failure(failure.code, failure.reason, f"Made {made} of {n} images. {failure.message}"[:500], False)
+
+
+def method_disabled_failure(method: str) -> Failure:
+    """The per-method kill switch (CLIPCART_DISABLED_FACE_METHODS): final, before any GPU work."""
+    label = {"prompt_only": "Prompt only", "instantid": "InstantID"}.get(method, method)
+    hint = " Use InstantID." if method != "instantid" else ""
+    return Failure("VALIDATION_FAILED", "invalid_request", f"{label} is switched off on this worker right now.{hint}", False)
 
 
 def crashed_failure() -> Failure:

@@ -198,11 +198,21 @@ def test_strength_invalid(key, v):
     assert bad_path(S(**{key: v})) == [f"settings.{key}"]
 
 
-# ------------------------------------------------------------------ M0 limits
-@pytest.mark.parametrize("fm", ["prompt_only", "lora", "lora_instantid", "foo", ""])
-def test_face_method_m0(fm):
+# ------------------------------------------------------------------ available options
+@pytest.mark.parametrize("fm", ["prompt_only", "instantid"])
+def test_face_method_available(fm):
+    assert ok(faceMethod=fm).face_method == fm
+
+
+@pytest.mark.parametrize("fm", ["lora", "lora_instantid", "foo", "", "PROMPT_ONLY"])
+def test_face_method_not_available(fm):
     err = bad({"prompt": "x", "faceMethod": fm})
-    assert err.errors == [{"path": "faceMethod", "message": "M0 supports instantid only"}]
+    assert err.errors == [{"path": "faceMethod", "message": "Available now: prompt_only, instantid"}]
+
+
+@pytest.mark.parametrize("fm", [None, 1, True])
+def test_face_method_wrong_type(fm):
+    assert bad_path({"prompt": "x", "faceMethod": fm}) == ["faceMethod"]
 
 
 @pytest.mark.parametrize("bm", ["z_image", "flux1_dev", "SDXL", ""])
@@ -210,9 +220,14 @@ def test_base_model_m0(bm):
     assert bad({"prompt": "x", "baseModel": bm}).errors[0]["message"] == "M0 supports sdxl only"
 
 
-@pytest.mark.parametrize("n", [0, 2, 4, 5])
-def test_num_images_m0(n):
-    assert bad({"prompt": "x", "numImages": n}).errors == [{"path": "numImages", "message": "M0 supports 1"}]
+@pytest.mark.parametrize("n", [1, 2, 3, 4])
+def test_num_images_valid(n):
+    assert ok(numImages=n).num_images == n
+
+
+@pytest.mark.parametrize("n", [0, 5, -1, 100])
+def test_num_images_out_of_range(n):
+    assert bad({"prompt": "x", "numImages": n}).errors == [{"path": "numImages", "message": "Must be between 1 and 4"}]
 
 
 @pytest.mark.parametrize("n", [True, 1.0, "1"])
@@ -229,3 +244,39 @@ def test_model_is_frozen():
 def test_identity_strength_zero_is_valid_and_not_prompt_only():
     r = ok(settings={"identityStrength": 0})
     assert r.face_method == "instantid" and r.settings.identity_strength == 0.0
+
+
+def test_prompt_only_still_validates_identity_strength():
+    """prompt_only ignores identityStrength, but it is still validated and stored."""
+    assert ok(faceMethod="prompt_only", settings={"identityStrength": 1.5}).settings.identity_strength == 1.5
+    assert bad_path({"prompt": "x", "faceMethod": "prompt_only", "settings": {"identityStrength": 1.6}}) == [
+        "settings.identityStrength"
+    ]
+
+
+# ------------------------------------------------------------------ seed span (image i uses seed + i)
+@pytest.mark.parametrize(("seed", "n"), [(SEED_MAX, 1), (SEED_MAX - 3, 4), (SEED_MAX - 1, 2), (0, 4)])
+def test_seed_span_ok(seed, n):
+    r = ok(seed=seed, numImages=n)
+    assert (r.seed, r.num_images) == (seed, n)
+
+
+@pytest.mark.parametrize(("seed", "n"), [(SEED_MAX, 2), (SEED_MAX - 2, 4), (SEED_MAX, 4)])
+def test_seed_span_too_big(seed, n):
+    err = bad({"prompt": "x", "seed": seed, "numImages": n})
+    assert err.errors == [{"path": "seed", "message": f"Must be at most {SEED_MAX - n + 1} when numImages is {n}"}]
+    assert err.message == "1 field is invalid."
+
+
+def test_seed_span_not_checked_when_other_fields_fail():
+    """The span check runs only on a valid model, so it never adds a second error or an empty path."""
+    assert bad_path({"prompt": "x", "seed": SEED_MAX, "numImages": 5}) == ["numImages"]
+    assert bad_path({"prompt": "", "seed": SEED_MAX, "numImages": 2}) == ["prompt"]
+
+
+def test_resolve_seed_leaves_room_for_the_span():
+    assert resolve_seed(7, 4) == 7
+    assert resolve_seed(SEED_MAX, 1) == SEED_MAX
+    for _ in range(200):
+        s = resolve_seed(None, 4)
+        assert 0 <= s and s + 3 < RANDOM_SEED_BOUND

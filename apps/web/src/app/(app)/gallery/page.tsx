@@ -3,10 +3,10 @@ import { AlertTriangle, Images, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ErrorPanel } from "@/components/error-panel";
-import { StatusBadge } from "@/components/generation-card";
+import { StatusBadge, bestScore } from "@/components/generation-card";
 import { ScoreBadge } from "@/components/score";
 import { Button, LinkButton } from "@/components/ui/button";
-import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
+import { Badge, EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
 import { api, toastError } from "@/lib/api";
 import type { Generation, GenerationStatus, Page } from "@/lib/api-types";
@@ -88,6 +88,9 @@ export default function GalleryPage() {
 
 function GalleryTile({ g }: { g: Generation }) {
   const img = g.images[0];
+  // The badge shows the best match of the set; the tile still shows the first image.
+  const best = bestScore(g);
+  const badgeImg = g.images.find((i) => i.scores.arcface === best && best != null) ?? img;
   return (
     <Link
       href={`/generations/${g.id}`}
@@ -106,8 +109,22 @@ function GalleryTile({ g }: { g: Generation }) {
         <div className="grid h-full w-full place-items-center text-subtle">{g.status === "failed" ? <AlertTriangle className="h-5 w-5 text-bad/70" /> : null}</div>
       )}
       <div className="absolute left-2 top-2 flex gap-1">
-        {img ? <ScoreBadge image={img} size="sm" /> : <StatusBadge gen={g} />}
+        {badgeImg ? <ScoreBadge image={badgeImg} size="sm" /> : <StatusBadge gen={g} />}
       </div>
+      {(g.images.length > 1 || g.faceMethod === "prompt_only") && (
+        <div className="absolute right-2 top-2 flex gap-1">
+          {g.faceMethod === "prompt_only" && (
+            <Badge className="dark bg-black/55" data-testid="method-chip" title="Prompt only: no face lock">
+              Prompt only
+            </Badge>
+          )}
+          {g.images.length > 1 && (
+            <Badge className="dark bg-black/55 font-mono tabular-nums" data-testid="image-count" title={`${g.images.length} images`}>
+              ×{g.images.length}
+            </Badge>
+          )}
+        </div>
+      )}
       <div className="dark absolute inset-x-0 bottom-0 translate-y-1 bg-gradient-to-t from-black/90 to-transparent p-3 pt-10 opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100">
         <p className="line-clamp-2 text-xs leading-snug">{g.prompt}</p>
         {g.characterName && <p className="mt-1 text-[11px] text-muted">{g.characterName}</p>}

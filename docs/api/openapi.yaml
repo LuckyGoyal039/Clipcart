@@ -465,11 +465,15 @@ paths:
       tags: [generations]
       summary: Create a generation (queues a GPU job)
       description: |
-        Checks, in order: signed in, kill switch on, character owned by user,
-        face method allowed for the base model, character ready for the method
-        (photos analyzed; LoRA `ready` for lora methods), user daily limit,
-        user queue limit, global daily budget. Then inserts the generation and
-        its job in one transaction, and wakes the GPU worker.
+        Checks, in order: signed in, kill switch on, request body valid (face method
+        available, numImages, seed span), invited to generate, character owned by user,
+        Idempotency-Key replay, character ready for the method (photos analyzed; LoRA
+        `ready` for lora methods). Then, inside one transaction holding a per-user lock:
+        Idempotency-Key replay again (so parallel requests with the same key return the
+        first result and a replay is never blocked by the limits), user queue limit
+        (`USER_QUEUE_LIMIT`: 3 generations or 8 images queued or running), user daily
+        image limit (`USER_DAILY_LIMIT`), global daily budget, then the generation and
+        its job are inserted and the GPU worker picks the job up.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -664,6 +668,9 @@ components:
       description: |
         A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
         `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
+        `USER_DAILY_LIMIT` counts requested images (sum of `numImages`) of today's (UTC) queued, running
+        and succeeded generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also
+        8 queued or running images per user.
       headers:
         Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
       content:
@@ -674,7 +681,7 @@ components:
             title: Daily image limit reached
             status: 429
             code: USER_DAILY_LIMIT
-            detail: You generated 20 of 20 images today. Resets at 00:00 UTC.
+            detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
       description: Generation switched off by the kill switch (`GENERATION_DISABLED`) or a dependency is down.
@@ -712,6 +719,9 @@ components:
     FaceMethod:
       type: string
       enum: [prompt_only, instantid, lora, lora_instantid]
+      description: |
+        Available now: `prompt_only` (plain SDXL, no face lock; still scored against the reference) and
+        `instantid`. `lora` and `lora_instantid` return 422 until LoRA training ships.
     GenerationStatus:
       type: string
       enum: [queued, running, succeeded, failed, canceled]
@@ -739,7 +749,9 @@ components:
         usageToday:
           type: object
           properties:
-            images: { type: integer }
+            images:
+              type: integer
+              description: Sum of numImages over today's (UTC) queued, running and succeeded generations.
             loraTrainings: { type: integer }
             costUsd: { $ref: '#/components/schemas/Money' }
         limits:
@@ -933,12 +945,14 @@ components:
         faceMethod: { $ref: '#/components/schemas/FaceMethod' }
         prompt: { type: string, minLength: 1, maxLength: 1000, example: standing on a beach at sunset, 35mm photo }
         negativePrompt: { type: string, maxLength: 500 }
-        numImages: { type: integer, minimum: 1, maximum: 4, default: 1 }
+        numImages: { type: integer, minimum: 1, maximum: 4, default: 1, description: Images made one after another. }
         seed:
           type: integer
           format: int64
           minimum: 0
-          description: Omit for random. Image i uses seed + i.
+          description: |
+            Omit for random. Image i uses seed + i, so `seed + numImages - 1` must not exceed the maximum
+            (2^53-1 in the web app, which reads seeds as JS numbers; int64 in the worker). 422 at `seed` otherwise.
         settings: { $ref: '#/components/schemas/GenerationSettings' }
 
     Generation:
@@ -974,7 +988,11 @@ components:
             totalMs: { type: [integer, 'null'] }
         gpuType: { type: [string, 'null'], example: A10G }
         costUsd: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
-        error: { $ref: '#/components/schemas/JobError' }
+        error:
+          $ref: '#/components/schemas/JobError'
+          description: |
+            Set on a failed generation, and also on a `succeeded` generation that made fewer than
+            `numImages` images (the message starts "Made k of n images.").
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }

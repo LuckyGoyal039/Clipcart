@@ -180,6 +180,7 @@ class SdxlInstantIdEngine:
         self.device = device
         self._base_attn_processors = dict(base_attn_processors)
         self._ip_attn_processors = dict(pipe.unet.attn_processors)
+        self._plain: Any = None  # prompt_only pipeline, built lazily from the same modules
 
     # ---------------------------------------------------------------- loading
     @classmethod
@@ -226,7 +227,7 @@ class SdxlInstantIdEngine:
         _check_offload(offload, device)
         if offload == "none":
             pipe.to(device)
-        # Snapshot BEFORE the vendored loader swaps processors (M4 prompt_only restores these).
+        # Snapshot BEFORE the vendored loader swaps processors (prompt_only restores these).
         base = dict(pipe.unet.attn_processors)
         # Vendored loader: torch.load(path, map_location="cpu") -> weights_only=True on torch >= 2.6.
         # With offload the pipeline is still on the CPU here, so the IP processors (UNet submodules)
@@ -246,7 +247,7 @@ class SdxlInstantIdEngine:
 
     @contextlib.contextmanager
     def base_processors(self) -> Iterator[None]:
-        """Temporarily restore the pre-InstantID attention processors (for prompt-only use in M4).
+        """Temporarily restore the pre-InstantID attention processors (used by prompt_only).
 
         IPAttnProcessor treats the last 16 encoder tokens as image tokens, so a prompt-only call
         must never run with the IP processors installed. Always restored in `finally`.
@@ -256,6 +257,31 @@ class SdxlInstantIdEngine:
             yield
         finally:
             self.pipe.unet.set_attn_processor(dict(self._ip_attn_processors))
+
+    def _plain_pipeline(self) -> Any:
+        """A plain StableDiffusionXLPipeline over the SAME loaded modules (no new weights, no VRAM).
+
+        Same unet, vae, text encoders and tokenizers; a fresh scheduler from the same config (the
+        scheduler holds per-call state). It never calls `.to()`: the offload hooks live on the shared
+        modules, so the plain pipeline inherits them. Must run inside `base_processors()`.
+        """
+        if self._plain is None:
+            from diffusers import StableDiffusionXLPipeline
+
+            p = self.pipe
+            self._plain = StableDiffusionXLPipeline(
+                vae=p.vae,
+                text_encoder=p.text_encoder,
+                text_encoder_2=p.text_encoder_2,
+                tokenizer=p.tokenizer,
+                tokenizer_2=p.tokenizer_2,
+                unet=p.unet,
+                scheduler=type(p.scheduler).from_config(p.scheduler.config),
+                force_zeros_for_empty_prompt=bool(p.config.get("force_zeros_for_empty_prompt", True)),
+                add_watermarker=False,
+            )
+            self._plain.set_progress_bar_config(disable=True)
+        return self._plain
 
     # ----------------------------------------------------------------- warnings
     def prompt_warnings(self, req: GenerationRequest) -> list[str]:
@@ -318,21 +344,37 @@ class SdxlInstantIdEngine:
         generator = torch.Generator("cpu").manual_seed(int(seed))  # portable initial noise
         try:
             deadline.check()
-            self.pipe.set_ip_adapter_scale(strength)
-            out = self.pipe(
-                prompt=req.prompt,
-                negative_prompt=req.negative_prompt,
-                image_embeds=torch.from_numpy(emb.copy()),
-                image=control,
-                controlnet_conditioning_scale=strength,
-                num_inference_steps=total,
-                guidance_scale=float(s.guidance_scale),
-                width=width,
-                height=height,
-                generator=generator,
-                output_type="np",
-                callback_on_step_end=_on_step_end,
-            )
+            if req.face_method == "prompt_only":
+                # Plain SDXL: no identity inputs; the IP processors would drop the last 16 text tokens,
+                # so the load-time processors are swapped in and put back in finally.
+                with self.base_processors():
+                    out = self._plain_pipeline()(
+                        prompt=req.prompt,
+                        negative_prompt=req.negative_prompt,
+                        num_inference_steps=total,
+                        guidance_scale=float(s.guidance_scale),
+                        width=width,
+                        height=height,
+                        generator=generator,
+                        output_type="np",
+                        callback_on_step_end=_on_step_end,
+                    )
+            else:
+                self.pipe.set_ip_adapter_scale(strength)
+                out = self.pipe(
+                    prompt=req.prompt,
+                    negative_prompt=req.negative_prompt,
+                    image_embeds=torch.from_numpy(emb.copy()),
+                    image=control,
+                    controlnet_conditioning_scale=strength,
+                    num_inference_steps=total,
+                    guidance_scale=float(s.guidance_scale),
+                    width=width,
+                    height=height,
+                    generator=generator,
+                    output_type="np",
+                    callback_on_step_end=_on_step_end,
+                )
         except SoftDeadline:
             raise JobError(
                 ErrorCode.TIMEOUT,

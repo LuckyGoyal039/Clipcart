@@ -10,6 +10,7 @@ Logs are JSON lines on stderr (structlog, no prompt text). Secrets are never log
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 import sys
 import time
@@ -55,6 +56,7 @@ class Runtime:
     gpu_type: str = policy.GPU_TYPE
     clock: Callable[[], float] = time.monotonic
     progress_interval: float = 1.0
+    disabled_face_methods: frozenset[str] = frozenset()  # per-method kill switch (CLIPCART_DISABLED_FACE_METHODS)
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 
@@ -104,80 +106,159 @@ def process_job(rt: Runtime, job: dict[str, Any]) -> JobResult:
         jlog.warning("reference_download_failed", error=str(exc))
         return _fail(rt, job, gen["id"], policy.storage_failure("reference_download_failed"), jlog)
 
-    _safe_progress(progress, "loading_model", jlog)  # models are already resident; this is the hand-off to the GPU
-    outcome = run_job(
-        policy.build_request(gen),
-        reference,
-        engine=rt.engine,
-        faces=rt.faces,
-        request_id=job.get("request_id") or str(job["id"]),
-        cold_start_ms=rt.cold_start_ms,
-        gpu_type=rt.gpu_type,
-        deadline=Deadline(rt.deadline_s),
-        # run_job reports "done" before we upload; the worker writes done itself in finish_success.
-        on_stage=lambda stage, p: None if stage == "done" else progress(stage, p),
-        rate_usd_s=Decimal(0),
-        pipeline="local",
-    )
-    if outcome["status"] != "succeeded":
-        failure = Failure.from_outcome_error(outcome["error"] or {})
-        retire = bool(outcome.get("retire")) and failure.reason == "cuda_error"
-        res = _fail(rt, job, gen["id"], failure, jlog)
-        return JobResult(res.status, failure, retire)
+    return _generate_images(rt, job, gen, reference, progress, jlog)
 
-    result = outcome["result"]
-    webp: bytes = outcome["imageWebp"]
-    _safe_progress(progress, "uploading", jlog)
-    ikey = policy.image_key(gen["user_id"], gen["character_id"], gen["id"], 0)
-    tkey = policy.thumb_key(gen["user_id"], gen["character_id"], gen["id"], 0)
-    try:
-        thumb, _, _ = make_thumbnail(webp)
-        rt.storage.put(ikey, webp, "image/webp")
-        rt.storage.put(tkey, thumb, "image/webp")
-    except StorageError as exc:
-        jlog.warning("upload_failed", error=str(exc))
-        return _fail(rt, job, gen["id"], policy.storage_failure("upload_failed"), jlog)
 
-    arcface = (result.get("scores") or {}).get("arcface")
-    image_row = {
-        "position": 0,
-        "seed": int(result["seed"]),
-        "storage_key": ikey,
-        "thumb_key": tkey,
-        "width": int(result["image"]["width"]),
-        "height": int(result["image"]["height"]),
-        "face_detected": bool(result["faceDetected"]),
-        "arcface_score": float(arcface) if arcface is not None else None,
-    }
-    timings = result["timings"]
-    stats = {
-        "runMs": int(timings["runMs"]),
-        "coldStartMs": int(timings["coldStartMs"]),
-        "gpuType": rt.gpu_type,
-        "jobResult": {
-            "generationId": str(gen["id"]),
-            "storageKey": ikey,
-            "thumbKey": tkey,
+def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], reference: bytes,
+                     progress: ProgressWriter, jlog: Any) -> JobResult:
+    """Make the generation's missing images, one run_job call each (seed + position), in order.
+
+    Each image is uploaded and saved as soon as it is made (save_image also refreshes the job lock),
+    so a retry or a crash resumes from the saved positions. The loop stops at the first failure:
+    retryable with attempts left -> waiting (saved images kept); else >= 1 image -> succeeded with
+    the error recorded (partial); else failed as before.
+    """
+    method = str(gen.get("face_method") or "")
+    if method in rt.disabled_face_methods:  # per-method kill switch, before any GPU work
+        return _fail(rt, job, gen["id"], policy.method_disabled_failure(method), jlog)
+    n = max(1, int(gen.get("num_images") or 1))
+    saved = rt.repo.saved_images(gen["id"])
+    todo = [i for i in range(n) if i not in saved]
+    rows: dict[int, dict[str, Any]] = {i: dict(r) for i, r in saved.items() if i < n}
+    made = len(rows)
+    run_ms = 0
+    cold = rt.cold_start_ms
+    last: dict[str, Any] | None = None
+    failure: Failure | None = None
+    failed_at: int | None = None
+    retire = False
+    if todo:
+        _safe_progress(progress, "loading_model", jlog)  # models are already resident; this is the hand-off to the GPU
+    if saved:
+        jlog.info("job_resumed", saved=sorted(saved), todo=todo)
+
+    for i in todo:
+        k = made  # bound now (the lambda below must not see a later value)
+        outcome = run_job(
+            policy.build_request(gen),
+            reference,
+            engine=rt.engine,
+            faces=rt.faces,
+            request_id=job.get("request_id") or str(job["id"]),
+            cold_start_ms=cold,
+            gpu_type=rt.gpu_type,
+            deadline=Deadline(rt.deadline_s),  # the soft deadline is per image
+            # run_job reports "done" before we upload; the worker writes done itself in finish_success.
+            on_stage=lambda stage, p, k=k: None if stage == "done" else progress(*policy.image_progress(stage, p, k, n)),
+            rate_usd_s=Decimal(0),
+            pipeline="local",
+            image_index=i,
+        )
+        cold = 0
+        if outcome["status"] != "succeeded":
+            failure = Failure.from_outcome_error(outcome["error"] or {})
+            retire = bool(outcome.get("retire")) and failure.reason == "cuda_error"
+            failed_at = i
+            break
+
+        result = outcome["result"]
+        webp: bytes = outcome["imageWebp"]
+        up_stage, up_p = policy.image_progress("uploading", 0, k, n)  # "generating" except on the last image
+        _safe_progress(progress, up_stage, jlog, up_p)
+        ikey = policy.image_key(gen["user_id"], gen["character_id"], gen["id"], i)
+        tkey = policy.thumb_key(gen["user_id"], gen["character_id"], gen["id"], i)
+        try:
+            thumb, _, _ = make_thumbnail(webp)
+            rt.storage.put(ikey, webp, "image/webp")
+            rt.storage.put(tkey, thumb, "image/webp")
+        except StorageError as exc:
+            jlog.warning("upload_failed", error=str(exc), position=i)
+            failure, failed_at = policy.storage_failure("upload_failed"), i
+            break
+
+        arcface = (result.get("scores") or {}).get("arcface")
+        row = {
+            "position": i,
             "seed": int(result["seed"]),
-            "faceDetected": bool(result["faceDetected"]),
-            "arcface": image_row["arcface_score"],
-            "runMs": int(timings["runMs"]),
-            "stagesMs": timings.get("stagesMs") or {},
-            "warnings": list(result.get("warnings") or []),
-            "diagnostics": dict(result.get("diagnostics") or {}),
-        },
-    }
-    rt.repo.finish_success(job, gen, image_row, stats)
+            "storage_key": ikey,
+            "thumb_key": tkey,
+            "width": int(result["image"]["width"]),
+            "height": int(result["image"]["height"]),
+            "face_detected": bool(result["faceDetected"]),
+            "arcface_score": float(arcface) if arcface is not None else None,
+        }
+        try:
+            rt.repo.save_image(job, gen["id"], row)  # heartbeat + insert
+        except LostLock:
+            raise  # canceled or reset while we ran: nothing of ours to write (run_loop)
+        except Exception as exc:  # noqa: BLE001 - a DB error here follows the partial rule like any failure
+            jlog.warning("image_save_failed", error=type(exc).__name__, position=i)
+            failure, failed_at = policy.worker_failure(), i
+            break
+        rows[i] = row
+        made += 1
+        run_ms += int(result["timings"]["runMs"])
+        last = result
+        jlog.info("image_saved", position=i, of=n, runMs=int(result["timings"]["runMs"]), arcface=row["arcface_score"],
+                  faceDetected=row["face_detected"])
+
+    if failure is not None:
+        decision = policy.decide_retry(failure, int(job.get("attempts") or 0), int(job.get("max_attempts") or 3))
+        if decision.retry or made == 0:
+            res = _fail(rt, job, gen["id"], failure, jlog)
+            return JobResult(res.status, failure, retire)
+
+    partial = policy.partial_failure(failure, made, n) if failure is not None else None
+    stats = _success_stats(rt, gen, rows, last, run_ms, rt.cold_start_ms if last is not None else 0,
+                           None if failure is None else {"position": failed_at, "code": failure.code,
+                                                         "reason": failure.reason})
+    rt.repo.finish_success(job, gen, stats, partial)
     rt.cold_start_ms = 0  # only the first job after startup pays the model load
     rt.stats["succeeded"] += 1
-    jlog.info("job_succeeded", durationMs=stats["runMs"], arcface=image_row["arcface_score"],
-              faceDetected=image_row["face_detected"], peakVramMb=stats["jobResult"]["diagnostics"].get("peakVramMb"))
+    best = max((r["arcface_score"] for r in rows.values() if r["arcface_score"] is not None), default=None)
+    jlog.info("job_succeeded", durationMs=stats["runMs"], images=made, of=n, bestArcface=best,
+              partial=partial.code if partial else None,
+              peakVramMb=stats["jobResult"]["diagnostics"].get("peakVramMb"))
+    if partial is not None:
+        return JobResult("succeeded", partial, retire)
     return JobResult("succeeded")
 
 
-def _safe_progress(progress: ProgressWriter, stage: str, jlog: Any) -> None:
+def _success_stats(rt: Runtime, gen: dict[str, Any], rows: dict[int, dict[str, Any]], last: dict[str, Any] | None,
+                   run_ms: int, cold_ms: int, failed: dict[str, Any] | None) -> dict[str, Any]:
+    """jobs.result: today's top-level keys (from the lowest-position image) plus images[] and failed."""
+    first = rows[min(rows)]
+    timings = (last or {}).get("timings") or {}
+    images = [
+        {"position": p, "seed": int(r["seed"]), "storageKey": r["storage_key"], "thumbKey": r["thumb_key"],
+         "faceDetected": bool(r["face_detected"]),
+         "arcface": float(r["arcface_score"]) if r["arcface_score"] is not None else None}
+        for p, r in sorted(rows.items())
+    ]
+    return {
+        "runMs": int(run_ms),
+        "coldStartMs": int(cold_ms),
+        "gpuType": rt.gpu_type,
+        "jobResult": {
+            "generationId": str(gen["id"]),
+            "storageKey": first["storage_key"],
+            "thumbKey": first["thumb_key"],
+            "seed": int(first["seed"]),
+            "faceDetected": bool(first["face_detected"]),
+            "arcface": float(first["arcface_score"]) if first["arcface_score"] is not None else None,
+            "runMs": int(run_ms),
+            "stagesMs": timings.get("stagesMs") or {},
+            "warnings": list((last or {}).get("warnings") or []),
+            "diagnostics": dict((last or {}).get("diagnostics") or {}),
+            "images": images,
+            "failed": failed,
+        },
+    }
+
+
+def _safe_progress(progress: ProgressWriter, stage: str, jlog: Any, p: int = 0) -> None:
     try:
-        progress.update(stage)
+        progress.update(stage, p)
     except Exception as exc:  # noqa: BLE001 - a progress write never fails a job
         jlog.warning("progress_write_failed", stage=stage, error=type(exc).__name__)
 
@@ -317,7 +398,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--job-id", default=None, help="only claim this job id (testing)")
     p.add_argument("--schema", default="public", help=argparse.SUPPRESS)  # throwaway test schema only
     p.add_argument("--no-wait-tables", action="store_true", help="exit instead of waiting when tables are missing")
+    p.add_argument("--disable-face-method", action="append", choices=list(DISABLEABLE_FACE_METHODS),
+                   default=_env_disabled_face_methods(), dest="disabled_face_methods",
+                   help="fail jobs of this face method at once, before any GPU work (repeatable; "
+                        "default: env CLIPCART_DISABLED_FACE_METHODS, a comma list)")
     return p
+
+
+DISABLEABLE_FACE_METHODS = ("prompt_only",)
+
+
+def _env_disabled_face_methods() -> list[str]:
+    raw = os.environ.get("CLIPCART_DISABLED_FACE_METHODS", "")
+    names = [x.strip() for x in raw.split(",") if x.strip()]
+    unknown = [x for x in names if x not in DISABLEABLE_FACE_METHODS]
+    if unknown:
+        raise SystemExit(f"CLIPCART_DISABLED_FACE_METHODS: unknown face method(s) {unknown}; "
+                         f"allowed: {list(DISABLEABLE_FACE_METHODS)}")
+    return names
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -361,8 +459,9 @@ def main(argv: list[str] | None = None) -> int:
 
     engine, faces, load_ms = load_models(args.offload)
     rt = Runtime(repo=repo, storage=S3Storage.from_settings(settings), engine=engine, faces=faces,
-                 cold_start_ms=load_ms, deadline_s=args.deadline_seconds)
-    log.info("worker_ready", workerId=settings.worker_id)
+                 cold_start_ms=load_ms, deadline_s=args.deadline_seconds,
+                 disabled_face_methods=frozenset(args.disabled_face_methods or ()))
+    log.info("worker_ready", workerId=settings.worker_id, disabledFaceMethods=sorted(rt.disabled_face_methods))
     try:
         code = run_loop(rt, stop, poll_s=args.poll_seconds, once=args.once, max_jobs=args.max_jobs, reconnect=new_repo)
     except KeyboardInterrupt:

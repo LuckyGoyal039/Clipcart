@@ -103,6 +103,14 @@ export type Generation = {
   completedAt: string | null;
 };
 
+export type FaceMethod = Generation["faceMethod"];
+export const FACE_METHOD_LABEL: Record<FaceMethod, string> = {
+  instantid: "InstantID",
+  prompt_only: "Prompt only",
+  lora: "LoRA",
+  lora_instantid: "LoRA + InstantID",
+};
+
 export type Page<T> = { data: T[]; nextCursor: string | null };
 
 export type Problem = {
