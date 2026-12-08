@@ -24,7 +24,7 @@ export function RunMeta({ run }: { run: BenchmarkRun }) {
         {items.map(([k, v, id]) => (
           <div key={k} className="min-w-0">
             <dt className="text-label uppercase text-muted">{k}</dt>
-            <dd className="mt-0.5 break-words font-mono text-caption text-fg" data-testid={id ? `run-${id}` : undefined}>
+            <dd className="mt-0.5 break-all font-mono text-caption text-fg" data-testid={id ? `run-${id}` : undefined}>
               {v}
             </dd>
           </div>

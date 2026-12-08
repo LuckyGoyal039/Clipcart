@@ -8,23 +8,24 @@ import { costBasisText, settingsText } from "@/lib/leaderboard/view";
 
 function Section({ icon: Icon, title, children, id, wide }: { icon: typeof Users; title: string; children: ReactNode; id: string; wide?: boolean }) {
   return (
-    <Card padding="lg" className={wide ? "space-y-3 md:col-span-2" : "space-y-3"} testId={`method-${id}`}>
+    <Card padding="lg" className={wide ? "min-w-0 space-y-3 md:col-span-2" : "min-w-0 space-y-3"} testId={`method-${id}`}>
       <h3 className="flex items-center gap-2 text-h3">
         <Icon aria-hidden className="h-4 w-4 text-accent" />
         {title}
       </h3>
-      <div className="space-y-2.5 text-body text-muted">{children}</div>
+      {/* anywhere: a long unbroken value (a GPU name, a cost basis) wraps instead of widening the page */}
+      <div className="space-y-2.5 text-body text-muted [overflow-wrap:anywhere]">{children}</div>
     </Card>
   );
 }
 
 function Facts({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-surface-2 p-3 text-caption">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-xl bg-surface-2 p-3 text-caption">
       {items.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-muted">{k}</dt>
-          <dd className="font-mono tabular-nums text-fg">{v}</dd>
+          <dd className="min-w-0 break-all font-mono tabular-nums text-fg">{v}</dd>
         </div>
       ))}
     </dl>
@@ -35,7 +36,7 @@ function Facts({ items }: { items: [string, ReactNode][] }) {
 export function Methodology({ run }: { run: BenchmarkRun | null }) {
   const th = run?.threshold;
   return (
-    <div className="grid gap-4 md:grid-cols-2" data-testid="methodology">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="methodology">
       <Section icon={Users} title="Who is in the test" id="subjects">
         <p>
           Only <strong className="font-medium text-fg">synthetic people</strong> (made with SDXL, each photo its own render) or people who gave{" "}

@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import { chartColor, type ChartSeries } from "../chart-card/chart-card";
+import { axisPercent } from "./interval-bar";
 
 export type IntervalPoint = { series: string; value: number | null; ci?: readonly [number, number] | null };
 export type IntervalGroup = { key: string; label: string; points: IntervalPoint[] };
@@ -20,7 +21,6 @@ export type IntervalChartProps = Omit<ComponentProps<"div">, "children"> &
   className?: string;
 };
 
-const clamp = (v: number) => Math.max(0, Math.min(100, v));
 
 /**
  * Dot-and-whisker chart body: one row per group (category), one mark per series (method), on a
@@ -30,9 +30,9 @@ const clamp = (v: number) => Math.max(0, Math.min(100, v));
  */
 export function IntervalChart({ groups, series, domain, ticks, format = (v) => String(v), marker, className, testId, ...rest }: IntervalChartProps) {
   const [lo, hi] = domain;
-  const span = hi - lo || 1;
-  const at = (v: number) => clamp(((v - lo) / span) * 100);
-  const axis = ticks ?? Array.from({ length: 5 }, (_, i) => lo + (span * i) / 4);
+  const at = (v: number) => axisPercent(v, lo, hi);
+  const span = Number.isFinite(hi - lo) && hi !== lo ? hi - lo : 1;
+  const axis = (ticks ?? Array.from({ length: 5 }, (_, i) => lo + (span * i) / 4)).filter((t) => Number.isFinite(t));
   const colorOf = new Map(series.map((s) => [s.key, chartColor(s.color)]));
   return (
     <div aria-hidden {...testIdAttr(testId)} {...rest} className={cn("grid grid-cols-[minmax(4.5rem,7rem)_1fr] gap-x-3 text-caption", className)}>
@@ -49,7 +49,7 @@ export function IntervalChart({ groups, series, domain, ticks, format = (v) => S
               const color = colorOf.get(s.key)!;
               return (
                 <div key={s.key} className="relative h-2.5" data-series={s.key}>
-                  {p?.ci && (
+                  {p?.ci && Number.isFinite(p.ci[0]) && Number.isFinite(p.ci[1]) && (
                     <span
                       className="absolute top-1/2 h-0.5 -translate-y-1/2"
                       style={{ left: `${at(p.ci[0])}%`, width: `${Math.max(0.4, at(p.ci[1]) - at(p.ci[0]))}%`, background: color }}

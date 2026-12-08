@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { Stack } from "../_story/helpers";
-import { IntervalBar, IntervalCell } from "./interval-bar";
+import { axisPercent, IntervalBar, IntervalCell } from "./interval-bar";
 
 const meta = {
   title: "Data/IntervalBar",
@@ -50,4 +50,23 @@ export const Cell: Story = {
       <IntervalCell value="94%" interval="81–100%" bar={<IntervalBar value={0.94} ci={[0.81, 1]} color={1} />} />
     </div>
   ),
+};
+
+/** Broken inputs never put NaN into a style: huge values clamp, an infinite axis falls back. */
+export const Extremes: Story = {
+  render: () => (
+    <Stack>
+      <IntervalBar value={1e308} ci={[-1e308, 1e308]} color={1} />
+      <IntervalBar value={0.5} ci={[0.2, 0.8]} domain={[0, Number.POSITIVE_INFINITY]} color={2} />
+      <IntervalBar value={Number.NaN} ci={[Number.NaN, 1]} ticks={[{ value: Number.NaN }]} />
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const styled = Array.from(canvasElement.querySelectorAll<HTMLElement>("[style]"));
+    await expect(styled.length).toBeGreaterThan(0);
+    for (const el of styled) await expect(el.getAttribute("style")).not.toMatch(/NaN|Infinity/);
+    await expect(axisPercent(1e308, 0, 1)).toBe(100);
+    await expect(axisPercent(-1e308, 0, 1)).toBe(0);
+    await expect(axisPercent(0.5, 0, Number.POSITIVE_INFINITY)).toBe(50);
+  },
 };

@@ -28,8 +28,8 @@ export function SampleGrid({ matrix }: { matrix: SampleMatrix }) {
       {matrix.rows.map((row) => (
         <li key={row.category} data-testid={`samples-${row.category}`}>
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h3 className="text-body font-medium text-fg">{row.label}</h3>
-            <span className="font-mono text-caption text-muted">
+            <h3 className="min-w-0 break-words text-body font-medium text-fg">{row.label}</h3>
+            <span className="min-w-0 break-all font-mono text-caption text-muted">
               {row.subjectCode} · {row.promptId}
             </span>
           </div>

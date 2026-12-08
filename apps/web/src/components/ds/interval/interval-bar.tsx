@@ -25,7 +25,14 @@ export type IntervalBarProps = Omit<ComponentProps<"div">, "children" | "color">
   className?: string;
 };
 
-const clamp = (v: number) => Math.max(0, Math.min(100, v));
+/** Percent along the axis, clamped to the track; never NaN (a broken axis or value lands at 0). */
+export function axisPercent(v: number, lo: number, hi: number): number {
+  const span = hi - lo;
+  const x = ((v - lo) / (Number.isFinite(span) && span !== 0 ? span : 1)) * 100;
+  return Number.isFinite(x) ? Math.max(0, Math.min(100, x)) : v > lo ? 100 : 0;
+}
+
+const finite = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
 
 /**
  * A compact value-with-interval mark for table cells: a whisker from low to high and a dot at the
@@ -34,25 +41,24 @@ const clamp = (v: number) => Math.max(0, Math.min(100, v));
  */
 export function IntervalBar({ value, ci, domain = [0, 1], color, ticks = [], zero, label, className, testId, ...rest }: IntervalBarProps) {
   const [lo, hi] = domain;
-  const span = hi - lo || 1;
-  const at = (v: number) => clamp(((v - lo) / span) * 100);
+  const at = (v: number) => axisPercent(v, lo, hi);
   const fill = color ? chartColor(color) : "var(--accent)";
   const a11y = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": true as const };
   return (
     <div {...a11y} {...testIdAttr(testId)} {...rest} className={cn("relative h-3 w-full min-w-16", className)}>
       <span className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-surface-2 ring-1 ring-inset ring-line" />
       {zero && lo < 0 && hi > 0 && <span className="absolute top-0 h-3 w-px bg-line-control" style={{ left: `${at(0)}%` }} />}
-      {ticks.map((t) => (
+      {ticks.filter((t) => finite(t.value)).map((t) => (
         <span key={t.value} title={t.label} className="absolute top-0 h-3 w-px bg-line-control" style={{ left: `${at(t.value)}%` }} />
       ))}
-      {ci && (
+      {ci && finite(ci[0]) && finite(ci[1]) && (
         <span
           data-part="whisker"
           className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full opacity-45"
           style={{ left: `${at(ci[0])}%`, width: `${Math.max(0.5, at(ci[1]) - at(ci[0]))}%`, background: fill }}
         />
       )}
-      {value != null && Number.isFinite(value) && (
+      {finite(value) && (
         <span
           data-part="dot"
           className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface"

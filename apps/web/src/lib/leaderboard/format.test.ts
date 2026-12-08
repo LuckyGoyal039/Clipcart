@@ -41,6 +41,12 @@ describe("numbers", () => {
     expect(signedRange(undefined)).toBe(DASH);
   });
 
+  it("never prints Infinity% for huge finite values (hostile round)", () => {
+    expect(pct(1e308)).toBe(DASH);
+    expect(pctRange([-1e308, 1e308])).toBe(DASH);
+    expect(signedPts(1e308)).toBe(DASH);
+  });
+
   it("fixed and range use a real minus sign", () => {
     expect(fixed(0.51612)).toBe("0.52");
     expect(range([0.4583, 0.5776])).toBe("0.46–0.58");

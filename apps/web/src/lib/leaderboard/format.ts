@@ -9,12 +9,12 @@ const ok = (v: number | null | undefined): v is number => typeof v === "number" 
 
 /** 0.9375 → "94%". */
 export function pct(v: number | null | undefined, digits = 0): string {
-  return ok(v) ? `${(v * 100).toFixed(digits)}%` : DASH;
+  return ok(v) && ok(v * 100) ? `${(v * 100).toFixed(digits)}%` : DASH;
 }
 
 /** [0.8125, 1] → "81–100%". */
 export function pctRange(ci: Ci | undefined, digits = 0): string {
-  return ci ? `${(ci[0] * 100).toFixed(digits)}–${(ci[1] * 100).toFixed(digits)}%` : DASH;
+  return ci && ok(ci[0] * 100) && ok(ci[1] * 100) ? `${(ci[0] * 100).toFixed(digits)}–${(ci[1] * 100).toFixed(digits)}%` : DASH;
 }
 
 /** 0.51612 → "0.52". */
@@ -24,7 +24,7 @@ export function fixed(v: number | null | undefined, digits = 2): string {
 
 /** [0.458, 0.578] → "0.46–0.58" (a minus sign, not a hyphen, for negatives). */
 export function range(ci: Ci | undefined, digits = 2): string {
-  if (!ci) return DASH;
+  if (!ci || !ok(ci[0]) || !ok(ci[1])) return DASH;
   return `${minus(ci[0].toFixed(digits))}–${minus(ci[1].toFixed(digits))}`;
 }
 
@@ -40,7 +40,7 @@ export function signed(v: number | null | undefined, digits = 2): string {
 
 /** A difference of two rates in percentage points: 0.9375 → "+94 pts". */
 export function signedPts(v: number | null | undefined, digits = 0): string {
-  return ok(v) ? `${signed(v * 100, digits)} pts` : DASH;
+  return ok(v) && ok(v * 100) ? `${signed(v * 100, digits)} pts` : DASH;
 }
 
 /** Signed CI of a rate difference in points: [0.81, 1] → "+81 to +100". */
