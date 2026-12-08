@@ -3,7 +3,7 @@ import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { activeNavId, type NavConfig, type NavItem } from "@/lib/ui-config/nav";
 import { Drawer } from "../drawer/drawer";
 import { IconButton } from "../icon-button/icon-button";

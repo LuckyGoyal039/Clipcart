@@ -1,7 +1,7 @@
 "use client";
 import { Popover as P } from "radix-ui";
 import type { ReactElement, ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 
 export type PopoverProps = {
   /** One focusable element that opens the popover. */

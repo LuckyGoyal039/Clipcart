@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import type { ReactElement, ReactNode, RefObject } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { overlayClass, useReturnFocus } from "../dialog/dialog";
 
 export const drawerVariants = cva(

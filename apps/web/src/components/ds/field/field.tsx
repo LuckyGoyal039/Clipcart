@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useId, type ComponentProps, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
 type FieldCtx = { id: string; describedBy?: string; invalid: boolean; required: boolean; disabled: boolean };

@@ -2,7 +2,7 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { Alert } from "../alert/alert";
 import { Button } from "../button/button";
 import { EmptyState, type EmptyStateConfig } from "../empty-state/empty-state";

@@ -1,6 +1,6 @@
 "use client";
 import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import type { Option, SlotProps } from "../_internal/types";
 import { useRovingRadio } from "./use-roving-radio";

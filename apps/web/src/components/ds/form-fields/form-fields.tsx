@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { Field } from "../field/field";
 import { Input } from "../input/input";
 import { SegmentedControl } from "../segmented-control/segmented-control";

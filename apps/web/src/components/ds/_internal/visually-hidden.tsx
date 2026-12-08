@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 
 /** Hidden on screen, still read by screen readers. */
 export function VisuallyHidden({ className, ...rest }: ComponentProps<"span">) {

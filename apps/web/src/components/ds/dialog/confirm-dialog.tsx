@@ -1,7 +1,7 @@
 "use client";
 import { AlertDialog as A } from "radix-ui";
 import { useState, type ReactElement, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { buttonVariants } from "../button/button";
 import { Spinner } from "../spinner/spinner";
 import { dialogVariants, overlayClass, useReturnFocus } from "./dialog";

@@ -1,7 +1,7 @@
 "use client";
 import { cva, type VariantProps } from "class-variance-authority";
 import { useState, type ComponentProps } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
 export const avatarVariants = cva("relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-surface-2 font-medium text-fg", {

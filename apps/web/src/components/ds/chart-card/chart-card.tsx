@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { Alert } from "../alert/alert";
 import { Skeleton } from "../skeleton/skeleton";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";

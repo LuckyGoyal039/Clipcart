@@ -1,6 +1,6 @@
 "use client";
 import { Moon, Sun } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { setTheme, useTheme } from "@/lib/theme";
 import { testIdAttr } from "../_internal/test-id";
 

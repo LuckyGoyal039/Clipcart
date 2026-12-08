@@ -3,7 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { DropdownMenu as M } from "radix-ui";
 import { useRef, type ReactElement } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 
 export type MenuItem =
   | {

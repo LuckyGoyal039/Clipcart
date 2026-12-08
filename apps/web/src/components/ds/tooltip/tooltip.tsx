@@ -1,7 +1,7 @@
 "use client";
 import { Tooltip as T } from "radix-ui";
 import type { ReactElement, ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 
 export type TooltipProps = {
   /** Supplementary text. Never put the only copy of important information here (touch users never see it). */

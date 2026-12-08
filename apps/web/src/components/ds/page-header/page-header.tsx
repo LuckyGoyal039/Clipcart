@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { Breadcrumbs, type Crumb } from "../breadcrumbs/breadcrumbs";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 

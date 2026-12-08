@@ -1,7 +1,7 @@
 "use client";
 import { ImagePlus, RotateCcw, X } from "lucide-react";
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { IconButton } from "../icon-button/icon-button";
 import { ImageFrame } from "../image-frame/image-frame";
 import { Progress } from "../progress/progress";

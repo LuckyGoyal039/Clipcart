@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { buttonVariants } from "../button/button";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import { Spinner } from "../spinner/spinner";

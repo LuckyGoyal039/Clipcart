@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useRef, type ReactElement, type ReactNode, type RefObject } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 
 export const dialogVariants = cva(
   "fixed left-1/2 top-1/2 z-modal flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-surface-raised text-fg shadow-overlay focus-visible:outline-none animate-pop-in",

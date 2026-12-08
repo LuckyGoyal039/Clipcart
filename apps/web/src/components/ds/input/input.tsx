@@ -2,7 +2,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { useFieldControl } from "../field/field";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 

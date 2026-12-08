@@ -1,6 +1,6 @@
 "use client";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { Button } from "../button/button";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import { pageWindow } from "./page-window";

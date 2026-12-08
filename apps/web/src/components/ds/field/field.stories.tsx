@@ -41,6 +41,8 @@ export const States: Story = {
     await expect(c.getByLabelText("With error")).toHaveAccessibleDescription("Name is required.");
     await expect(c.getByLabelText("Disabled")).toBeDisabled();
     await expect(c.getByLabelText("Hidden label")).toBeInTheDocument();
+    // The label keeps the 12px label size next to its colour (regression: twMerge dropped text-label).
+    await expect(getComputedStyle(c.getByText("With error")).fontSize).toBe("12px");
   },
 };
 

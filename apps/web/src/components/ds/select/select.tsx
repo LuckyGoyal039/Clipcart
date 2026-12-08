@@ -1,7 +1,7 @@
 "use client";
 import { ChevronDown } from "lucide-react";
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { useFieldControl } from "../field/field";
 import { controlVariants } from "../input/input";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";

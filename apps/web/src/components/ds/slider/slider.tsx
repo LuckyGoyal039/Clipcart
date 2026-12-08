@@ -1,7 +1,7 @@
 "use client";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { useId } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "../_internal/cn";
 import { labelClass } from "../field/field";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
