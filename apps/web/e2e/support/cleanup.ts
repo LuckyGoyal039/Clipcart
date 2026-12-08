@@ -23,6 +23,10 @@ export async function deleteTestUsers(emails?: string[]): Promise<number> {
       update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
       where status = 'waiting' and payload->>'generationId' in (
         select id::text from generations where user_id in ${sql(ids)})`;
+    // M4: their waiting LoRA trainings too (a training job names its user in the payload).
+    await sql`
+      update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
+      where status = 'waiting' and type = 'train_lora' and payload->>'userId' in ${sql(ids)}`;
     for (const id of ids) {
       try {
         await deletePrefix(`u/${id}/`);
