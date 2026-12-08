@@ -77,8 +77,9 @@ test("train -> queued -> progress -> ready -> LoRA methods and the strength slid
   await page.getByTestId("method-lora").click();
   await page.getByTestId("advanced-toggle").click();
   await expect(page.getByTestId("lora-strength")).toBeVisible();
-  await expect(page.getByTestId("identity-fieldset")).toBeDisabled();
+  // a <fieldset disabled> is not "disabled" to Playwright itself; its slider is
+  await expect(page.locator("#identity")).toBeDisabled();
   await page.getByTestId("method-lora_instantid").click();
-  await expect(page.getByTestId("identity-fieldset")).toBeEnabled();
+  await expect(page.locator("#identity")).toBeEnabled();
   await expect(page.getByTestId("lora-strength")).toBeVisible();
 });
