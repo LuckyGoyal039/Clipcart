@@ -1,5 +1,5 @@
 "use client";
-import { Images, LogOut, Sparkles, Users } from "lucide-react";
+import { Images, LogOut, Sparkles, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/characters", label: "Characters", icon: Users },
   { href: "/create", label: "Create", icon: Sparkles },
   { href: "/gallery", label: "Gallery", icon: Images },
+  { href: "/account", label: "Account", icon: UserRound },
 ];
 
 export function AppShell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {

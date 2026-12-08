@@ -134,3 +134,9 @@ export type WorkerStatus = {
   lastSeenAt: string | null;
 };
 
+/** DELETE /api/v1/account (200) */
+export type DeleteAccountResponse = {
+  deleted: { characters: number; photos: number; generations: number; images: number; jobs: number; objects: number };
+  filesPending: boolean;
+  message?: string;
+};
