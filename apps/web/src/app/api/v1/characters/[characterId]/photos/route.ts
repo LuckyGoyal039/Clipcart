@@ -1,6 +1,6 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { characterPhotos } from "@/db/schema";
-import { getOwnedCharacter, serializePhoto } from "@/server/characters";
+import { getOwnedCharacter, serializePhotos } from "@/server/characters";
 import { db } from "@/server/db";
 import { authed, json, uuidParam } from "@/server/http";
 
@@ -11,5 +11,5 @@ export const GET = authed(async ({ user, params }) => {
     .from(characterPhotos)
     .where(and(eq(characterPhotos.characterId, c.id), ne(characterPhotos.status, "pending_upload")))
     .orderBy(asc(characterPhotos.createdAt), asc(characterPhotos.id));
-  return json({ data: await Promise.all(rows.map(serializePhoto)) });
+  return json({ data: await serializePhotos(c.id, rows) });
 });

@@ -96,7 +96,9 @@ def connect_light(url: str, application_name: str = "clipcart-modal-light") -> A
 
 class QueueOps(PgRepo):
     def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public") -> None:
-        super().__init__(conn, worker_id or modal_worker_id(), schema)
+        # Generate jobs only: the cloud worker's ledger kind, runnable count and sweep are generate-only,
+        # and photo checks (analyze_photos) run on the CPU analyzer, never on a paid GPU.
+        super().__init__(conn, worker_id or modal_worker_id(), schema, types=("generate",))
 
     def runnable_count(self) -> int:
         row = self.conn.execute(RUNNABLE_SQL).fetchone()
