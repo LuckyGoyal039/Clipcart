@@ -116,3 +116,29 @@ def small_config():
 @pytest.fixture
 def bench(monkeypatch, tmp_path, bench_set):
     return benchcli.make_bench(monkeypatch, tmp_path, bench_set)
+
+
+# ------------------------------------------------------------------ a finished fake run (hostile tester 3's tests)
+@pytest.fixture(scope="session")
+def h3_run3_template(tmp_path_factory, bench_set):
+    """3 synthetic subjects x closeup/profile x seed 1001 x 2 methods = 12 images, made once."""
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+
+    tmp = tmp_path_factory.mktemp("h3run3")
+    out, errs = io.StringIO(), io.StringIO()
+    with pytest.MonkeyPatch.context() as mp, redirect_stdout(out), redirect_stderr(errs):
+        b = benchcli.make_bench(mp, tmp, bench_set)
+        code = b.main(["run", "--mode", "smoke", "--name", "e2e-bench-h3", "--no-warmup",
+                       "--subjects", "S01", "S02", "S03"])
+    assert code == 0, errs.getvalue()
+    return {"dir": b.home / "runs" / "e2e-bench-h3", "stdout": out.getvalue(), "stderr": errs.getvalue()}
+
+
+@pytest.fixture
+def run3(h3_run3_template, tmp_path):
+    import shutil
+
+    d = tmp_path / "e2e-bench-h3"
+    shutil.copytree(h3_run3_template["dir"], d)
+    return d
