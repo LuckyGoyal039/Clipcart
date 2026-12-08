@@ -44,7 +44,7 @@ export function CharacterReadiness({ character, onReanalyzed }: { character: Cha
         tone={status.tone}
         size="md"
         icon={readiness.state === "analyzing" ? Loader2 : readiness.state === "ready" ? CheckCircle2 : AlertTriangle}
-        spin={readiness.state === "analyzing"}
+        iconMotion={readiness.state === "analyzing" ? "spin" : undefined}
         testId="readiness-state"
         data-state={readiness.state}
       >

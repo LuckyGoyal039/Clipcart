@@ -1,5 +1,6 @@
 "use client";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { Button } from "../button/button";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
@@ -16,12 +17,12 @@ export type PaginationProps = TestIdProp & {
 };
 
 /** Numbered pages with Previous / Next. The current page has aria-current="page". */
-export function Pagination({ page, pageCount, onPageChange, siblings = 1, label = "Pagination", className, testId }: PaginationProps) {
+export function Pagination({ page, pageCount, onPageChange, siblings = 1, label = "Pagination", className, testId, ...rest }: PaginationProps & Omit<ComponentProps<"nav">, keyof PaginationProps>) {
   if (pageCount <= 1) return null;
   const cur = Math.min(Math.max(1, page), pageCount);
   const item = "inline-grid h-9 min-w-9 place-items-center rounded-lg px-2 text-sm font-mono tabular-nums transition-colors focus-ring";
   return (
-    <nav aria-label={label} className={cn("flex items-center justify-center gap-1", className)} {...testIdAttr(testId)}>
+    <nav aria-label={label} {...testIdAttr(testId)} {...rest} className={cn("flex items-center justify-center gap-1", className)}>
       <Button variant="ghost" size="sm" leadingIcon={ChevronLeft} disabled={cur <= 1} onClick={() => onPageChange(cur - 1)} aria-label="Previous page">
         <span className="hidden sm:inline">Previous</span>
       </Button>
@@ -65,9 +66,9 @@ export type LoadMoreProps = TestIdProp & {
 };
 
 /** "Load more" for cursor-paged lists (the gallery). The count line is a polite live region. */
-export function LoadMore({ shown, total, hasMore, loading, onLoadMore, noun = "items", className, testId }: LoadMoreProps) {
+export function LoadMore({ shown, total, hasMore, loading, onLoadMore, noun = "items", className, testId, ...rest }: LoadMoreProps & Omit<ComponentProps<"div">, keyof LoadMoreProps>) {
   return (
-    <div className={cn("flex flex-col items-center gap-2", className)} {...testIdAttr(testId)}>
+    <div {...testIdAttr(testId)} {...rest} className={cn("flex flex-col items-center gap-2", className)}>
       <p aria-live="polite" className="text-caption text-muted">
         Showing {shown}
         {total != null ? ` of ${total}` : ""} {noun}

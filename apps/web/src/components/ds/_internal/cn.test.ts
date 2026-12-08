@@ -12,4 +12,15 @@ describe("ds cn()", () => {
     expect(cn("rounded-card", "rounded-pill")).toBe("rounded-pill");
     expect(cn("shadow-card", "shadow-overlay")).toBe("shadow-overlay");
   });
+  it("merges the z-index, duration, easing and animation tokens (caller className wins)", () => {
+    expect(cn("z-tooltip", "z-modal")).toBe("z-modal");
+    expect(cn("z-modal", "z-10")).toBe("z-10");
+    expect(cn("z-10", "z-popover")).toBe("z-popover");
+    expect(cn("duration-fast", "duration-base")).toBe("duration-base");
+    expect(cn("duration-slow", "duration-300")).toBe("duration-300");
+    expect(cn("ease-standard", "ease-exit")).toBe("ease-exit");
+    expect(cn("ease-in", "ease-emphasized")).toBe("ease-emphasized");
+    expect(cn("animate-pop-in", "animate-none")).toBe("animate-none");
+    expect(cn("animate-spin", "animate-shimmer")).toBe("animate-shimmer");
+  });
 });

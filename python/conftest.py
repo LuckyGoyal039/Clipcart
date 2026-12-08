@@ -37,6 +37,7 @@ for _k, _v in {
 os.environ.pop("CLIPCART_ALLOW_PAID", None)
 
 import netguard  # noqa: E402  (core/tests is on pythonpath)
+import timeout_scale  # noqa: E402
 
 PYTHON_DIR = Path(__file__).resolve().parent
 REPO_DIR = PYTHON_DIR.parent
@@ -52,6 +53,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 def pytest_unconfigure(config: pytest.Config) -> None:
     netguard.uninstall()
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    timeout_scale.apply(items)  # CI sets CLIPCART_TIMEOUT_SCALE (slower runners); a no-op locally
 
 
 @pytest.fixture(autouse=True)

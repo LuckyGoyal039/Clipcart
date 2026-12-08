@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
@@ -13,9 +14,9 @@ export type FooterProps = TestIdProp & {
   className?: string;
 };
 
-export function Footer({ brand, links = [], note, className, testId }: FooterProps) {
+export function Footer({ brand, links = [], note, className, testId, ...rest }: FooterProps & Omit<ComponentProps<"footer">, keyof FooterProps>) {
   return (
-    <footer className={cn("border-t border-line px-page-x py-8 text-caption text-muted", className)} {...testIdAttr(testId)}>
+    <footer {...testIdAttr(testId)} {...rest} className={cn("border-t border-line px-page-x py-8 text-caption text-muted", className)}>
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">{brand}</div>
         {links.length > 0 && (

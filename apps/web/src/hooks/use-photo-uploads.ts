@@ -20,10 +20,12 @@ let seq = 0;
 
 export function usePhotoUploads() {
   const [items, setItems] = useState<UploadItem[]>([]);
-  // Latest items for the async callbacks below (they must not change identity on every render).
+  // Latest items for the callbacks and the unmount cleanup. Synced after each commit, because
+  // writing a ref during render is not allowed; every reader runs after a commit anyway.
   const itemsRef = useRef(items);
-  // eslint-disable-next-line react-hooks/refs
-  itemsRef.current = items;
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   const patch = useCallback((key: string, p: Partial<UploadItem>) => {
     setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...p } : x)));

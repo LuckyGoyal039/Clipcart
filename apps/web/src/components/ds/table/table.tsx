@@ -1,7 +1,7 @@
 "use client";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../_internal/cn";
 import { Alert } from "../alert/alert";
 import { Button } from "../button/button";
@@ -79,7 +79,8 @@ export function Table<T>({
   rowTestId,
   className,
   testId,
-}: TableProps<T>) {
+  ...rest
+}: TableProps<T> & Omit<ComponentProps<"div">, keyof TableProps<T>>) {
   const [innerSort, setInnerSort] = useState<SortState | undefined>(defaultSort);
   const sort = sortProp ?? innerSort;
   const sorted = useMemo(() => {
@@ -95,7 +96,7 @@ export function Table<T>({
 
   if (state === "error") {
     return (
-      <div className={className} {...testIdAttr(testId)}>
+      <div {...testIdAttr(testId)} {...rest} className={className}>
         <Alert
           tone="bad"
           title={`Couldn't load ${caption.toLowerCase()}`}
@@ -108,13 +109,16 @@ export function Table<T>({
   }
   if (state === "ready" && rows.length === 0) {
     return (
-      <div className={className} {...testIdAttr(testId)}>
+      <div {...testIdAttr(testId)} {...rest} className={className}>
         <EmptyState size="sm" title={empty?.title ?? `No ${caption.toLowerCase()} yet`} {...empty} />
       </div>
     );
   }
 
   const loading = state === "loading";
+  // The stretched row link must sit in a cell that is NOT position:sticky: a sticky cell becomes the
+  // containing block of the link's ::after, which would then cover only that cell.
+  const linkCol = Math.max(0, columns.findIndex((c) => !c.sticky));
   const alignOf = (c: Column<T>) => (c.align === "end" || (c.numeric && c.align !== "start") ? "text-right" : "text-left");
   const cellBase = (c: Column<T>) =>
     cn("px-3 py-2.5", alignOf(c), c.numeric && "font-mono tabular-nums", c.hideBelow && hideClass[c.hideBelow], c.sticky && "sticky left-0 z-raised bg-inherit", c.className);
@@ -164,15 +168,16 @@ export function Table<T>({
                   key={rowKey(row)}
                   data-testid={rowTestId?.(row)}
                   className={cn(
-                    "border-b border-line bg-bg transition-colors duration-fast hover:bg-surface-hover hover:[&_.text-subtle]:text-muted",
+                    "border-b border-line bg-bg transition-colors duration-fast hover:bg-surface-hover hover:[&_.text-subtle]:text-muted focus-within:[&_.text-subtle]:text-muted",
                     href && "relative cursor-pointer focus-within:bg-surface-hover",
                   )}
                 >
                   {columns.map((c, ci) => (
                     <td key={c.id} className={cellBase(c)}>
-                      {href && ci === 0 ? (
-                        // Stretched link: one real <a> per row, the ::after covers the whole row.
-                        <Link href={href} className="after:absolute after:inset-0 focus-visible:outline-none">
+                      {href && ci === linkCol ? (
+                        // Stretched link: one real <a> per row, the ::after covers the whole row
+                        // (z-raised so it also covers the sticky cells, which are z-raised too and earlier).
+                        <Link href={href} className="after:absolute after:inset-0 after:z-raised focus-visible:outline-none">
                           {c.cell(row, i)}
                         </Link>
                       ) : (
@@ -188,7 +193,7 @@ export function Table<T>({
   );
 
   return (
-    <div className={className} {...testIdAttr(testId)}>
+    <div {...testIdAttr(testId)} {...rest} className={className}>
       <div
         role="region"
         aria-label={caption}

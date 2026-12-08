@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { buttonVariants } from "../button/button";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
+import { busyButtonProps } from "../_internal/busy";
 import { Spinner } from "../spinner/spinner";
 
 export const iconButtonVariants = cva("px-0", {
@@ -32,6 +33,7 @@ export function IconButton({
   disabled,
   title,
   type = "button",
+  onClick,
   className,
   testId,
   ...rest
@@ -41,11 +43,11 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={title ?? label}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
+      disabled={disabled}
       className={cn(buttonVariants({ variant }), iconButtonVariants({ size }), className)}
       {...testIdAttr(testId)}
       {...rest}
+      {...busyButtonProps(!!loading, onClick)}
     >
       {loading ? <Spinner label="" /> : <Icon aria-hidden />}
     </button>

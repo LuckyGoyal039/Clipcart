@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { Breadcrumbs, type Crumb } from "../breadcrumbs/breadcrumbs";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
@@ -21,7 +22,19 @@ export type PageHeaderProps = TestIdProp &
   };
 
 /** The page's <h1> with optional breadcrumbs, a leading picture, a meta row and actions. One per page. */
-export function PageHeader({ title, subtitle, eyebrow, breadcrumbs, actions, leading, meta, className, slotProps, testId }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  subtitle,
+  eyebrow,
+  breadcrumbs,
+  actions,
+  leading,
+  meta,
+  className,
+  slotProps,
+  testId,
+  ...rest
+}: PageHeaderProps & Omit<ComponentProps<"header">, keyof PageHeaderProps>) {
   const text = (
     <div className="min-w-0 space-y-1.5">
       {eyebrow && <p className="text-label uppercase text-accent">{eyebrow}</p>}
@@ -33,7 +46,7 @@ export function PageHeader({ title, subtitle, eyebrow, breadcrumbs, actions, lea
     </div>
   );
   return (
-    <header className={cn("mb-8 space-y-3", className)} {...testIdAttr(testId)}>
+    <header {...testIdAttr(testId)} {...rest} className={cn("mb-8 space-y-3", className)}>
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         {leading ? (

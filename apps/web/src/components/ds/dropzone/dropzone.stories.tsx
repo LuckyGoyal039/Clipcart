@@ -50,6 +50,16 @@ export const Keyboard: Story = {
     await expect(accepted.map((f: File) => f.name)).toEqual(["a.jpg"]);
     await expect(rejected).toHaveLength(2);
     await waitFor(() => expect(c.getByRole("status")).toHaveTextContent(/1 file added\. 2 not added: b\.gif: this file type is not supported; c\.jpg: larger than 1\.0 MB/));
+    // Regression: the same rejection twice must change the live region again (else it is not re-announced).
+    const region = c.getByRole("status");
+    let mutations = 0;
+    const obs = new MutationObserver((m) => (mutations += m.length));
+    obs.observe(region, { childList: true, subtree: true, characterData: true });
+    await userEvent.upload(input, [file("b.gif", "image/gif")], { applyAccept: false });
+    await userEvent.upload(input, [file("b.gif", "image/gif")], { applyAccept: false });
+    await waitFor(() => expect(mutations).toBeGreaterThanOrEqual(2));
+    obs.disconnect();
+    await expect(region).toHaveTextContent("1 not added: b.gif: this file type is not supported.");
   },
 };
 

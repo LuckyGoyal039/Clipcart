@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 
@@ -15,9 +15,9 @@ export type StatProps = TestIdProp & {
 };
 
 /** A labelled number (KPI tile). Uses <dl> semantics so label and value are read together. */
-export function Stat({ label, value, hint, icon: Icon, delta, className, testId }: StatProps) {
+export function Stat({ label, value, hint, icon: Icon, delta, className, testId, ...rest }: StatProps & Omit<ComponentProps<"dl">, keyof StatProps>) {
   return (
-    <dl className={cn("min-w-0 rounded-2xl border border-line bg-surface p-4", className)} {...testIdAttr(testId)}>
+    <dl {...testIdAttr(testId)} {...rest} className={cn("min-w-0 rounded-2xl border border-line bg-surface p-4", className)}>
       <dt className="flex items-center gap-1.5 text-label uppercase text-muted">
         {Icon && <Icon aria-hidden className="h-3.5 w-3.5" />}
         {label}
@@ -32,6 +32,6 @@ export function Stat({ label, value, hint, icon: Icon, delta, className, testId 
 }
 
 /** A row of Stats that wraps on small screens. */
-export function StatRow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-4", className)}>{children}</div>;
+export function StatRow({ className, ...rest }: ComponentProps<"div">) {
+  return <div {...rest} className={cn("grid grid-cols-2 gap-3 md:grid-cols-4", className)} />;
 }

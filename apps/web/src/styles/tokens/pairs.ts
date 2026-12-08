@@ -21,9 +21,14 @@ export const PAIRS: Pair[] = [
   { fg: "--accent-subtle-fg", bg: "--accent-subtle", min: 4.5, kind: "text" },
   ...TONES.flatMap((fg) => ["--bg", "--surface"].map((bg): Pair => ({ fg, bg, min: 4.5, kind: "text" }))),
   ...SUBTLE_TONES.map((t): Pair => ({ fg: `--${t}-fg`, bg: `--${t}-subtle`, min: 4.5, kind: "text" })),
+  // Control edges and focus rings on every surface a control or menu item can sit on.
   ...["--line-control", "--focus"].flatMap((fg) =>
-    ["--bg", "--surface", "--bg-elev"].map((bg): Pair => ({ fg, bg, min: 3, kind: "non-text" })),
+    ["--bg", "--surface", "--bg-elev", "--surface-2", "--surface-hover", "--surface-sunken", "--surface-raised"].map(
+      (bg): Pair => ({ fg, bg, min: 3, kind: "non-text" }),
+    ),
   ),
+  // Selected chips / radio cards: a solid accent edge on the page and on its own subtle fill.
+  ...["--bg", "--surface", "--accent-subtle"].map((bg): Pair => ({ fg: "--accent", bg, min: 3, kind: "non-text" })),
   ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) =>
     ["--bg", "--surface"].map((bg): Pair => ({ fg: `--chart-${n}`, bg, min: 3, kind: "non-text" })),
   ),

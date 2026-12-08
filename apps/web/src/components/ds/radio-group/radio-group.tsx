@@ -54,7 +54,7 @@ export function RadioGroup<V extends string>({
               className={cn(
                 "flex cursor-pointer items-start gap-3 text-sm transition-colors duration-fast has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60",
                 layout === "cards" && "focus-ring-within rounded-xl border p-3",
-                layout === "cards" && (on ? "border-accent/60 bg-accent-subtle" : "border-line-control hover:bg-surface-2"),
+                layout === "cards" && (on ? "border-accent bg-accent-subtle forced-colors:border-[Highlight]" : "border-line-control hover:bg-surface-2"),
               )}
             >
               <input

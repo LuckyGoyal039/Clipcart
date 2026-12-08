@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { generations, jobs, usageEvents } from "@/db/schema";
 import { createGenerationSchema, listGenerationsQuerySchema } from "@/lib/schemas";
 import { getOwnedCharacter } from "@/server/characters";

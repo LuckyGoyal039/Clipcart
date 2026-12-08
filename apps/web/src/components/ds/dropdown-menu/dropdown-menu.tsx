@@ -36,8 +36,11 @@ export type DropdownMenuProps = {
   testId?: string;
 };
 
+// The highlighted (keyboard or pointer) item gets a 2px focus outline inside its edge, not just a
+// tint: surface-2 on surface-raised is 1.0:1 in dark and 1.14:1 in light, and tints vanish in
+// forced colours. The outline uses the 3:1 focus token and survives forced colours.
 const itemClass =
-  "relative flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-fg outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2 [&_svg]:size-4 [&_svg]:text-muted";
+  "relative flex min-w-0 cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-fg outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-hover data-[highlighted]:outline-solid data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-focus [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted";
 
 /** A menu of actions (role=menu): arrows move, typing jumps, Enter selects, Esc closes and refocuses the trigger. */
 export function DropdownMenu({ trigger, items, align = "end", side = "bottom", open, onOpenChange, className, testId }: DropdownMenuProps) {
@@ -65,7 +68,8 @@ export function DropdownMenu({ trigger, items, align = "end", side = "bottom", o
             triggerRef.current?.focus();
             run();
           }}
-          className={cn("z-dropdown min-w-44 rounded-xl border border-line bg-surface-raised p-1 shadow-overlay animate-pop-in", className)}
+          // Never wider than 20rem or the space Radix says is available, so long labels truncate.
+          className={cn("z-dropdown min-w-44 max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))] rounded-xl border border-line bg-surface-raised p-1 shadow-overlay animate-pop-in", className)}
         >
           {items.map((it) => {
             if (it.type === "separator") return <M.Separator key={it.id} className="my-1 h-px bg-line" />;
@@ -80,7 +84,9 @@ export function DropdownMenu({ trigger, items, align = "end", side = "bottom", o
             const body = (
               <>
                 {Icon && <Icon aria-hidden className={danger ? "!text-bad" : undefined} />}
-                <span className="flex-1 truncate">{it.label}</span>
+                <span className="min-w-0 flex-1 truncate" title={it.label}>
+                  {it.label}
+                </span>
                 {it.shortcut && <span className="font-mono text-caption text-muted">{it.shortcut}</span>}
               </>
             );

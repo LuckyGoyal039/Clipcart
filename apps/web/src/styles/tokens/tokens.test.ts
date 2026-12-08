@@ -77,6 +77,19 @@ describe("token files", () => {
     const order = z.map((k) => Number(root[k]));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
+
+  it("reduced motion: the --duration-* override sits in the same cascade layer as the base values", () => {
+    // Regression: the override used to live in @layer base while :root was unlayered, so it never won.
+    const blocks = readBlocks(scales);
+    const base = blocks.filter((b) => b.path.at(-1) === ":root" && "--duration-base" in b.vars);
+    expect(base).toHaveLength(2);
+    const [plain, reduced] = base;
+    expect(plain.vars["--duration-base"]).toBe("200ms");
+    expect(reduced.path.some((p) => p.includes("prefers-reduced-motion: reduce"))).toBe(true);
+    expect(reduced.vars).toMatchObject({ "--duration-fast": "0ms", "--duration-base": "0ms", "--duration-slow": "0ms" });
+    const layerOf = (path: string[]) => path.filter((p) => p.startsWith("@layer")).join(" ");
+    expect(layerOf(reduced.path)).toBe(layerOf(plain.path));
+  });
 });
 
 describe("contrast", () => {

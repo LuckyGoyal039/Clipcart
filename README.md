@@ -1,5 +1,7 @@
 # ClipCart
 
+[![CI](https://github.com/LuckyGoyal039/Clipcart/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/LuckyGoyal039/Clipcart/actions/workflows/ci.yml?query=branch%3Adev)
+
 Generate images of a person that keep their face consistent across prompts, and **measure** how well each method does it.
 
 > Status: design done, build starting. Nothing runs yet.
@@ -28,6 +30,7 @@ Generate images of a person that keep their face consistent across prompts, and 
 - [Requirements research](docs/01-requirements-research.md)
 - [System design and decisions](docs/02-system-design.md)
 - [API spec (OpenAPI 3.1)](docs/api/openapi.yaml)
+- [CI: what runs on every pull request and how to read a failed check](docs/runbooks/ci.md)
 
 ## Local setup
 

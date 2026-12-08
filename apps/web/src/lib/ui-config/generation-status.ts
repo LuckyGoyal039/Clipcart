@@ -7,7 +7,7 @@ export type GenerationStatusKey = GenerationStatus;
 /** How each generation status looks everywhere (gallery cards, detail page, filters). */
 export const GENERATION_STATUS: StatusConfig<GenerationStatus> = {
   queued: { label: "Queued", tone: "neutral", icon: Clock },
-  running: { label: "Running", tone: "info", icon: Loader2, spin: true },
+  running: { label: "Running", tone: "info", icon: Loader2, pulse: true },
   succeeded: { label: "Done", tone: "ok", icon: CheckCircle2 },
   failed: { label: "Failed", tone: "bad", icon: XCircle },
   canceled: { label: "Canceled", tone: "neutral", icon: Ban },

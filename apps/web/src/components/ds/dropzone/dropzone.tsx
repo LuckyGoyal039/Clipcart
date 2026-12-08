@@ -1,6 +1,7 @@
 "use client";
 import { Check, ImagePlus, RotateCcw, X } from "lucide-react";
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { IconButton } from "../icon-button/icon-button";
 import { ImageFrame } from "../image-frame/image-frame";
@@ -44,27 +45,30 @@ export function Dropzone({
   name,
   className,
   testId,
-}: DropzoneProps) {
+  ...rest
+}: DropzoneProps & Omit<ComponentProps<"div">, keyof DropzoneProps>) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [message, setMessage] = useState("");
+  // `n` changes on every pick so the live region's text node is replaced even when the message is
+  // identical (a second identical rejection must be announced too).
+  const [message, setMessage] = useState({ text: "", n: 0 });
   const hintId = useId();
 
   const take = (list: FileList | File[] | null | undefined) => {
     const files = Array.from(list ?? []);
     if (!files.length) return;
     const { accepted, rejected } = validateFiles(files, { accept, maxSizeBytes, maxFiles }, count);
-    const parts = [];
+    const parts: string[] = [];
     if (accepted.length) parts.push(`${accepted.length} file${accepted.length === 1 ? "" : "s"} added.`);
     if (rejected.length) parts.push(`${rejected.length} not added: ${rejected.map((r) => r.reason).join("; ")}.`);
-    setMessage(parts.join(" "));
+    setMessage((m) => ({ text: parts.join(" "), n: m.n + 1 }));
     onFiles(accepted, rejected);
   };
 
   const open = () => !disabled && input.current?.click();
 
   return (
-    <div className={className} {...testIdAttr(testId)}>
+    <div {...testIdAttr(testId)} {...rest} className={className}>
       {/* The whole zone takes clicks, drops and pastes; the native <button> inside is the keyboard
           and screen-reader target (Enter/Space click it, the click bubbles up to the zone). */}
       <div
@@ -119,7 +123,7 @@ export function Dropzone({
         }}
       />
       <p aria-live="polite" role="status" className="sr-only">
-        {message}
+        <span key={message.n}>{message.text}</span>
       </p>
     </div>
   );
@@ -160,10 +164,10 @@ const STATUS_PILL: Partial<Record<UploadItem["status"], { label: string; tone: s
 };
 
 /** Thumbnails of picked files with per-file status, progress, errors, retry and remove. */
-export function UploadGrid({ items, onRemove, onRetry, className, testId }: UploadGridProps) {
+export function UploadGrid({ items, onRemove, onRetry, className, testId, ...rest }: UploadGridProps & Omit<ComponentProps<"ul">, keyof UploadGridProps>) {
   if (!items.length) return null;
   return (
-    <ul role="list" aria-label="Selected photos" className={cn("grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6", className)} {...testIdAttr(testId)}>
+    <ul role="list" aria-label="Selected photos" {...testIdAttr(testId)} {...rest} className={cn("grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6", className)}>
       {items.map((it) => {
         const pill = STATUS_PILL[it.status];
         const PillIcon = pill?.icon;

@@ -22,9 +22,11 @@ export const Matrix: Story = {
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByTestId("indeterminate")).not.toHaveAttribute("aria-valuenow");
-    await expect(c.getByTestId("over")).toHaveAttribute("aria-valuenow", "100");
-    await expect(c.getByTestId("under")).toHaveAttribute("aria-valuenow", "0");
+    // testId sits on the root; the bar inside is the role=progressbar element.
+    const bar = (id: string) => within(c.getByTestId(id)).getByRole("progressbar");
+    await expect(bar("indeterminate")).not.toHaveAttribute("aria-valuenow");
+    await expect(bar("over")).toHaveAttribute("aria-valuenow", "100");
+    await expect(bar("under")).toHaveAttribute("aria-valuenow", "0");
     await expect(c.getByRole("progressbar", { name: "ok progress" })).toHaveAttribute("aria-valuenow", "40");
   },
 };

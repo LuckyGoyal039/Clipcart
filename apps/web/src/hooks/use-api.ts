@@ -7,30 +7,44 @@ export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<ApiProblem | Error | null>(null);
   const [loading, setLoading] = useState(Boolean(path));
+  // A new path means "loading again": adjust state during render (React's documented pattern for
+  // resetting state when a prop changes), so the effect below never sets state synchronously.
+  const [loadingFor, setLoadingFor] = useState(path);
+  if (loadingFor !== path) {
+    setLoadingFor(path);
+    setLoading(Boolean(path));
+  }
   const seqRef = useRef(0);
 
-  const reload = useCallback(async () => {
-    if (!path) return;
-    const seq = ++seqRef.current;
-    setLoading(true);
-    try {
-      const d = await api<T>(path);
-      if (seq === seqRef.current) {
+  /** Fetches `path`; state is set only when the request settles. A response that is no longer
+   *  the latest request is dropped. */
+  const load = useCallback((): Promise<void> => {
+    const seq = ++seqRef.current; // bump first so a switch to `null` also drops an in-flight response
+    if (!path) return Promise.resolve();
+    return api<T>(path).then(
+      (d) => {
+        if (seq !== seqRef.current) return;
         setData(d);
         setError(null);
-      }
-    } catch (e) {
-      if (seq === seqRef.current) setError(e as Error);
-    } finally {
-      if (seq === seqRef.current) setLoading(false);
-    }
+        setLoading(false);
+      },
+      (e: unknown) => {
+        if (seq !== seqRef.current) return;
+        setError(e as Error);
+        setLoading(false);
+      },
+    );
   }, [path]);
 
   useEffect(() => {
-    // Fetching on mount / path change is the point of this hook; reload() sets `loading` first.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload();
-  }, [reload]);
+    void load();
+  }, [load]);
+
+  const reload = useCallback(async () => {
+    if (!path) return;
+    setLoading(true);
+    await load();
+  }, [path, load]);
 
   return { data, error, loading, reload, setData };
 }

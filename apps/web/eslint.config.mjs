@@ -14,11 +14,6 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "storybook-static/**",
   ]),
-  // Playwright fixtures call `use()`; it is not React's hook.
-  {
-    files: ["e2e/**/*.ts"],
-    rules: { "react-hooks/rules-of-hooks": "off" },
-  },
   // App code builds on the design system: the old hand-made UI kit is gone, and cn() lives in ds.
   {
     files: ["src/**/*.{ts,tsx}"],
@@ -52,10 +47,25 @@ const eslintConfig = defineConfig([
               regex: "^@/components/(?!ds/)",
               message: "Design-system components may only import other ds components.",
             },
+            // The same boundary through relative paths (../../../server/env, ../../ui/button, …).
+            {
+              regex: "^(\\.\\./)+(server|db|app|hooks)(/|$)",
+              message: "Design-system components must not import app code.",
+            },
+            {
+              regex: "^(\\.\\./){2,}(?!ds/|styles/|lib/|types/|components/ds/)[^./]",
+              message: "Design-system components may only import other ds components (and src/lib, src/styles).",
+            },
           ],
         },
       ],
     },
+  },
+  // Playwright fixtures hand values to tests through a callback named `use`.
+  // It is not React's use() hook, so the hooks rule must not run on test code.
+  {
+    files: ["e2e/**/*.ts"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
   },
 ]);
 

@@ -3,6 +3,7 @@ import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { activeNavId, type NavConfig, type NavItem } from "@/lib/ui-config/nav";
 import { Drawer } from "../drawer/drawer";
@@ -29,6 +30,7 @@ export type AppShellProps = TestIdProp & {
   /** Overrides usePathname() (stories, tests). */
   pathname?: string;
   children: ReactNode;
+  className?: string;
 };
 
 function NavLinks({ items, active, onNavigate }: { items: NavItem[]; active: string | null; onNavigate?: () => void }) {
@@ -77,8 +79,10 @@ export function AppShell({
   header,
   pathname: pathProp,
   children,
+  className,
   testId,
-}: AppShellProps) {
+  ...rest
+}: AppShellProps & Omit<ComponentProps<"div">, keyof AppShellProps>) {
   const routerPath = usePathname();
   const pathname = pathProp ?? routerPath ?? "/";
   const active = activeNavId(nav, pathname);
@@ -97,7 +101,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-dvh bg-bg text-fg md:flex" {...testIdAttr(testId)}>
+    <div {...testIdAttr(testId)} {...rest} className={cn("min-h-dvh bg-bg text-fg md:flex", className)}>
       <a
         href="#main"
         className="sr-only z-toast rounded-lg bg-surface px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus-ring"

@@ -43,6 +43,9 @@ export const Keyboard: Story = {
     const c = within(canvasElement);
     const sw = c.getByRole("switch", { name: /Keep seed/ });
     await expect(sw).toBe(c.getByTestId("keep-seed"));
+    // Name is the label only; the description is a description (regression: both used to be the name).
+    await expect(sw).toHaveAccessibleName("Keep seed");
+    await expect(sw).toHaveAccessibleDescription("Reuse the same seed for the next run.");
     await expect(sw).not.toBeChecked();
     await userEvent.tab();
     await expect(sw).toHaveFocus();

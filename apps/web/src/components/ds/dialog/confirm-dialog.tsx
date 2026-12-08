@@ -3,6 +3,7 @@ import { AlertDialog as A } from "radix-ui";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "../_internal/cn";
 import { buttonVariants } from "../button/button";
+import { busyButtonProps } from "../_internal/busy";
 import { Spinner } from "../spinner/spinner";
 import { dialogVariants, overlayClass, useReturnFocus } from "./dialog";
 
@@ -63,10 +64,8 @@ export function ConfirmDialog({
             </A.Cancel>
             <button
               type="button"
-              aria-busy={busy || undefined}
-              disabled={busy}
               className={buttonVariants({ variant: tone === "danger" ? "danger" : "primary", size: "md" })}
-              onClick={async () => {
+              {...busyButtonProps(busy, async () => {
                 setBusy(true);
                 try {
                   await onConfirm();
@@ -75,7 +74,7 @@ export function ConfirmDialog({
                 } catch {
                   setBusy(false);
                 }
-              }}
+              })}
             >
               {busy && <Spinner label="" />}
               {confirmLabel}

@@ -27,7 +27,7 @@ const rejected = Object.fromEntries(
 export const PHOTO_STATUS: StatusConfig<PhotoBadgeKey> = {
   check_failed: { label: "Check failed", tone: "bad", icon: AlertCircle },
   queued: { label: "Queued", tone: "warn", icon: Clock },
-  checking: { label: "Checking", tone: "warn", icon: Loader2, spin: true },
+  checking: { label: "Checking", tone: "warn", icon: Loader2, pulse: true, motion: "spin" },
   ok: { label: "OK", tone: "ok", icon: Check },
   rejected: { label: "Rejected", tone: "bad", icon: XCircle },
   ...rejected,
