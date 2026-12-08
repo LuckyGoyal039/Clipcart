@@ -108,13 +108,16 @@ export const createUploadsSchema = z.strictObject({
     .max(MAX_PHOTOS_PER_CHARACTER, { error: `At most ${MAX_PHOTOS_PER_CHARACTER} files` }),
 });
 
+/** A uuid, lowercased (the same id in two letter cases is one photo). */
+const photoId = z.uuid().transform((s) => s.toLowerCase());
+
 export const completeUploadsSchema = z.strictObject({
-  photoIds: z.array(z.uuid()).min(1).max(MAX_PHOTOS_PER_CHARACTER),
+  photoIds: z.array(photoId).min(1).max(MAX_PHOTOS_PER_CHARACTER),
 });
 
 /** POST /photos/analyze: re-check these photos (or every uploaded photo when omitted). */
 export const analyzePhotosSchema = z.strictObject({
-  photoIds: z.array(z.uuid()).min(1).max(MAX_PHOTOS_PER_CHARACTER).optional(),
+  photoIds: z.array(photoId).min(1).max(MAX_PHOTOS_PER_CHARACTER).optional(),
 });
 
 /** Accepted photos a LoRA needs (M4). Shown in the readiness summary. */

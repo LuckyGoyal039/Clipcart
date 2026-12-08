@@ -9,7 +9,7 @@
  *    worker's reference_photo query (a pytest contract test compares both files).
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { characterPhotos, jobs } from "@/db/schema";
+import { characterPhotos, jobs, type PhotoAnalysisJson } from "@/db/schema";
 import type { Character } from "@/lib/api-types";
 import { db } from "./db";
 import { ApiError } from "./http";
@@ -33,9 +33,14 @@ export const needsReference = (faceMethod: string) => faceMethod === "instantid"
 export const photoThumbKey = (userId: string, characterId: string, photoId: string) =>
   `u/${userId}/c/${characterId}/photos/${photoId}-thumb.webp`;
 
+/** Most photo ids a job payload carries (photos waiting for a check are picked up by status anyway). */
+export const MAX_JOB_PHOTO_IDS = 100;
+
 /**
  * Queue (or reuse) the character's analyze job inside `tx`. A waiting job is reused: its photoIds
- * are merged and it runs now. Returns the job id.
+ * are merged (only live photos of the character, at most MAX_JOB_PHOTO_IDS) and it runs now. The
+ * reuse is guarded by status = 'waiting': if a worker claimed the job in the meantime, a new waiting
+ * job is inserted so the new photos are never left without a check. Returns the job id.
  */
 export async function enqueueAnalysis(
   tx: Tx,
@@ -55,28 +60,47 @@ export async function enqueueAnalysis(
     )
     .orderBy(asc(jobs.createdAt))
     .limit(1);
+  const fresh = (opts.photoIds ?? []).map((id) => id.toLowerCase());
   if (waiting) {
-    const prev = (waiting.payload as { photoIds?: string[] }).photoIds ?? [];
-    const merged = [...new Set([...prev, ...(opts.photoIds ?? [])])];
-    await tx
+    const prev = ((waiting.payload as { photoIds?: string[] }).photoIds ?? []).map((id) => id.toLowerCase());
+    const merged = await livePhotoIds(tx, characterId, [...new Set([...prev, ...fresh])]);
+    const rest: Record<string, unknown> = { ...(waiting.payload as object) };
+    delete rest.photoIds;
+    const reused = await tx
       .update(jobs)
-      .set({
-        runAfter: sql`now()`,
-        payload: { ...(waiting.payload as object), ...(merged.length ? { photoIds: merged } : {}) },
-      })
-      .where(eq(jobs.id, waiting.id));
-    return waiting.id;
+      .set({ runAfter: sql`now()`, payload: { ...rest, ...(merged.length ? { photoIds: merged } : {}) } })
+      .where(and(eq(jobs.id, waiting.id), eq(jobs.status, "waiting")))
+      .returning({ id: jobs.id });
+    if (reused.length === 1) return reused[0].id;
+    // A worker claimed it between our SELECT and UPDATE: queue a new job for the new photos.
   }
+  const ids = await livePhotoIds(tx, characterId, [...new Set(fresh)]);
   const [job] = await tx
     .insert(jobs)
     .values({
       type: "analyze_photos",
       status: "waiting",
-      payload: { characterId, reason: opts.reason, ...(opts.photoIds?.length ? { photoIds: opts.photoIds } : {}) },
+      payload: { characterId, reason: opts.reason, ...(ids.length ? { photoIds: ids } : {}) },
       requestId: opts.requestId,
     })
     .returning({ id: jobs.id });
   return job.id;
+}
+
+/** The ids that are still photos of this character (deleted ones dropped), newest last, capped. */
+async function livePhotoIds(tx: Tx, characterId: string, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .select({ id: characterPhotos.id })
+    .from(characterPhotos)
+    .where(and(eq(characterPhotos.characterId, characterId), inArray(characterPhotos.id, ids)));
+  const live = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => live.has(id)).slice(-MAX_JOB_PHOTO_IDS);
+}
+
+/** Serializes one user's re-analyze requests so the per-user cap holds (lock order: user, then character). */
+export async function lockUserAnalyses(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"analyze-user:" + userId}))`);
 }
 
 /** The character's current analyze job: waiting or running first, else the latest one. */
@@ -124,14 +148,19 @@ export async function referencePhotos(characterIds: string[]) {
 
 export type PhotoCounts = Character["photos"] & { acceptedTrain: number };
 
-export function photoCounts(rows: { status: string; role: string }[]): PhotoCounts {
+/** An `uploaded` photo whose last check failed for good waits for a Re-check, not for a worker. */
+const checkFailed = (p: { status: string; analysis?: PhotoAnalysisJson | null }) => p.status === "uploaded" && Boolean(p.analysis?.error);
+
+export function photoCounts(rows: { status: string; role: string; analysis?: PhotoAnalysisJson | null }[]): PhotoCounts {
   const count = (s: string) => rows.filter((p) => p.status === s).length;
+  const failed = rows.filter(checkFailed).length;
   return {
     total: rows.filter((p) => p.status !== "pending_upload").length,
     uploaded: count("uploaded"),
     accepted: count("accepted"),
     rejected: count("rejected"),
-    analyzing: count("uploaded") + count("analyzing"),
+    analyzing: count("uploaded") - failed + count("analyzing"),
+    failed,
     pending: count("pending_upload"),
     holdout: rows.filter((p) => p.status === "accepted" && p.role === "holdout").length,
     acceptedTrain: rows.filter((p) => p.status === "accepted" && p.role !== "holdout").length,
@@ -153,7 +182,7 @@ export function readiness(c: PhotoCounts, referencePhotoId: string | null): Char
 export async function assertReadyForMethod(characterId: string, faceMethod: string): Promise<void> {
   if (!needsReference(faceMethod)) return;
   const rows = await db
-    .select({ status: characterPhotos.status, role: characterPhotos.role })
+    .select({ status: characterPhotos.status, role: characterPhotos.role, analysis: characterPhotos.analysis })
     .from(characterPhotos)
     .where(eq(characterPhotos.characterId, characterId));
   const c = photoCounts(rows);
@@ -168,5 +197,12 @@ export async function assertReadyForMethod(characterId: string, faceMethod: stri
       { "Retry-After": "5" },
     );
   }
-  throw new ApiError(409, "NOT_ENOUGH_PHOTOS", "Add a photo first", "This character needs at least one accepted photo before generating.");
+  throw new ApiError(
+    409,
+    "NOT_ENOUGH_PHOTOS",
+    "Add a photo first",
+    c.failed > 0
+      ? "This character needs at least one accepted photo before generating. A photo check failed: re-check it."
+      : "This character needs at least one accepted photo before generating.",
+  );
 }

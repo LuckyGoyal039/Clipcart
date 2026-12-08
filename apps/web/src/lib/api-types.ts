@@ -37,13 +37,17 @@ export type Character = {
   id: string;
   name: string;
   coverPhotoUrl: string | null;
-  /** analyzing = uploaded + analyzing (waiting for or in the face check); holdout = accepted scoring-only photos. */
+  /**
+   * analyzing = waiting for or in the face check; failed = check failed for good (uploaded, waiting
+   * for a Re-check); holdout = accepted scoring-only photos.
+   */
   photos: {
     total: number;
     uploaded: number;
     accepted: number;
     rejected: number;
     analyzing: number;
+    failed: number;
     pending: number;
     holdout: number;
   };

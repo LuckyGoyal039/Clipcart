@@ -1,11 +1,11 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { characterPhotos } from "@/db/schema";
 import { analyzePhotosSchema } from "@/lib/schemas";
 import { getOwnedCharacter, serializePhotos } from "@/server/characters";
 import { db } from "@/server/db";
 import { MAX_ACTIVE_GENERATIONS } from "@/server/guards";
 import { ApiError, authed, json, uuidParam, zodToApiError } from "@/server/http";
-import { enqueueAnalysis, waitingAnalysesOfUser } from "@/server/photo-analysis";
+import { enqueueAnalysis, lockUserAnalyses, waitingAnalysesOfUser } from "@/server/photo-analysis";
 
 /**
  * Re-check photos: the listed ones (or every photo of the character) go back to `uploaded` and
@@ -31,6 +31,8 @@ export const POST = authed(async ({ user, params, req, requestId }) => {
   const ids = parsed.data.photoIds ? [...new Set(parsed.data.photoIds)] : null;
 
   const jobId = await db.transaction(async (tx) => {
+    // Parallel requests for different characters must not all pass the per-user cap.
+    await lockUserAnalyses(tx, user.id);
     if (ids) {
       const found = await tx
         .select({ id: characterPhotos.id })
@@ -50,7 +52,8 @@ export const POST = authed(async ({ user, params, req, requestId }) => {
     }
     await tx
       .update(characterPhotos)
-      .set({ status: "uploaded", rejectReason: null })
+      // A new check: drop the old verdict and any "check failed" error.
+      .set({ status: "uploaded", rejectReason: null, analysis: sql`${characterPhotos.analysis} - 'error'` })
       .where(
         and(
           eq(characterPhotos.characterId, c.id),

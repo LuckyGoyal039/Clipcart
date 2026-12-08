@@ -354,7 +354,8 @@ paths:
       summary: Re-check photos (face check again)
       description: |
         The listed photos (or every photo of the character when `photoIds` is omitted) go back
-        to `uploaded` and one `analyze_photos` job is queued (a waiting one is reused). Photos
+        to `uploaded` (clearing the reject reason and any failed-check error) and one
+        `analyze_photos` job is queued (a waiting one is reused). Photo ids are case-insensitive. Photos
         whose face facts are already stored are only re-decided (no download).
       requestBody:
         required: false
@@ -861,7 +862,8 @@ components:
             uploaded: { type: integer }
             accepted: { type: integer }
             rejected: { type: integer }
-            analyzing: { type: integer, description: Waiting for or in the face check (uploaded + analyzing). }
+            analyzing: { type: integer, description: Waiting for or in the face check (uploaded + analyzing, minus failed). }
+            failed: { type: integer, description: Uploaded photos whose check failed for good (waiting for a Re-check). }
             pending: { type: integer }
             holdout: { type: integer, description: Accepted photos kept for scoring only. }
         readiness:
