@@ -185,6 +185,14 @@ def test_resume_with_another_config_is_refused(env, small_config, tmp_path):
         env.runner(small_config(seeds=(1001, 2002)), d).run()
 
 
+def test_ledger_lines_from_another_config_are_refused_even_without_run_json(env, small_config, tmp_path):
+    d = tmp_path / "run"
+    env.runner(small_config(), d, executor=Interrupt(env.executor, 3)).run()
+    (d / "run.json").unlink()  # the state file is gone, the ledger is not
+    with pytest.raises(ConfigMismatch, match="ledger lines"):
+        env.runner(small_config(git_commit="other"), d).run()
+
+
 def test_a_finished_run_does_nothing_on_resume(env, small_config, tmp_path):
     d = tmp_path / "run"
     env.runner(small_config(), d).run()

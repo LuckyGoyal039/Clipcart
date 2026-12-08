@@ -78,12 +78,14 @@ def pick_samples(records: Mapping[str, Mapping[str, Any]], conf: RunConfig, meta
     return out
 
 
-def stage(run_dir: Path, repo: Path, *, slug: str | None = None) -> dict[str, Any]:
+def stage(run_dir: Path, repo: Path, *, slug: str | None = None, scopes_now: Mapping[str, str] | None = None
+          ) -> dict[str, Any]:
     """Copy sample thumbs into the web app and return the summary with its samples filled in."""
     from clipcart_bench.cli import write_summaries
-    from clipcart_bench.sync import run_uuid
+    from clipcart_bench.sync import apply_current_scopes, run_uuid
 
     run_dir = Path(run_dir)
+    apply_current_scopes(run_dir, scopes_now)
     state = read_state(run_dir)
     if state is None:
         raise PublishError(f"no run in {run_dir}")
@@ -147,13 +149,15 @@ def publish_from_env(run_dir: Path, *, do_stage: bool, base_url: str, repo: Path
                      ) -> dict[str, Any]:  # pragma: no cover - network
     import urllib.request
 
+    from clipcart_bench.cli import scopes_today
     from clipcart_bench.sync import connect_from_env, sync_run
 
     conn, storage = connect_from_env()
     try:
         if do_stage:
-            sync_run(conn, storage, run_dir)
-            res = stage(run_dir, repo)
+            now = scopes_today()
+            sync_run(conn, storage, run_dir, scopes_now=now)
+            res = stage(run_dir, repo, scopes_now=now)
             with conn.transaction():
                 conn.cursor().execute(STAGE_SQL, (json.dumps(res["summary"], sort_keys=True), res["runId"]))
             return {k: v for k, v in res.items() if k != "summary"} | {"next": "commit + deploy, then --go-live"}

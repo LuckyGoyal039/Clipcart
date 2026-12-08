@@ -254,6 +254,35 @@ def _suffix(data: bytes) -> str:
     return ".img"
 
 
+SCOPE_ORDER: Final[tuple[str, ...]] = ("local", "public-numbers", "public-images")
+
+
+def narrower(a: str, b: str) -> str:
+    """The stricter of two consent scopes (unknown values count as local)."""
+    ia = SCOPE_ORDER.index(a) if a in SCOPE_ORDER else 0
+    ib = SCOPE_ORDER.index(b) if b in SCOPE_ORDER else 0
+    return SCOPE_ORDER[min(ia, ib)]
+
+
+def current_scopes(committed: Path | None, private: Path | None, consent_dir: Path | None) -> dict[str, str]:
+    """What each subject may be TODAY, from the manifests and consent records on disk (no image
+    analysis). A subject missing here (dev, removed, consent file gone) counts as local."""
+    out: dict[str, str] = {}
+    if committed is not None and Path(committed).exists():
+        man = read_manifest(committed)
+        sj.check_committed_manifest(man)
+        for s in man["subjects"]:
+            if s.get("status") == "accepted":
+                out[s["code"]] = "public-images"
+    if private is not None and Path(private).exists():
+        for s in read_manifest(private)["subjects"]:
+            if s.get("kind") == "consented" and s.get("status") == "accepted":
+                consent = _consent_for(s["code"], s, consent_dir)
+                out[s["code"]] = sj.effective_scope("consented", s.get("consentScope", "local"), consent=consent,
+                                                    code=s["code"])
+    return out
+
+
 def subject_far(subjects: Sequence[BenchSubject], tau: float) -> tuple[float | None, int]:
     """Bench-subject train photos against the OTHER subjects' arcface_ref at tau."""
     hits = n = 0

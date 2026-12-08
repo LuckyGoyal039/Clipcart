@@ -142,6 +142,38 @@ def test_a_consent_can_only_shrink_never_grow(run3):
     assert all(r[10] is None for r in p["rows"] if r[1] == "S02")
 
 
+def test_current_scopes_follow_the_consent_records_on_disk(tmp_path, bench_set):
+    from clipcart_bench import store
+    from clipcart_bench.subjects import read_consent
+
+    consent_dir = tmp_path / "consent"
+    consent_dir.mkdir()
+    rec = {"subjectCode": "S101", "scope": "public-numbers", "date": "2026-12-01",
+           "statement": "I agree that my photos are used for the bench numbers only."}
+    (consent_dir / "S101.json").write_text(json.dumps(rec))
+    priv = tmp_path / "private.json"
+    entry = {"code": "S101", "kind": "consented", "status": "accepted", "consentScope": "public-images",
+             "consentSha256": read_consent(consent_dir / "S101.json").sha256}
+    priv.write_text(json.dumps({"subjects": [entry]}))
+    now = store.current_scopes(bench_set.manifest, priv, consent_dir)
+    # synthetic subjects are public; the forged manifest scope (public-images) loses to the record
+    assert now == {"S01": "public-images", "S02": "public-images", "S03": "public-images", "S101": "local"}
+    entry["consentScope"] = "public-numbers"
+    priv.write_text(json.dumps({"subjects": [entry]}))
+    assert store.current_scopes(bench_set.manifest, priv, consent_dir)["S101"] == "public-numbers"
+    (consent_dir / "S101.json").unlink()  # consent withdrawn
+    assert store.current_scopes(bench_set.manifest, priv, consent_dir)["S101"] == "local"
+
+
+def test_sync_narrows_scopes_to_today_and_never_widens(run3):
+    set_meta(run3, "S03", kind="consented", scope="public-numbers")
+    p = sync.plan_sync(run3, {"S01": "public-images", "S02": "public-numbers", "S03": "public-images"})
+    assert all(r[10] is None for r in p["rows"] if r[1] in ("S02", "S03"))  # S03 is not widened
+    assert all(r[10] is not None for r in p["rows"] if r[1] == "S01")
+    p = sync.plan_sync(run3, {"S01": "public-images"})  # S02, S03 missing today -> local
+    assert {r[1] for r in p["rows"]} == {"S01"} and "S03" not in json.dumps(p["summary"])
+
+
 def test_dev_subjects_never_sync(run3):
     set_meta(run3, "S01", devOnly=True)
     assert not any(r[1] == "S01" for r in sync.plan_sync(run3)["rows"])

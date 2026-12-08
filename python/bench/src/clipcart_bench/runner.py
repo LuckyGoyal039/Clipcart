@@ -179,6 +179,7 @@ class Runner:
         self.warm_up = warm_up
         self.resume_hint = resume_hint or f"clipcart-bench resume {config.name}"
         self.ledger = Ledger(self.dir)
+        self.config_sha = config.config_sha256()
         # The floor compares every output with the refs of ALL loaded subjects except its own.
         self.others = {c: s.target.arcface_ref for c, s in self.subjects.items()}
 
@@ -242,6 +243,7 @@ class Runner:
         rec: dict[str, Any] = {
             "v": 1,
             "key": item.key,
+            "configSha256": self.config_sha,
             "subject": subj.code,
             "pool": subj.kind,
             "scope": subj.scope,
@@ -306,6 +308,10 @@ class Runner:
     def run(self) -> RunOutcome:
         state = self._open_state()
         done = self.ledger.load()
+        alien = [k for k, r in done.items() if r.get("configSha256") not in (None, self.config_sha)]
+        if alien:
+            raise ConfigMismatch(f"{len(alien)} ledger lines were made with another config (e.g. {alien[0]}); "
+                                 "start a new run name")
         self.ledger.clean_orphans()
         plan = build_plan(self.config)
         total = len(plan)

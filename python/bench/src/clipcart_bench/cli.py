@@ -127,6 +127,13 @@ def private_paths(name: str = "subjects-private") -> tuple[Path, Path]:
     return root / f"{name}.json", root / name
 
 
+def scopes_today() -> dict[str, str]:
+    """Each subject's consent scope as the manifests and consent records allow it today."""
+    cman, _ = committed_paths()
+    pman, _ = private_paths()
+    return store.current_scopes(cman, pman, store.private_root() / "consent")
+
+
 def load_calibration(mode: str) -> tuple[dict[str, Any], str | None]:
     from clipcart_bench import workflows as wf
 

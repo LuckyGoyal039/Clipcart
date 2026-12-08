@@ -22,6 +22,7 @@ from typing import Any, Final, Protocol
 
 from clipcart_bench.config import RunConfig
 from clipcart_bench.ledger import Ledger, read_state, write_json_atomic
+from clipcart_bench.store import narrower
 from clipcart_bench.subjects import allows_images, allows_rows
 
 BATCH: Final[int] = 200
@@ -78,17 +79,27 @@ def object_keys(run_id: str, rec: Mapping[str, Any]) -> tuple[str, str]:
 
 def _scope(rec: Mapping[str, Any], subjects: Mapping[str, Mapping[str, Any]]) -> str:
     """The stricter of the run-time scope and today's scope (a consent can only shrink)."""
-    order = ("local", "public-numbers", "public-images")
     meta = subjects.get(rec["subject"], {})
     if meta.get("kind") not in ("synthetic", "consented") or meta.get("devOnly"):
         return "local"
-    a = rec.get("scope", "local")
-    b = meta.get("scope", "local")
-    return order[min(order.index(a) if a in order else 0, order.index(b) if b in order else 0)]
+    return narrower(rec.get("scope", "local"), meta.get("scope", "local"))
 
 
-def plan_sync(run_dir: Path) -> dict[str, Any]:
+def apply_current_scopes(run_dir: Path, scopes_now: Mapping[str, str] | None) -> None:
+    """Narrow the run's recorded scopes to what the manifests and consent records allow TODAY (a
+    withdrawn or edited consent removes the subject from everything public). Never widens."""
+    if scopes_now is None:
+        return
+    p = Path(run_dir) / "meta.json"
+    meta = json.loads(p.read_text(encoding="utf-8"))
+    for code, m in meta["subjects"].items():
+        m["scope"] = narrower(m.get("scope", "local"), scopes_now.get(code, "local"))
+    write_json_atomic(p, meta)
+
+
+def plan_sync(run_dir: Path, scopes_now: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Everything sync will write, computed locally (no network). Used by sync and by tests."""
+    apply_current_scopes(run_dir, scopes_now)
     from clipcart_bench.cli import write_summaries  # local import: cli imports heavy optional bits lazily
 
     state = read_state(run_dir)
@@ -133,11 +144,11 @@ def plan_sync(run_dir: Path) -> dict[str, Any]:
     return {"run": run, "rows": rows, "uploads": uploads, "summary": summary}
 
 
-def sync_run(conn: Any, storage: Storage | None, run_dir: Path, *, schema: str = "public", batch: int = BATCH
-             ) -> dict[str, Any]:
+def sync_run(conn: Any, storage: Storage | None, run_dir: Path, *, schema: str = "public", batch: int = BATCH,
+             scopes_now: Mapping[str, str] | None = None) -> dict[str, Any]:
     if not _SCHEMA.match(schema):
         raise SyncError("bad schema name")
-    p = plan_sync(run_dir)
+    p = plan_sync(run_dir, scopes_now)
     run_dir = Path(run_dir)
     done_path = run_dir / SYNCED_FILE
     done: set[str] = set(json.loads(done_path.read_text())) if done_path.exists() else set()
@@ -177,9 +188,11 @@ def connect_from_env(schema: str | None = None) -> tuple[Any, Any]:  # pragma: n
 
 
 def sync_from_env(run_dir: Path, *, schema: str = "public") -> dict[str, Any]:  # pragma: no cover - network
+    from clipcart_bench.cli import scopes_today
+
     conn, storage = connect_from_env()
     try:
-        return sync_run(conn, storage, run_dir, schema=schema)
+        return sync_run(conn, storage, run_dir, schema=schema, scopes_now=scopes_today())
     finally:
         conn.close()
 
