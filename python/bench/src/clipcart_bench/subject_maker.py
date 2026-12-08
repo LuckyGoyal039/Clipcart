@@ -8,9 +8,12 @@ face itself is never one of the photos. Identity travels through CLIP ViT-H imag
 through any face-recognition net the bench scores with (w600k_r50, SFace) or InstantID uses
 (glintr100).
 
-Calibration: one plain SDXL 2x2 reference sheet per pool identity, cut into 4 tiles. Tiles of one
-sheet share a render; that is acceptable there because tau comes from CROSS-identity scores only,
-and the genuine (TAR) number is labelled an optimistic ceiling.
+Calibration (recipe "siblings", the default): each pool identity is made like a bench subject, one
+plain seed face, then 4 IP-Adapter sibling photos of that person at 768 px, each its own diffusion
+pass. Calibration identities (C000..) use their own seed namespace (CAL_SIBLING_SEED_BASE), never a
+bench subject's seeds. The old recipe "sheet" (one plain SDXL 2x2 reference sheet cut into 4 tiles)
+is kept for comparison only: on the RTX 4050 SDXL drew grids of ~20 tiny faces or grey 3D busts
+instead, and 1 of 11 sheets was usable.
 
 Everything heavy (torch, diffusers, transformers) is imported lazily; the pure parts (prompts,
 seeds, tiling) are unit-tested without weights.
@@ -132,6 +135,25 @@ def calibration_identity(i: int) -> Identity:
     return Identity(f"C{i:03d}", detail, detail)
 
 
+# Calibration siblings: 4 slots of SIBLING_SLOTS (frontal, 3/4 left, 3/4 right, looking up).
+CAL_SIBLING_SEED_BASE: Final[int] = 8_500_000  # disjoint from subjects (7_0xx_xxx), sheets (8_000_0xx), dev (9_000_0xx)
+CAL_SIBLING_SLOTS: Final[tuple[int, ...]] = (0, 1, 2, 3)
+CAL_MAX_IDENTITIES: Final[int] = 400  # keeps every calibration seed below the dev subject's 9_000_000
+
+
+def cal_seed_face_seed(identity_index: int) -> int:
+    if not 0 <= identity_index < CAL_MAX_IDENTITIES:
+        raise ValueError(f"calibration identity index must be in [0, {CAL_MAX_IDENTITIES})")
+    return CAL_SIBLING_SEED_BASE + 1000 * identity_index
+
+
+def cal_sibling_seed(identity_index: int, slot: int) -> int:
+    """Distinct per (identity, slot) and never the identity's seed face seed."""
+    if not 0 <= slot < 50:
+        raise ValueError("slot < 50")
+    return cal_seed_face_seed(identity_index) + 10 + 10 * slot
+
+
 def sheet_prompt(ident: Identity) -> str:
     return (f"character reference sheet, 2x2 grid of four photo portraits of the same person, {ident.detail}, "
             "different angles, plain background, sharp focus")
@@ -230,6 +252,20 @@ def recipe(ident: Identity, identity_index: int, *, scale: float) -> dict[str, A
         "guidance": GUIDANCE,
         "models": {"sdxl": weights.SDXL_REV, "vae": weights.VAE_REV, "ipAdapter": bw.IPA_REV},
     }
+
+
+def calibration_siblings(maker: Any, ident: Identity, identity_index: int, seed_face: Image.Image, *, scale: float,
+                         size: int = SIBLING_SIZE, steps: int = SIBLING_STEPS) -> list[PhotoSource]:
+    """The 4 calibration photos of one identity: one IP-Adapter pass each, own seed and slot prompt."""
+    out = []
+    for slot in CAL_SIBLING_SLOTS:
+        seed = cal_sibling_seed(identity_index, slot)
+        prompt = sibling_prompt(ident, slot)
+        img = maker.sibling(seed_face, prompt, seed, scale=scale, size=size, steps=steps)
+        out.append(PhotoSource(to_webp(img), f"cal-ipa:{seed}",
+                               {"slot": slot, "seed": seed, "identity": ident.code, "scale": scale,
+                                "seedFaceSeed": cal_seed_face_seed(identity_index)}))
+    return out
 
 
 def tiles_as_sources(img: Image.Image, ident: Identity, seed: int) -> list[PhotoSource]:
