@@ -1,0 +1,96 @@
+/*
+ * ClipCart palette: 7 scales x 11 shades (50 = lightest, 950 = darkest), in OKLCH.
+ *
+ * Each scale is anchored on a colour the app already uses (marked with the hex in the comment);
+ * the other shades are interpolated in OKLCH so steps look even. The `~#hex` comments are the
+ * sRGB approximation, for humans only. Names avoid Tailwind's default `neutral`, `amber`, `red`.
+ *
+ * Components should use the semantic tokens (semantic.css) and only reach for a raw shade for
+ * illustration (charts, avatars, the token pages).
+ */
+@theme {
+  /* brand: anchors 400 #ff6a3d, 700 #bb3f0d */
+  --color-brand-50: oklch(0.975 0.018 37.13); /* ~#fff3ee */
+  --color-brand-100: oklch(0.9418 0.0355 37.13); /* ~#ffe4db */
+  --color-brand-200: oklch(0.881 0.0708 37.13); /* ~#ffc8b7 */
+  --color-brand-300: oklch(0.8035 0.12 37.13); /* ~#ffa387 */
+  --color-brand-400: oklch(0.7039 0.1915 37.13); /* #ff6a3d */
+  --color-brand-500: oklch(0.6468 0.1838 37.55); /* ~#e75b2e */
+  --color-brand-600: oklch(0.5931 0.1761 37.98); /* ~#d14d1f */
+  --color-brand-700: oklch(0.5393 0.1684 38.41); /* #bb3f0d */
+  --color-brand-800: oklch(0.4416 0.1375 38.41); /* ~#8e2e08 */
+  --color-brand-900: oklch(0.35 0.1067 38.41); /* ~#662006 */
+  --color-brand-950: oklch(0.24 0.0758 38.41); /* ~#3b0e01 */
+  /* gold: anchors 300 #ffb547, 600 #d97706 */
+  --color-gold-50: oklch(0.975 0.0178 73.35); /* ~#fef5ea */
+  --color-gold-100: oklch(0.9459 0.0459 73.35); /* ~#ffe9cc */
+  --color-gold-200: oklch(0.8925 0.092 73.35); /* ~#ffd397 */
+  --color-gold-300: oklch(0.8245 0.1486 73.35); /* #ffb547 */
+  --color-gold-400: oklch(0.7685 0.1516 68.34); /* ~#f29f33 */
+  --color-gold-500: oklch(0.7156 0.1545 63.33); /* ~#e58b1e */
+  --color-gold-600: oklch(0.6658 0.1574 58.32); /* #d97706 */
+  --color-gold-700: oklch(0.561 0.1358 58.32); /* ~#ae5d00 */
+  --color-gold-800: oklch(0.4562 0.1141 58.32); /* ~#844300 */
+  --color-gold-900: oklch(0.3579 0.0925 58.32); /* ~#5f2d00 */
+  --color-gold-950: oklch(0.24 0.0627 58.32); /* ~#341600 */
+  /* ink: anchors 100 #f6f5f2, 950 #08080b */
+  --color-ink-50: oklch(0.99 0.0005 91.45); /* ~#fcfcfb */
+  --color-ink-100: oklch(0.9701 0.0041 91.45); /* #f6f5f2 */
+  --color-ink-200: oklch(0.905 0.0044 73); /* ~#e1dfdc */
+  --color-ink-300: oklch(0.8222 0.0047 54.56); /* ~#c7c4c2 */
+  --color-ink-400: oklch(0.7157 0.005 36.12); /* ~#a6a2a1 */
+  --color-ink-500: oklch(0.6151 0.0053 17.67); /* ~#888383 */
+  --color-ink-600: oklch(0.5205 0.0056 359.23); /* ~#6c6869 */
+  --color-ink-700: oklch(0.4258 0.0059 340.78); /* ~#514d50 */
+  --color-ink-800: oklch(0.3312 0.0062 322.34); /* ~#373538 */
+  --color-ink-900: oklch(0.2425 0.0065 303.9); /* ~#201f22 */
+  --color-ink-950: oklch(0.136 0.0068 285.45); /* #08080b */
+  /* success: anchors 300 #3ddc97, 700 #047857 */
+  --color-success-50: oklch(0.975 0.0196 159.69); /* ~#ecfbf2 */
+  --color-success-100: oklch(0.9405 0.0506 159.69); /* ~#cff6e0 */
+  --color-success-200: oklch(0.8773 0.1012 159.69); /* ~#9aecbf */
+  --color-success-300: oklch(0.7968 0.1636 159.69); /* #3ddc97 */
+  --color-success-400: oklch(0.7193 0.1489 161.17); /* ~#2bc086 */
+  --color-success-500: oklch(0.646 0.1343 162.65); /* ~#1ba775 */
+  --color-success-600: oklch(0.5771 0.1196 164.13); /* ~#0f8f66 */
+  --color-success-700: oklch(0.5081 0.1049 165.61); /* #047857 */
+  --color-success-800: oklch(0.4206 0.0857 165.61); /* ~#055c42 */
+  --color-success-900: oklch(0.3385 0.0665 165.61); /* ~#07422f */
+  --color-success-950: oklch(0.24 0.0472 165.61); /* ~#02261a */
+  /* warning: anchors 300 #ffc457, 700 #985808 */
+  --color-warning-50: oklch(0.975 0.0169 80.12); /* ~#fdf6ea */
+  --color-warning-100: oklch(0.9516 0.0436 80.12); /* ~#ffedcf */
+  --color-warning-200: oklch(0.9086 0.0873 80.12); /* ~#ffdb9e */
+  --color-warning-300: oklch(0.8539 0.141 80.12); /* #ffc457 */
+  --color-warning-400: oklch(0.765 0.1349 75.76); /* ~#e4a541 */
+  --color-warning-500: oklch(0.681 0.1289 71.41); /* ~#ca8a2e */
+  --color-warning-600: oklch(0.602 0.1228 67.05); /* ~#b1701d */
+  --color-warning-700: oklch(0.523 0.1167 62.7); /* #985808 */
+  --color-warning-800: oklch(0.4306 0.0953 62.7); /* ~#744206 */
+  --color-warning-900: oklch(0.344 0.0739 62.7); /* ~#532f06 */
+  --color-warning-950: oklch(0.24 0.0525 62.7); /* ~#301901 */
+  /* danger: anchors 400 #ff5c6c, 700 #c42727 */
+  --color-danger-50: oklch(0.975 0.0171 18.25); /* ~#fff2f2 */
+  --color-danger-100: oklch(0.9406 0.0351 18.25); /* ~#ffe3e2 */
+  --color-danger-200: oklch(0.8774 0.0701 18.25); /* ~#ffc5c5 */
+  --color-danger-300: oklch(0.7971 0.1188 18.25); /* ~#ff9d9f */
+  --color-danger-400: oklch(0.6938 0.1975 18.25); /* #ff5c6c */
+  --color-danger-500: oklch(0.6384 0.1959 21.09); /* ~#eb4a55 */
+  --color-danger-600: oklch(0.5863 0.1943 23.93); /* ~#d7393f */
+  --color-danger-700: oklch(0.5341 0.1927 26.77); /* #c42727 */
+  --color-danger-800: oklch(0.4381 0.1573 26.77); /* ~#961c1c */
+  --color-danger-900: oklch(0.348 0.122 26.77); /* ~#6c1413 */
+  --color-danger-950: oklch(0.24 0.0867 26.77); /* ~#3f0606 */
+  /* info: anchors 400 #7aa7ff, 700 #1d4ed8 */
+  --color-info-50: oklch(0.975 0.0158 262.86); /* ~#f1f7ff */
+  --color-info-100: oklch(0.9454 0.0299 262.86); /* ~#e2edff */
+  --color-info-200: oklch(0.8912 0.0574 262.86); /* ~#c7dcff */
+  --color-info-300: oklch(0.8222 0.0897 262.86); /* ~#a6c5ff */
+  --color-info-400: oklch(0.7334 0.1374 262.86); /* #7aa7ff */
+  --color-info-500: oklch(0.6483 0.164 263.37); /* ~#598af2 */
+  --color-info-600: oklch(0.5683 0.1906 263.87); /* ~#3a6de5 */
+  --color-info-700: oklch(0.4882 0.2172 264.38); /* #1d4ed8 */
+  --color-info-800: oklch(0.4072 0.1774 264.38); /* ~#163ca7 */
+  --color-info-900: oklch(0.3312 0.1375 264.38); /* ~#102d7b */
+  --color-info-950: oklch(0.24 0.0977 264.38); /* ~#07194d */
+}

@@ -1,0 +1,8 @@
+/*
+ * ClipCart design tokens: one CSS source, no generator.
+ * Import AFTER `@import "tailwindcss";`. Today only Storybook (.storybook/preview.css) loads this;
+ * the app still reads the token blocks in src/app/globals.css until E2 swaps them for this import.
+ */
+@import "./palette.css";
+@import "./semantic.css";
+@import "./scales.css";
