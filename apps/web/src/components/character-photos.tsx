@@ -31,6 +31,19 @@ export function CharacterPhotos({
   const checking = photos.filter(isChecking).length;
   const { stalled, retry } = usePhotoPolling(checking, reload, onChanged);
 
+  // Reconcile the header with the list: when the verdict lands between the character load and the
+  // photo-list load, the list is already settled (no pending -> settled transition ever fires) while
+  // the character still says "checking". Same the other way round (photos re-queued elsewhere).
+  const characterChecking = character.photos.analyzing;
+  const reconciledFor = useRef<unknown>(null);
+  useEffect(() => {
+    if (!data || reconciledFor.current === data) return;
+    reconciledFor.current = data;
+    if ((checking === 0) !== (characterChecking === 0)) onChanged();
+    // Only when a new list arrives; a character reload alone must not trigger another one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   const firstKey = useRef(refreshKey);
   useEffect(() => {
     if (refreshKey !== firstKey.current) void reload();
