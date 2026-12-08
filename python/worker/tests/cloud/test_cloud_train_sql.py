@@ -53,8 +53,11 @@ def test_training_photos_exclude_holdouts_and_other_characters():
 def test_generate_queue_sql_never_sees_trainings():
     from clipcart_local import db
     from clipcart_worker.cloud import queue_sql
+    from clipcart_worker.cloud.queue_sql import QueueOps
 
-    assert "type = 'generate'" in db.CLAIM_SQL
+    # the laptop claims only the types it was given (generate, analyze_photos), never train_lora
+    assert "type = ANY(%(types)s)" in db.CLAIM_SQL and "train_lora" not in db.JOB_TYPES
+    assert list(QueueOps(None).types) == ["generate"]  # the Modal generate worker claims generate jobs only
     for sql in (queue_sql.RUNNABLE_SQL, queue_sql.NEXT_DUE_SQL, queue_sql.FAIL_OVERDUE_JOBS_SQL):
         assert "type = 'generate'" in sql
     assert t.train_worker_id({"MODAL_TASK_ID": "ta-1"}).startswith("modal-train:ta-1:")
