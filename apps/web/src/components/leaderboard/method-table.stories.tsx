@@ -58,7 +58,8 @@ export const LenientThreshold: Story = {
     return { rows: benchRows(r), passNote: passNote(r) };
   })(),
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
+    // The table (the phone cards repeat the same cells, hidden at this width).
+    const c = within(within(canvasElement).getByRole("table", { name: "Method comparison" }));
     await expect(c.getByTestId("pass-note-instantid")).toHaveTextContent("τ may be lenient on generated images");
     await expect(c.getByTestId("pass-note-prompt_only")).toHaveTextContent("τ may be lenient on generated images");
   },
