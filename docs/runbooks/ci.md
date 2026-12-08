@@ -1,0 +1,61 @@
+# CI (GitHub Actions)
+
+Workflow: `.github/workflows/ci.yml`. It runs on every pull request to `dev` or `main`, every push to them, and on manual dispatch. The only required check is `ci-ok`, so adding or renaming a job never touches branch protection.
+
+## What CI runs (free, offline, no secrets)
+
+| Job | Runner | Steps |
+|---|---|---|
+| `web (lint, typecheck, build)` | ubuntu-24.04 | `pnpm install --frozen-lockfile`, then lint, `next typegen` + `tsc`, and `next build` with no env file. If the install fails, nothing else runs. After a good install all three checks run, so one run shows every kind of error. |
+| `storybook (build, when present)` | ubuntu-24.04 | Builds Storybook once `apps/web` has a `build-storybook` script. Until then it passes and says "nothing to build". |
+| `python (workspace)` | windows-2025 | `uv sync --frozen` (CPU torch), then T0 + T1 with the socket guard from `python/conftest.py`. |
+| `python (local_gpu)` | windows-2025 | The same workspace venv, plus local_gpu's extra packages at the exact versions in `local_gpu/uv.lock` (`scripts/ci/local_gpu_extras.py`, which fails with `DRIFT` if the two locks disagree). Then the local_gpu fast tier with the socket guard from `python/local_gpu/conftest.py`. |
+| `ci-ok` | ubuntu-24.04 | Red unless every job above ended as `success` (failure, cancelled and skipped all count as red). |
+
+Why the Python jobs run on Windows: `python/uv.lock` resolves torch to the CUDA build on Linux (15 `nvidia-*` wheels, several GB) and to the CPU wheel (~250 MB) on Windows. Windows is also the owner's platform.
+
+CI settings that differ from a bare local run:
+- `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` for the whole Python job (the runner console is cp1252).
+- Longer per-test timeouts, because hosted runners are slower than the laptop. `--timeout=180` raises the default from 60 s (workspace) / 120 s (local_gpu) to 180 s. A test's own `@pytest.mark.timeout(N)` wins over `--timeout`, so CI also sets `CLIPCART_TIMEOUT_SCALE=3`, which turns every such marker into 3 x N (`python/core/tests/timeout_scale.py`, applied by both root conftests). Locally the variable is unset and nothing changes. The slowest marked item (`test_engine_prompt_only`'s module setup) took 104 s of its 240 s on a busy laptop.
+- uv is pinned to `0.13.5`, because `test_packaging` compares `uv export` output with `requirements.modal.txt`. When you upgrade uv, change it in three places in one PR: `ci.yml`, `python/worker/tests/test_ci_workflow.py` and the regenerated export.
+- The venv lives outside the source tree (`UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP\venv`), like on the laptop. An in-tree `.venv` breaks `test_secret_hygiene_in_python_tree`.
+
+`python/worker/tests/test_ci_workflow.py` guards the workflow itself: every action pinned to a full commit SHA, no secrets, read-only token, a timeout on every job, `ci-ok` waits for every job, the web checks need a good install, and the Python settings above.
+
+## What stays local, and why
+
+| Suite | Why | Command |
+|---|---|---|
+| T2 `-m localmodels` | ~10 GB of weights + GPU | `cd python; uv run --frozen pytest -m localmodels` |
+| T3 `-m smoke_report` | needs a smoke report; Modal is locked | `uv run --frozen pytest -m smoke_report --smoke-report PATH` |
+| local_gpu `-m gpu` / `-m integration` / `-m db` | CUDA, Neon, object storage. The local_gpu socket guard switches itself off when a run selects any of these. | `cd python/local_gpu; uv run --frozen pytest -m db` |
+| Playwright api / e2e / e2e-extra / full / modal / demo | Neon + storage + dev server; slow from India | `pnpm --filter web test:e2e` |
+| Storybook interaction tests | need Chromium; add later as one step | (with the design system) |
+| Bench real runs, LoRA training | GPU, hours | local |
+| Modal deploy | paid gate, no card | never in `ci.yml` |
+
+## How to read a failed check
+
+1. On the PR, a red `ci-ok` means a job above it failed. Click **Details** on the job with the red X.
+2. The red step's name tells you the kind of failure:
+   - **Install** (web) or **Sync** (python): a lockfile is out of date. Run `pnpm install` or `uv lock` and commit.
+   - **Lint**: `src/x.ts 12:3 error ... react-hooks/refs`, also shown inline on **Files changed**.
+   - **Typecheck**: `file.tsx(12,5): error TS2322`.
+   - **Build**: Next prints the route or module. `Missing env X` means code reads a secret at build time. Make that read lazy, and never add secrets.
+   - **Tests**: jump to the end. `short test summary info` lists each `FAILED path::test - reason`, and `slowest 15 durations` shows timing trouble. The JUnit XML is under **Summary > Artifacts > pytest-<suite>** (kept 7 days).
+   - `test attempted network access (blocked)`: code tried to reach the internet. That is a real bug, not a flake. Mark a test `db`, `integration` or `gpu` only if it really needs Neon, storage or the GPU (those stay local).
+   - **Overlay**, `DRIFT pkg: ...`: the two locks disagree. Re-export the constraints into `local_gpu/pyproject.toml` and run `uv lock` in `python/local_gpu`.
+3. From a terminal: `gh pr checks <PR>`, then `gh run view <run-id> --log-failed`.
+4. Reproduce locally (PowerShell, repo root, venvs outside OneDrive as in the README):
+   ```
+   pnpm install --frozen-lockfile; pnpm --filter web lint
+   $env:CLIPCART_ENV_FILE="C:\nope.env"; pnpm --filter web exec next typegen; pnpm --filter web typecheck; pnpm --filter web build; Remove-Item Env:CLIPCART_ENV_FILE
+   $env:PYTHONUTF8="1"; $env:PYTHONIOENCODING="utf-8"; $env:UV_LINK_MODE="copy"; $env:CLIPCART_TIMEOUT_SCALE="3"
+   cd python; uv run --frozen pytest --timeout=180
+   cd local_gpu; uv run --frozen pytest --timeout=180   # real cu130 venv locally; CI uses the CPU overlay
+   ```
+5. Use **Re-run failed jobs** once, only to confirm a suspected flake, and write it down in the PR. A run that is green only after a retry is not green: fix the flaky test, never add retries.
+
+## Branch protection (owner, once)
+
+Settings > Rules > a ruleset on `dev` (and `main`) with one required status check: `ci-ok`.

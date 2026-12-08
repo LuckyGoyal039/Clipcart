@@ -9,7 +9,7 @@ Face consistency on still images, measured.
 
 - Sign in with Google.
 - Create a character (consent checkbox), upload 10–20 photos.
-- Automatic face check on every photo; 3 photos held out for scoring.
+- Automatic face check on every photo; up to 5 photos (one in four) held out for scoring.
 - Optional LoRA training per character.
 - Generate with: base model (SDXL) + face method (prompt only, InstantID, LoRA, LoRA + InstantID).
 - Every image shows ArcFace, FaceNet and CLIP scores, time and cost.
@@ -78,7 +78,8 @@ CREATE TABLE character_photos (
   status            text NOT NULL DEFAULT 'pending_upload'
                     CHECK (status IN ('pending_upload','uploaded','analyzing','accepted','rejected')),
   role              text NOT NULL DEFAULT 'unassigned' CHECK (role IN ('unassigned','train','holdout')),
-  reject_reason     text,
+  reject_reason     text CHECK (reject_reason IN ('no_face','multiple_faces','face_too_small','too_blurry',
+                                                   'duplicate','different_person','unreadable')),
   width             integer,
   height            integer,
   face_count        smallint,
@@ -86,6 +87,9 @@ CREATE TABLE character_photos (
   face_pose         jsonb,                  -- {yaw,pitch,roll}
   arcface_embedding vector(512),
   facenet_embedding vector(512),
+  quality           real,                   -- 0..1, ranks accepted photos (best non-holdout = reference)
+  analysis          jsonb,                  -- {v, detScore, faceShortSide, sharpness, qualityReject, consistency, thumbKey, error?}
+  analyzed_at       timestamptz,
   created_at        timestamptz NOT NULL DEFAULT now(),
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
@@ -241,10 +245,41 @@ CREATE INDEX eval_results_run_idx ON eval_results (run_id, face_method);
 Object key layout (prefix per user and character so delete = delete one prefix):
 
 ```
-u/{userId}/c/{characterId}/photos/{photoId}.{ext}
+u/{userId}/c/{characterId}/photos/{photoId}.{ext}             (+ {photoId}-thumb.webp, 256 px, written by the analyzer)
 u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp  (+ {position}-thumb.webp)
 bench/{runId}/{subject}/{method}/{promptId}-{seed}.webp      (separate bucket)
 ```
+
+### Photo analysis (M2)
+
+One `analyze_photos` job per character (payload `{characterId, reason, photoIds?}`); the web app
+reuses a waiting job under `pg_advisory_xact_lock(hashtext('analyze:' || characterId))`, and the
+claim never takes a second analyze job for a character while one runs. Code:
+`clipcart_core.photo_analysis` (one photo), `clipcart_core.photo_set` (the whole set, pure),
+`clipcart_local.analyze` (the job). Runs on the CPU (`clipcart-local-worker --types analyze_photos`).
+
+- Per-photo facts, written once (`character_photos.analysis` jsonb, `arcface_embedding`, bbox, pose):
+  the generator's own decode (`load_reference`), then the first failing check wins:
+  `unreadable`, `no_face`, `multiple_faces` (2nd face >= 25 % of the largest's area),
+  `face_too_small` (< 64 px, the generator's limit), `too_blurry` (contrast-normalized Laplacian
+  variance of the face at 112 px < 30). Invariant: accepted => usable as the InstantID reference.
+- Set decision (re-run from stored facts on every job, so delete / re-check need no download):
+  `duplicate` (same sha256 or cosine >= 0.97 to an older photo), `different_person` (majority
+  anchor: most neighbours at cosine >= 0.30; accepted if in its core or cosine to the core
+  centroid >= 0.28), quality = 0.30 frontal + 0.25 sharp + 0.20 size + 0.10 det + 0.15 consistency.
+- Roles: holdouts = min(5, accepted // 4), sticky (a holdout that stays accepted keeps its role
+  while the target allows; a new majority can still reject it as different_person), new ones by
+  sha256(characterId:photoId). Holdouts are never the reference and never LoRA training data.
+  `characters.arcface_ref` = normalized mean of the holdout embeddings (all accepted when none).
+- Reference photo (one rule, worker and web): `status = 'accepted' AND role <> 'holdout'`
+  ordered by `quality DESC NULLS LAST, created_at, id`.
+- Generation guard: InstantID methods need >= 1 accepted non-holdout photo, else 409
+  `PHOTOS_STILL_ANALYZING` (photos still being checked) or `NOT_ENOUGH_PHOTOS`. A photo whose
+  check failed for good (`analysis.error`) is not counted as being checked.
+- Queue safety: the web reuses only a job that is still `waiting` (else it queues a new one);
+  analyze claims are serialized by an advisory lock; re-analyze takes a per-user lock for the cap
+  of 3; a crashed worker's final failure puts its photos back to `uploaded` with an error.
+- Thresholds are versioned (`ANALYZER_VERSION`); a new version re-analyses every photo.
 
 ## 4. API
 
