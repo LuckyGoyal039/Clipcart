@@ -1,9 +1,9 @@
 # Runbook: turn on "Continue with Google"
 
 The code is already in the app and does nothing until two values exist: `GOOGLE_CLIENT_ID` and
-`GOOGLE_CLIENT_SECRET`. With neither set there is no Google button, `/connect-google` is a 404 and the Google
-endpoints answer 404. Setting only one of them is a mistake the app refuses (dev will not boot, `next build`
-fails and names the missing key).
+`GOOGLE_CLIENT_SECRET`. With neither set there is no Google button, `/connect-google` is a 404, sign-in/social
+and link-social answer 404, and the Google callback only redirects to an error page. Setting only one of them
+is a mistake the app refuses (dev will not boot, `next build` fails and names the missing key).
 
 Time: about 10 minutes. Cost: free (basic scopes need no Google review).
 

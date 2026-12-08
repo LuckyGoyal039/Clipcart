@@ -26,7 +26,10 @@ export const googleRedirectUri = (base: string): string => new URL("/api/auth/ca
  */
 export const authErrorURL = (base: string): string => new URL("/oauth-error", base).toString();
 
-/** `{}` when Google is off: Better Auth then has no Google provider and its Google endpoints answer 404. */
+/**
+ * `{}` when Google is off: Better Auth then has no Google provider, so sign-in/social and link-social answer
+ * 404 and the callback only redirects to an error page.
+ */
 export function socialProviders(e: GoogleEnv) {
   if (!isGoogleEnabled(e)) return {};
   return {

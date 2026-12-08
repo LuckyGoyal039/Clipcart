@@ -15,8 +15,9 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const trimToUndefined = (v: unknown) => (typeof v === "string" ? v.trim() || undefined : v);
 
 /**
- * Google sign-in is optional: set both values or neither. With neither, the app has no Google button and
- * every Google endpoint answers 404. Values come from the Google Cloud console (docs/runbooks/google-oauth.md).
+ * Google sign-in is optional: set both values or neither. With neither, the app has no Google button,
+ * sign-in/social and link-social answer 404, and the callback only redirects to an error page. Values come
+ * from the Google Cloud console (docs/runbooks/google-oauth.md).
  */
 const googleShape = {
   GOOGLE_CLIENT_ID: z.preprocess(

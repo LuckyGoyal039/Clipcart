@@ -350,8 +350,9 @@ worker). In modal mode `MODAL_WAKE_URL` (https, or http on loopback) and `MODAL_
 required at boot; in local mode they may be empty.
 
 Google sign-in is optional: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set or both empty (one
-alone fails boot and `next build`). Both empty = no Google button, Google endpoints answer 404. On Vercel they
-are set for Production only, because preview URLs are not registered redirect URIs. Linking rule: Google joins
+alone fails boot and `next build`). Both empty = no Google button; sign-in/social and link-social answer
+404 and the callback only redirects to an error page. On Vercel they are set for Production only, because
+preview URLs are not registered redirect URIs. Linking rule: Google joins
 an existing password account only from a signed-in password session and only when Google's email is verified
 and the same (`/connect-google`); it never joins one on its own (pre-hijack), not even
 after the email is verified. A Google sign-up whose email Google has not verified is refused. Setup:
