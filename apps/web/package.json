@@ -21,7 +21,7 @@
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build",
     "test:unit": "vitest run --project=unit",
-    "test:sb": "vitest run --project=sb --project=sb-dark"
+    "test:sb": "vitest run --project=sb --project=sb-dark --project=sb-reduced-motion"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",

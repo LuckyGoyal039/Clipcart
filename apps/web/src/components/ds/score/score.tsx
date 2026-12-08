@@ -62,11 +62,11 @@ export type ScoreMeterProps = TestIdProp & {
 };
 
 /** An inline score bar (role=meter) for tables and detail panels. */
-export function ScoreMeter({ value, min = 0, max = 1, label, tone, ticks = [], showValue = true, className, testId }: ScoreMeterProps) {
+export function ScoreMeter({ value, min = 0, max = 1, label, tone, ticks = [], showValue = true, className, testId, ...rest }: ScoreMeterProps & Omit<ComponentProps<"div">, keyof ScoreMeterProps>) {
   const span = max - min || 1;
   const pct = value == null ? 0 : Math.max(0, Math.min(1, (value - min) / span)) * 100;
   return (
-    <div className={cn("flex items-center gap-2", className)} {...testIdAttr(testId)}>
+    <div {...testIdAttr(testId)} {...rest} className={cn("flex items-center gap-2", className)}>
       <div
         // No value: a meter without aria-valuenow is invalid, so it becomes a labelled image.
         {...(value == null

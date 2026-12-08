@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
+import { busyButtonProps } from "../_internal/busy";
 import { Spinner } from "../spinner/spinner";
 
 /** Shared by Button, IconButton and LinkButton (replaces the old `buttonClass`). */
@@ -33,7 +34,10 @@ export type ButtonVariantProps = VariantProps<typeof buttonVariants>;
 export type ButtonProps = ComponentProps<"button"> &
   ButtonVariantProps &
   TestIdProp & {
-    /** Shows a spinner, keeps the button's width, sets aria-busy and blocks clicks. */
+    /**
+     * Shows a spinner, keeps the button's width, sets aria-busy + aria-disabled and blocks clicks.
+     * Keeps keyboard focus (no native `disabled`, which would blur the button).
+     */
     loading?: boolean;
     leadingIcon?: LucideIcon;
     trailingIcon?: LucideIcon;
@@ -48,6 +52,7 @@ export function Button({
   trailingIcon: Trail,
   type = "button",
   disabled,
+  onClick,
   className,
   children,
   testId,
@@ -56,11 +61,11 @@ export function Button({
   return (
     <button
       type={type}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
+      disabled={disabled}
       className={cn(buttonVariants({ variant, size, fullWidth }), className)}
       {...testIdAttr(testId)}
       {...rest}
+      {...busyButtonProps(loading, onClick)}
     >
       {/* The content stays in the layout (transparent, still named for screen readers) while loading, so the width never jumps. */}
       <span className={cn("inline-flex items-center gap-[inherit]", loading && "opacity-0")}>

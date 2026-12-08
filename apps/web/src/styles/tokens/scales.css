@@ -171,27 +171,29 @@
   animation: var(--animate-shimmer);
 }
 
-@layer base {
-  @media (prefers-reduced-motion: reduce) {
-    :root {
-      --duration-fast: 0ms;
-      --duration-base: 0ms;
-      --duration-slow: 0ms;
-    }
-    .animate-shimmer,
-    .animate-reveal,
-    .animate-glow,
-    .animate-indeterminate,
-    .shimmer-surface {
-      animation: none !important;
-    }
-    .animate-fade-in,
-    .animate-pop-in,
-    .animate-slide-in-right,
-    .animate-slide-in-left,
-    .animate-slide-in-bottom,
-    .animate-fade-up {
-      animation-duration: 1ms !important;
-    }
+/*
+ * Reduced motion. Deliberately NOT inside a cascade layer: the :root values above are unlayered,
+ * and an unlayered rule always beats a layered one, so a layered override would never apply.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+  .animate-shimmer,
+  .animate-reveal,
+  .animate-glow,
+  .animate-indeterminate,
+  .shimmer-surface {
+    animation: none !important;
+  }
+  .animate-fade-in,
+  .animate-pop-in,
+  .animate-slide-in-right,
+  .animate-slide-in-left,
+  .animate-slide-in-bottom,
+  .animate-fade-up {
+    animation-duration: 1ms !important;
   }
 }

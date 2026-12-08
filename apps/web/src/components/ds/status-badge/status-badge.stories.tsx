@@ -29,3 +29,22 @@ export const Matrix: Story = {
     await expect(c.getByTestId("status-failed")).toHaveAttribute("data-status", "failed");
   },
 };
+
+/** Regression: `pulse` on a status with an icon animates the icon (running spins), unless reduced motion. */
+export const Pulse: Story = {
+  tags: ["motion"],
+  render: () => (
+    <Row>
+      <StatusBadge status="running" config={GENERATION_STATUS} testId="running" />
+      <StatusBadge status="succeeded" config={GENERATION_STATUS} testId="done" />
+    </Row>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const spinning = c.getByTestId("running").querySelector("svg")!;
+    const still = c.getByTestId("done").querySelector("svg")!;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await expect(getComputedStyle(spinning).animationName).toBe(reduced ? "none" : "spin");
+    await expect(getComputedStyle(still).animationName).toBe("none");
+  },
+};

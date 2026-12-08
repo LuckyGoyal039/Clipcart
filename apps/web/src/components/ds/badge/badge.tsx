@@ -21,10 +21,12 @@ export type BadgeProps = ComponentProps<"span"> &
     icon?: LucideIcon;
     /** A small dot instead of an icon. `pulse` animates it (stops under reduced motion). */
     dot?: boolean | "pulse";
+    /** Animate the icon (e.g. a spinning Loader2 for "running"). Off under reduced motion. */
+    iconMotion?: "spin" | "pulse";
   };
 
 /** A short status or count. Text uses the tone's AA colour on its subtle background. */
-export function Badge({ tone, size, shape, icon: Icon, dot, className, children, testId, ...rest }: BadgeProps) {
+export function Badge({ tone, size, shape, icon: Icon, dot, iconMotion, className, children, testId, ...rest }: BadgeProps) {
   return (
     <span className={cn(badgeVariants({ tone, size, shape }), className)} {...testIdAttr(testId)} {...rest}>
       {dot && (
@@ -33,7 +35,7 @@ export function Badge({ tone, size, shape, icon: Icon, dot, className, children,
           <span className="relative h-1.5 w-1.5 rounded-full bg-current" />
         </span>
       )}
-      {Icon && <Icon aria-hidden />}
+      {Icon && <Icon aria-hidden className={iconMotion === "spin" ? "motion-safe:animate-spin" : iconMotion === "pulse" ? "motion-safe:animate-pulse" : undefined} />}
       <span className="truncate">{children}</span>
     </span>
   );

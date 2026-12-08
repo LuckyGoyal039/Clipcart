@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { ArrowRight, Sparkles, Trash2 } from "lucide-react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { isDark, LONG, Row, Stack } from "../_story/helpers";
 import { Button, buttonVariants } from "./button";
 
@@ -74,7 +75,8 @@ export const States: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement);
     const loading = c.getByTestId("loading-button");
-    await expect(loading).toBeDisabled();
+    // Busy, not disabled: aria-disabled keeps it focusable (Playwright's toBeDisabled() honours it).
+    await expect(loading).toHaveAttribute("aria-disabled", "true");
     await expect(loading).toHaveAttribute("aria-busy", "true");
     await userEvent.click(loading, { pointerEventsCheck: 0 });
     await expect(args.onClick).not.toHaveBeenCalled();
@@ -105,5 +107,41 @@ export const ThemeColour: Story = {
     const button = within(canvasElement).getByTestId("accent-button");
     const bg = getComputedStyle(button).backgroundColor;
     await expect(bg).toBe(isDark() ? "rgb(255, 106, 61)" : "rgb(187, 63, 13)");
+  },
+};
+
+function SaveButton({ onSave }: { onSave: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      testId="save"
+      loading={busy}
+      onClick={() => {
+        onSave();
+        setBusy(true);
+        setTimeout(() => setBusy(false), 150);
+      }}
+    >
+      Save
+    </Button>
+  );
+}
+
+/** Regression: a loading button keeps keyboard focus (no native disabled, which blurs it) and ignores presses. */
+export const LoadingKeepsFocus: Story = {
+  args: { onClick: fn() },
+  render: (args) => <SaveButton onSave={() => args.onClick?.({} as never)} />,
+  play: async ({ canvasElement, args }) => {
+    const b = within(canvasElement).getByTestId("save");
+    b.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(b).toHaveAttribute("aria-busy", "true"));
+    await expect(b).toHaveAttribute("aria-disabled", "true");
+    await expect(b).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(b).not.toHaveAttribute("aria-busy"));
+    await expect(b).toHaveFocus();
   },
 };

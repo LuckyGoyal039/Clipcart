@@ -82,3 +82,15 @@ export const Keyboard: Story = {
     await expect(input).not.toHaveAttribute("aria-invalid");
   },
 };
+
+/** Regression: a caller's duration/ease class replaces the component's token class. */
+export const ClassNameWins: Story = {
+  tags: ["motion"],
+  args: { className: "duration-slow ease-exit", testId: "slow-input" },
+  play: async ({ canvasElement }) => {
+    const input = within(canvasElement).getByTestId("slow-input");
+    await expect(input.className).not.toMatch(/\bduration-fast\b/);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await expect(getComputedStyle(input).transitionDuration.split(",")[0].trim()).toBe(reduced ? "0s" : "0.4s");
+  },
+};

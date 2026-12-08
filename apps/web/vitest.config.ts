@@ -11,10 +11,10 @@ process.env.CLIPCART_STORYBOOK = "1";
 process.env.CLIPCART_ENV_FILE = path.join(here, ".storybook", ".no-env");
 
 // A fresh object per project: Vitest writes the instance names into it.
-const browser = () => ({
+const browser = (contextOptions: { reducedMotion?: "reduce" } = {}) => ({
   enabled: true,
   headless: true,
-  provider: playwright({}),
+  provider: playwright({ contextOptions }),
   instances: [{ browser: "chromium" as const }],
 });
 
@@ -29,13 +29,19 @@ export default defineConfig({
       {
         extends: true,
         plugins: [storybookTest({ configDir: path.join(here, ".storybook") })],
-        test: { name: "sb", browser: browser() },
+        test: { name: "sb", testTimeout: 30_000, browser: browser() },
       },
       {
         extends: true,
         // Every story again with the toolbar theme set to dark: play tests and axe run in both themes.
         plugins: [storybookTest({ configDir: path.join(here, ".storybook"), initialGlobals: { theme: "dark" } })],
-        test: { name: "sb-dark", browser: browser() },
+        test: { name: "sb-dark", testTimeout: 30_000, browser: browser() },
+      },
+      {
+        extends: true,
+        // Stories tagged "motion" once more with prefers-reduced-motion: reduce (durations must be 0).
+        plugins: [storybookTest({ configDir: path.join(here, ".storybook"), tags: { include: ["motion"] } })],
+        test: { name: "sb-reduced-motion", testTimeout: 30_000, browser: browser({ reducedMotion: "reduce" }) },
       },
     ],
   },

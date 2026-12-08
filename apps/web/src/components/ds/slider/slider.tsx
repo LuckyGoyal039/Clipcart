@@ -16,6 +16,10 @@ export type SliderProps = Omit<ComponentProps<"input">, "type" | "value" | "onCh
     /** Formats the visible readout and aria-valuetext. */
     format?: (v: number) => string;
     hint?: ReactNode;
+    /** Error message under the slider; also sets aria-invalid. */
+    error?: ReactNode;
+    /** aria-invalid without a message (prefer `error`). */
+    invalid?: boolean;
     /** Hide the numeric readout next to the label. */
     hideValue?: boolean;
   };
@@ -37,6 +41,8 @@ export function Slider({
   onValueChange,
   format = String,
   hint,
+  error,
+  invalid,
   hideValue,
   id,
   disabled,
@@ -48,11 +54,16 @@ export function Slider({
   const auto = useId();
   const inputId = id ?? `s${auto.replace(/:/g, "")}`;
   const hintId = hint ? `${inputId}-hint` : undefined;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+  const isInvalid = !!error || !!invalid;
   const span = max - min;
   const fill = span > 0 ? Math.min(100, Math.max(0, ((value - min) / span) * 100)) : 0;
   return (
-    <div className={cn("space-y-2.5", disabled && "opacity-60", className)}>
-      <div className="flex items-center justify-between gap-2">
+    <div className={cn("space-y-2.5", className)}>
+      {/* Disabled dims the label row and the track only; the hint (often the reason it is
+          disabled) stays at full AA contrast. */}
+      <div className={cn("flex items-center justify-between gap-2", disabled && "opacity-60")}>
         <label htmlFor={inputId} className={labelClass}>
           {label}
         </label>
@@ -71,10 +82,13 @@ export function Slider({
         value={value}
         disabled={disabled}
         aria-valuetext={format(value)}
-        aria-describedby={hintId}
+        aria-describedby={describedBy}
+        aria-invalid={isInvalid || undefined}
         onChange={(e) => onValueChange(Number(e.target.value))}
         style={{ ["--fill" as string]: `${fill}%`, ...style } as CSSProperties}
         className={cn(
+          disabled && "opacity-60",
+          isInvalid && "outline-1 outline-offset-4 outline-bad",
           "h-1 w-full cursor-pointer appearance-none rounded-full bg-[linear-gradient(to_right,var(--accent)_0%,var(--accent)_var(--fill),var(--line-control)_var(--fill))] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus disabled:cursor-not-allowed",
           thumb,
         )}
@@ -84,6 +98,11 @@ export function Slider({
       {hint && (
         <p id={hintId} className="text-caption text-muted">
           {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} className="text-caption text-bad">
+          {error}
         </p>
       )}
     </div>
