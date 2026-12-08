@@ -24,12 +24,14 @@ if str(_CORE_TESTS) not in sys.path:
     sys.path.insert(0, str(_CORE_TESTS))
 
 import netguard  # noqa: E402  (python/core/tests/netguard.py)
+import timeout_scale  # noqa: E402  (python/core/tests/timeout_scale.py)
 
 NEEDS_NETWORK = ("db", "integration", "gpu")
 
 
 @pytest.hookimpl(trylast=True)  # after -m deselection, so `items` is the final selection
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    timeout_scale.apply(items)  # CI sets CLIPCART_TIMEOUT_SCALE (slower runners); a no-op locally
     if not any(item.get_closest_marker(m) for item in items for m in NEEDS_NETWORK):
         netguard.install()
 
