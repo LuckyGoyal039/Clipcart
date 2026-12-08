@@ -130,6 +130,36 @@ def test_a_failing_gate_gets_exactly_one_top_up(cal32, tmp_path, faces, monkeypa
     assert not rec2["passed"] and rec2["pool"]["sheetsMade"] == 48 and m2.calls == []  # no 2nd top-up: stop
 
 
+def test_a_crash_mid_calibration_keeps_every_finished_sheet(tmp_path, faces):
+    """Regression (first real run): a native crash after 11 sheets (45 min) lost the whole pool,
+    because it was only saved after all 32. Now it is saved after every sheet and a rerun continues."""
+
+    class CrashingMaker(FakeMaker):
+        def plain(self, prompt, seed, *, size, steps):
+            if len(self.calls) == 11:
+                raise RuntimeError("simulated crash in sheet 12")
+            return super().plain(prompt, seed, size=size, steps=steps)
+
+    pool_path = tmp_path / "p.npz"
+    with pytest.raises(RuntimeError):
+        wf.run_calibration(CrashingMaker(), faces, tmp_path / "c.json", pool_path, b=200)
+    assert wf.load_pool(pool_path).made == 11 and not (tmp_path / "p.npz.tmp").exists()
+    m = FakeMaker()
+    rec = wf.run_calibration(m, faces, tmp_path / "c.json", pool_path, b=200)
+    assert [s for _, s in m.calls] == [mk.CAL_SEED_BASE + i for i in range(11, 32)]
+    assert rec["pool"]["sheetsMade"] == 32 and rec["arcface"]["n_identities"] == 32
+
+
+def test_a_refused_sheet_records_each_tiles_reject_reason(tmp_path):
+    class NoFaces:
+        def detect(self, rgb):
+            return []
+
+    pool = wf.make_calibration_pool(FakeMaker(), NoFaces(), [0], save_to=tmp_path / "p.npz")
+    assert pool.refused[0]["reason"] == "a tile has no usable face (no_face, no_face, no_face, no_face)"
+    assert wf.load_pool(tmp_path / "p.npz").refused == pool.refused
+
+
 # ------------------------------------------------------------------ candidates
 def test_build_identity_keeps_the_seed_face_out_and_stages_a_manifest(tmp_path, faces):
     m = FakeMaker(drift_slots={(4, 0)})
