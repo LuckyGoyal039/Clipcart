@@ -690,11 +690,16 @@ paths:
     get:
       tags: [benchmarks]
       summary: List finished test-bench runs
+      description: |
+        Public, no login. Only published runs (never smoke, unfinished or dirty-tree runs), newest
+        first, each checked against the public contract. Served with
+        `Cache-Control: public, s-maxage=21600, stale-while-revalidate=86400`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '200':
           description: OK
           content:
@@ -711,10 +716,15 @@ paths:
     get:
       tags: [benchmarks]
       summary: Leaderboard for one run (synthetic or publicly consented subjects only)
+      description: |
+        Public, no login, CDN-cached like the list. Unknown, unpublished and non-public runs are 404
+        (a malformed id is 404 before any database call). Samples are committed thumbnails under
+        `/bench/<slug>/` of public subjects only; there are never storage links.
       security: []
       parameters:
         - { name: runId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '200':
           description: OK
           content:

@@ -1,7 +1,9 @@
-import { ArrowRight, Fingerprint, Gauge, ScanFace } from "lucide-react";
+import { ArrowRight, Fingerprint, Gauge, ScanFace, Trophy } from "lucide-react";
+import { LinkButton as DsLinkButton } from "@/components/ds/link-button/link-button";
 import { LinkButton } from "@/components/ui/button";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { PUBLIC_NAV } from "@/lib/ui-config/nav";
 import { getSession } from "@/server/auth";
 
 export default async function Landing() {
@@ -11,6 +13,11 @@ export default async function Landing() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <Logo />
         <nav className="flex items-center gap-2">
+          {PUBLIC_NAV.primary.map((n) => (
+            <DsLinkButton key={n.id} href={n.href} variant="ghost" size="sm" leadingIcon={n.icon} testId={n.testId} className="hidden sm:inline-flex">
+              {n.label}
+            </DsLinkButton>
+          ))}
           <ThemeToggle />
           {session ? (
             <LinkButton href="/create" size="sm">
@@ -53,6 +60,9 @@ export default async function Landing() {
               </LinkButton>
             )}
           </div>
+          <DsLinkButton href="/leaderboard" variant="ghost" size="sm" leadingIcon={Trophy} trailingIcon={ArrowRight} className="mt-5 -ml-3" testId="landing-leaderboard-link">
+            See how the face-lock methods compare
+          </DsLinkButton>
         </div>
 
         <div className="mt-20 grid gap-4 md:grid-cols-3">
