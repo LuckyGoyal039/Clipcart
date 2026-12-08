@@ -1,11 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 import { GOOGLE_BASE as BASE, GOOGLE_PORT as PORT, FAKE_GOOGLE_CLIENT_ID, FAKE_GOOGLE_CLIENT_SECRET } from "./e2e/support/google-env";
+import path from "node:path";
+import { TOKEN_LOG } from "./e2e/google/on-support";
 import { loadEnvFile } from "./src/server/load-env";
 
 /**
  * Google-on UI tests (e2e/google) with FAKE Google keys: the button, the authorize request it builds, and the
  * signed-in /connect-google page. Google's hosts are stubbed in the browser, so nothing reaches Google and no
- * real Google account is needed. Run: pnpm --filter web test:e2e:google
+ * real Google account is needed. Inside the server, e2e/support/google-token-stub.cjs answers Google's token
+ * endpoint, so the on-*.spec.ts flows run the real callback end to end. Run: pnpm --filter web test:e2e:google
  *
  * Its own production server (own port 3102, own build dir .next-e2e-google) so it can run beside `pnpm dev`.
  * Every value below is set explicitly and wins over .env.local (load-env never overrides a set key).
@@ -45,6 +48,8 @@ export default defineConfig({
       GOOGLE_CLIENT_SECRET: FAKE_GOOGLE_CLIENT_SECRET,
       BETTER_AUTH_URL: BASE,
       PORT: String(PORT),
+      NODE_OPTIONS: `--require ${path.resolve(__dirname, "e2e/support/google-token-stub.cjs").split(path.sep).join("/")}`,
+      H3_TOKEN_LOG: TOKEN_LOG,
     },
   },
 });

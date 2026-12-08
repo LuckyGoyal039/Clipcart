@@ -31,6 +31,9 @@ export default defineConfig({
       expect: { timeout: 20_000 },
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
+    // Google sign-in with no Google keys: nothing Google-shaped works or shows (adopted from the hostile round).
+    // The server must have GOOGLE_CLIENT_ID/SECRET unset. Run: pnpm --filter web test:e2e:google-off
+    { name: "google-off", testMatch: /google-off\/.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

@@ -18,6 +18,8 @@
     "test:e2e:modal": "playwright test -c playwright.modal.config.ts",
     "test:e2e:google": "playwright test -c playwright.google.config.ts",
     "test:google": "tsx --test --test-force-exit node-tests/google-env.test.mts node-tests/google-oauth.test.mts",
+    "test:google:hostile": "tsx --test --test-force-exit node-tests/hostile/h1-oauth-security.test.mts node-tests/hostile/h1-env-errors.test.mts node-tests/hostile/h2-build-gate.test.mts",
+    "test:e2e:google-off": "playwright test --project=google-off",
     "demo:record": "playwright test --project=demo"
   },
   "dependencies": {
