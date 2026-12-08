@@ -34,6 +34,8 @@ export type ImageFrameProps = Omit<ComponentProps<"div">, "children"> &
     errorLabel?: string;
     /** Extra props for the <img> (onLoad, loading="lazy", data-* hooks). */
     imgProps?: Omit<ComponentProps<"img">, "src" | "alt" | "className">;
+    /** Native lazy loading for long grids (default: the browser's eager). */
+    loading?: "lazy" | "eager";
   };
 
 /** A photo with a fixed aspect, loading/error states and corner overlays (score badge, status). */
@@ -50,6 +52,7 @@ export function ImageFrame({
   bottomLeft,
   bottomRight,
   errorLabel = "Image failed to load",
+  loading,
   className,
   style,
   slotProps,
@@ -71,6 +74,8 @@ export function ImageFrame({
         <img
           src={src}
           alt={alt}
+          loading={loading}
+          decoding={loading === "lazy" ? "async" : undefined}
           className={cn("h-full w-full object-cover", reveal && "animate-reveal", slotProps?.img?.className)}
           data-testid={slotProps?.img?.["data-testid"]}
           {...imgProps}

@@ -1,4 +1,4 @@
-import { ArrowRight, Fingerprint, Gauge, ScanFace, ShieldCheck } from "lucide-react";
+import { ArrowRight, Fingerprint, Gauge, ScanFace, ShieldCheck, Trophy } from "lucide-react";
 import { Badge } from "@/components/ds/badge/badge";
 import { Card } from "@/components/ds/card/card";
 import { Footer } from "@/components/ds/footer/footer";
@@ -10,6 +10,7 @@ import { Stepper } from "@/components/ds/stepper/stepper";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
 import { SCORE_BANDS } from "@/components/score";
+import { PUBLIC_NAV } from "@/lib/ui-config/nav";
 import { getSession } from "@/server/auth";
 
 const STEPS = [
@@ -81,6 +82,11 @@ export default async function Landing() {
         <div className="mx-auto flex max-w-6xl items-center justify-between py-5">
         <Logo />
         <nav aria-label="Account" className="flex items-center gap-2">
+          {PUBLIC_NAV.primary.map((n) => (
+            <LinkButton key={n.id} href={n.href} variant="ghost" size="sm" leadingIcon={n.icon} testId={n.testId} className="hidden sm:inline-flex">
+              {n.label}
+            </LinkButton>
+          ))}
           <ThemeToggle />
           {session ? (
             <LinkButton href="/create" size="sm" trailingIcon={ArrowRight}>
@@ -126,7 +132,18 @@ export default async function Landing() {
                 </LinkButton>
               )}
             </div>
-            <p className="mt-6 flex items-center gap-2 text-caption text-muted">
+            <LinkButton
+              href="/leaderboard"
+              variant="ghost"
+              size="sm"
+              leadingIcon={Trophy}
+              trailingIcon={ArrowRight}
+              className="-ml-3 mt-5"
+              testId="landing-leaderboard-link"
+            >
+              See how the face-lock methods compare
+            </LinkButton>
+            <p className="mt-4 flex items-center gap-2 text-caption text-muted">
               <ShieldCheck aria-hidden className="h-4 w-4 text-ok" />
               Consent first: only photos of yourself or of people who agreed.
             </p>

@@ -11,7 +11,7 @@ const preview: Preview = {
     nextjs: { appDirectory: true },
     layout: "padded",
     controls: { matchers: { color: /(background|color)$/i, date: /Date$/i } },
-    options: { storySort: { order: ["Tokens", "Actions", "Inputs", "Overlays", "Display", "Data", "Feedback", "Layout"] } },
+    options: { storySort: { order: ["Tokens", "Actions", "Inputs", "Overlays", "Display", "Data", "Feedback", "Layout", "Leaderboard"] } },
   },
   tags: ["autodocs"],
 };

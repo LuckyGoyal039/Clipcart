@@ -1,5 +1,5 @@
 "use client";
-import { KeyRound, LogOut, UserRound } from "lucide-react";
+import { KeyRound, LogOut, Trophy, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -26,9 +26,10 @@ export type AppShellProps = {
 
 const GOOGLE_HREF = "/connect-google";
 const ACCOUNT_HREF = "/account";
+const LEADERBOARD_HREF = "/leaderboard";
 
 /** A small icon link for the phone top bar (the sidebar is hidden there). */
-function TopBarLink({ href, label, on, children }: { href: string; label: string; on: boolean; children: ReactNode }) {
+function TopBarLink({ href, label, on, className, children }: { href: string; label: string; on: boolean; className?: string; children: ReactNode }) {
   return (
     <Link
       href={href}
@@ -38,6 +39,7 @@ function TopBarLink({ href, label, on, children }: { href: string; label: string
       className={cn(
         "grid h-9 w-9 place-items-center rounded-lg transition-colors duration-fast focus-ring",
         on ? "bg-surface-2 text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+        className,
       )}
     >
       {children}
@@ -116,6 +118,10 @@ export function AppShell({ user, googleEnabled = false, navFooter, status, child
           <WorkerStatusBadge testId="worker-status-mobile" compact className="max-sm:px-1.5" />
           <TopBarLink href={ACCOUNT_HREF} label="Account" on={isUnder(pathname, ACCOUNT_HREF)}>
             <UserRound aria-hidden className="h-4 w-4" />
+          </TopBarLink>
+          {/* Only from 640px: below that the bar has no room (the menu and the sidebar always have it). */}
+          <TopBarLink href={LEADERBOARD_HREF} label="Leaderboard" on={isUnder(pathname, LEADERBOARD_HREF)} className="hidden sm:grid">
+            <Trophy aria-hidden className="h-4 w-4" />
           </TopBarLink>
           {googleEnabled && (
             <TopBarLink href={GOOGLE_HREF} label="Google sign-in" on={googleOn}>

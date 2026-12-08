@@ -132,8 +132,8 @@ the specs that deleted things press the dialog's Delete button (`confirmDelete()
 
 **Track I (housekeeping): wired (merged from PR #17).**
 
-- "Account" is `APP_NAV.secondary` (`/account`, UserRound icon), rendered under a divider in the
-  sidebar and the phone menu, plus an "Account" icon link in the phone top bar. The page is PageHeader
+- "Account" is in `APP_NAV.primary` (`/account`, UserRound icon), in the sidebar and the phone
+  menu, plus an "Account" icon link in the phone top bar. The page is PageHeader
   + an email Card + a "Danger zone" Card (`danger-zone`). "Delete my account" (`account-delete-*`)
   opens a native modal `<dialog>` (the specs check `dialog[open]` and `:modal`) dressed like the ds
   Dialog, with ds Field/Input for the typed email and password, an Alert for errors and a danger Button.
@@ -141,5 +141,10 @@ the specs that deleted things press the dialog's Delete button (`confirmDelete()
   AppShell `status` slot above the user card; on phones it is `worker-status-mobile` in the top bar
   (`mobileActions`), dot-only below 640px with the label kept for screen readers and the tooltip.
   `mobileStatus={null}` keeps it out of the phone menu so it is not shown twice.
+
+**Leaderboard (merged from PR #18).** `APP_NAV.secondary` holds Leaderboard (`nav-leaderboard`,
+under a divider in the sidebar and the phone menu), and the phone top bar adds a Leaderboard icon
+link from 640px. `PUBLIC_NAV` drives the landing header link (`public-nav-leaderboard`) and the
+leaderboard's own public header; the landing hero has `landing-leaderboard-link`.
 
 The ds `AppShell` stories `WithSlots` and `WithSlotsMobile` show both slots filled.
