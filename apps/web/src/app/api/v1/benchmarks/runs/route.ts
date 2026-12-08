@@ -1,16 +1,16 @@
 import { listQuerySchema } from "@/lib/schemas";
 import { toRunSummary } from "@/lib/leaderboard/public-run";
-import { BENCH_CACHE_CONTROL, describeDbError, listPublishedRuns } from "@/server/benchmarks";
-import { ApiError, decodeCursor, json, parseQuery, route } from "@/server/http";
+import { BENCH_CACHE_CONTROL, describeDbError, listPublishedRuns, parseListCursor } from "@/server/benchmarks";
+import { ApiError, json, parseQuery, route } from "@/server/http";
 import { log } from "@/server/log";
 
 /** Public (no login): published test-bench runs, newest first. Only public data, CDN-cached. */
 export const GET = route(async ({ req, requestId }) => {
   const q = parseQuery(req, listQuerySchema);
-  decodeCursor(q.cursor); // a bad cursor is a 422 before any database call
+  const cursor = parseListCursor(q.cursor); // a bad cursor is a 422 before any database call
   let page;
   try {
-    page = await listPublishedRuns(q.limit, q.cursor ?? null);
+    page = await listPublishedRuns(q.limit, cursor);
   } catch (e) {
     if (e instanceof ApiError) throw e;
     log.error("bench_list_failed", { requestId, reason: describeDbError(e) });

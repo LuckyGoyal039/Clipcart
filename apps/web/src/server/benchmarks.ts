@@ -9,10 +9,11 @@
  */
 import { sql } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
+import { decodeBenchCursor, encodeBenchCursor, servedTime } from "@/lib/leaderboard/cursor";
 import { toPublicRun, type StoredRun } from "@/lib/leaderboard/public-run";
 import type { BenchmarkRun } from "@/lib/leaderboard/schema";
 import { db } from "./db";
-import { decodeCursor, encodeCursor } from "./http";
+import { ApiError } from "./http";
 import { log } from "./log";
 
 export const BENCH_TAG = "bench";
@@ -20,7 +21,7 @@ export const BENCH_TTL_SECONDS = 21_600;
 /** CDN headers for the public API (the page itself is dynamic and reads through the same cache). */
 export const BENCH_CACHE_CONTROL = `public, s-maxage=${BENCH_TTL_SECONDS}, stale-while-revalidate=86400`;
 
-type Row = StoredRun & { sortAt: string };
+type Row = Omit<StoredRun, "finishedAt"> & { sortAt: string };
 
 /** Only rows that can possibly be public are read (the publish CHECK constraint says the same). */
 const PUBLIC_WHERE = sql`published and status = 'done' and mode in ('quick', 'full') and not git_dirty and summary is not null`;
@@ -29,8 +30,7 @@ const SORT_AT = sql`coalesce(finished_at, published_at, created_at)`;
 async function selectRuns(where: ReturnType<typeof sql>, limit: number): Promise<Row[]> {
   const res = await db.execute(sql`
     select id, name, mode, status, published, git_dirty as "gitDirty",
-           to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "finishedAt",
-           to_char(${SORT_AT} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "sortAt",
+           to_char(${SORT_AT} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "sortAt",
            summary
     from eval_runs
     where ${PUBLIC_WHERE} and ${where}
@@ -40,7 +40,8 @@ async function selectRuns(where: ReturnType<typeof sql>, limit: number): Promise
 }
 
 function publicOrLog(row: Row): BenchmarkRun | null {
-  const r = toPublicRun(row);
+  // Served finishedAt = the time the list sorts on, so the order and the shown dates always agree.
+  const r = toPublicRun({ ...row, finishedAt: servedTime(row.sortAt) });
   if (!r.ok) {
     log.warn("bench_run_refused", { runId: row.id, reason: r.reason });
     return null;
@@ -70,18 +71,32 @@ export const getPublishedRun = cached(async (id: string): Promise<BenchmarkRun |
   return row ? publicOrLog(row) : null;
 }, "run");
 
-/** Newest first, keyset-paginated on (finished_at, id). Refused rows are skipped. */
+/** 422 for a cursor that list() did not write (checked before any database call). */
+export function parseListCursor(raw: string | undefined): string | null {
+  const cur = decodeBenchCursor(raw);
+  if (cur === "invalid") {
+    throw new ApiError(422, "VALIDATION_FAILED", "Request validation failed", "1 field is invalid.", {
+      errors: [{ path: "cursor", message: "Invalid cursor" }],
+    });
+  }
+  return raw || null;
+}
+
+/**
+ * Newest first, keyset-paginated on (sort time, id) at full microsecond precision, so runs a few
+ * microseconds apart are neither skipped nor repeated. Refused rows are skipped.
+ */
 export const listPublishedRuns = cached(
   async (limit: number, cursor: string | null): Promise<{ data: BenchmarkRun[]; nextCursor: string | null }> => {
-    const cur = decodeCursor(cursor ?? undefined);
+    const cur = decodeBenchCursor(cursor);
+    if (cur === "invalid") throw new Error("unchecked cursor"); // the route validates first
     const where = cur
-      ? sql`(date_trunc('milliseconds', ${SORT_AT}) < ${cur.t}::timestamptz
-             or (date_trunc('milliseconds', ${SORT_AT}) = ${cur.t}::timestamptz and id < ${cur.id}::uuid))`
+      ? sql`(${SORT_AT} < ${cur.t}::text::timestamptz or (${SORT_AT} = ${cur.t}::text::timestamptz and id < ${cur.id}::uuid))`
       : sql`true`;
     const rows = await selectRuns(where, limit + 1);
     const page = rows.slice(0, limit);
     const last = page.at(-1);
-    const nextCursor = rows.length > limit && last ? encodeCursor(new Date(last.sortAt), last.id) : null;
+    const nextCursor = rows.length > limit && last ? encodeBenchCursor(last.sortAt, last.id) : null;
     return { data: page.map(publicOrLog).filter((r): r is BenchmarkRun => r !== null), nextCursor };
   },
   "list",
