@@ -268,7 +268,7 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
   - Jobs claimed on Modal have `locked_by = 'modal:<task>:<pid>'`; the sweep only resets `modal:` generate jobs,
     never the laptop's, and fails jobs still waiting 30 min after `run_after` (retry backoff is safe).
   - Ledger rule: one `usage_events` row (`kind = 'generate'`) per attempt (success, retry, failure, skip,
-    cancellation), plus container overhead rows with `job_id` and `user_id` NULL (boot estimate, idle, 120 s
+    cancellation; a multi-image job is one attempt however many images it makes), plus container overhead rows with `job_id` and `user_id` NULL (boot estimate, idle, 120 s
     scaledown tail). On a final state `generations.cost_usd` and `jobs.result.costUsd` are the same sum of the
     job's rows; `jobs.result.pipeline = 'modal'`. The budget is checked before every claim.
   - `wake` and `sweep` run on a light CPU image (stdlib + psycopg only); they fail open with one spawn when the
@@ -296,7 +296,7 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 | Layer | Guard | Default |
 |---|---|---|
 | Modal | Workspace budget | $30/month |
-| Modal | `timeout` | generate 300 s, analyze 300 s, train 3600 s |
+| Modal | `timeout` | generate 300 s (M0 CLI) / 2520 s per M3 `run_worker` call (covers a 4-image job claimed at the 1200 s drain stop), analyze 300 s, train 3600 s |
 | Modal | `max_containers` | generate 1 (M3: one A10 drains the queue serially; extra wakes queue as inputs), train 1 |
 | Modal | `scaledown_window` | 120 s |
 | App | Kill switch env `GENERATION_ENABLED` | true |

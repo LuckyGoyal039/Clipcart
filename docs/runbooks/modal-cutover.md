@@ -33,8 +33,10 @@ $env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv"
    ```powershell
    uv run --frozen python -m clipcart_worker.cloud.ops costs
    ```
-   Today's numbers: about $0.00034/s expected, worst single call about $0.77 (1800 s timeout + 120 s idle),
-   worst overshoot past the daily budget about $0.22 (one job + idle tail).
+   Today's numbers: about $0.00034/s expected, worst single call about $1.05 (2520 s timeout + 120 s idle),
+   worst overshoot past the daily budget about $0.55 (one 4-image job of up to 1260 s + idle tail).
+   The timeout is sized for the largest generation: 4 images, each up to its 270 s soft deadline, claimed
+   just before the worker stops claiming (1200 s into a call).
 6. Open Gate G **in this shell only**:
    ```powershell
    $env:CLIPCART_ALLOW_PAID = "1"
@@ -161,7 +163,7 @@ To come back to Modal later: `ops deploy --confirm` again (gate open), then sect
 | Wake returns 401 | The web token and the Secret token differ. | Copy the Secret value into `.env.local` again. |
 | `drain_config_error` in logs | A Secret key is missing (the log names the key, never the value). | Fix the Secret, redeploy. |
 | Generations fail with `TIMEOUT` "No GPU worker picked this up within 30 minutes" | Nothing drained the queue for 30 min (breaker open, budget hit, Modal down, or the app stopped). | Check the logs above; roll back to the laptop if needed. |
-| Jobs stuck `running` with `locked_by` starting `modal:` | A container died mid-job. | The next worker call or the sweep resets them after 15 min; or use section 8 steps 3-4. |
+| Jobs stuck `running` with `locked_by` starting `modal:` | A container died mid-job. | Every saved image refreshes the job's `locked_at`; with no refresh for 15 min the next worker call or the sweep resets the job (saved images are kept and the retry resumes after them). Or use section 8 steps 3-4. |
 
 The M0 `modal_app.py` uses the same app name but is only ever run ephemerally by `clipcart-m0`. Never
 `modal deploy` it.
