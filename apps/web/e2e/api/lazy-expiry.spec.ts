@@ -16,6 +16,7 @@ import {
   QUEUE_TIMEOUT_REASON,
   expireParams,
 } from "../../src/server/overdue-sql";
+import { expireOverdueForUser } from "../../src/server/housekeeping";
 import { withSql } from "../extra/ui-support";
 
 const ROOT = path.resolve(__dirname, "../../../..");
@@ -78,6 +79,20 @@ test("overdue SQL fails only this user's waiting generate jobs older than 30 min
     result: { error: { code: "TIMEOUT", reason: "queue_timeout" } },
   });
   expect(outcome.gen).toEqual({ error_code: "TIMEOUT", error_message: QUEUE_TIMEOUT_MESSAGE });
+});
+
+test("expireOverdueForUser runs its real client calls without an error", async () => {
+  // Catches wiring bugs (e.g. a client without .unsafe) that the SQL-only test above cannot see. A random user
+  // has no rows, so nothing is written.
+  const warnings: string[] = [];
+  const orig = console.warn;
+  console.warn = (...a: unknown[]) => void warnings.push(a.map(String).join(" "));
+  try {
+    expect(await expireOverdueForUser(`e2e-lazy-nobody-${randomUUID()}`)).toBe(0);
+  } finally {
+    console.warn = orig;
+  }
+  expect(warnings.filter((w) => w.includes("overdue_expiry_failed"))).toEqual([]);
 });
 
 test("the rule's code, reason, message and 30 minutes are the Modal sweep's", () => {

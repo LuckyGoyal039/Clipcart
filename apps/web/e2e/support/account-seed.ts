@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from "@playwright/test";
+import { expect, type APIRequestContext, type APIResponse, type PlaywrightWorkerArgs } from "@playwright/test";
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { countPrefix as storageCount, presignPut } from "../../src/server/storage";
@@ -46,7 +46,7 @@ export async function countPrefix(prefix: string): Promise<number> {
 
 export type DelUser = { email: string; userId: string; ctx: APIRequestContext };
 
-async function withRetry(fn: () => Promise<Awaited<ReturnType<APIRequestContext["post"]>>>) {
+async function withRetry(fn: () => Promise<APIResponse>): Promise<APIResponse> {
   for (let i = 0; i < 20; i++) {
     const res = await fn();
     if (res.status() !== 429) return res;
@@ -66,7 +66,7 @@ export async function signUpUser(playwright: PlaywrightWorkerArgs["playwright"],
 export async function newCharacter(u: DelUser, name: string): Promise<string> {
   const res = await withRetry(() => u.ctx.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } }));
   expect(res.status(), await res.text()).toBe(201);
-  return (await res.json()).id as string;
+  return ((await res.json()) as { id: string }).id;
 }
 
 export type Seeded = { chars: string[]; gens: string[]; photos: string[]; jobs: string[]; usageId: number; objects: number };
