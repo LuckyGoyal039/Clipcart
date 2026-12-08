@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -71,33 +72,42 @@ class Heartbeat:
         return {k: v for k, v in info.items() if k in INFO_KEYS and v is not None}
 
     # ------------------------------------------------------------------ writes
-    def beat(self) -> bool:
-        """Write the current state once. Never raises. Returns True when the row was written."""
+    def beat(self, lock_timeout: float | None = None) -> bool:
+        """Write the current state once. Never raises. Returns True when the row was written.
+
+        `lock_timeout`: give up (False) when another write is still busy after this many seconds."""
         if self.disabled:
             return False
-        with self._io_lock:
-            with self._state_lock:
-                params = {"id": self.worker_id, "kind": self.kind, "host": self.host, "types": list(self.job_types),
-                          "state": self.state, "job": self.current_job_id, "info": _encode_info(self.info)}
-            try:
-                if self._conn is None:
-                    self._conn = self.connect()
-                self._conn.execute(UPSERT_SQL, params)
-            except Exception as exc:  # noqa: BLE001 - a heartbeat never takes the worker down
-                self._close()
-                if _is_undefined_table(exc):
-                    self.disabled = True
-                    log.warning("heartbeat_disabled", reason="worker_heartbeats table is missing (migration not applied)")
-                    return False
-                if not self._failing:
-                    log.warning("heartbeat_failed", error=type(exc).__name__, hint="retrying; logged once per streak")
-                self._failing = True
+        if not self._io_lock.acquire(timeout=-1 if lock_timeout is None else max(0.0, lock_timeout)):
+            return False
+        try:
+            return self._beat_locked()
+        finally:
+            self._io_lock.release()
+
+    def _beat_locked(self) -> bool:
+        with self._state_lock:
+            params = {"id": self.worker_id, "kind": self.kind, "host": self.host, "types": list(self.job_types),
+                      "state": self.state, "job": self.current_job_id, "info": _encode_info(self.info)}
+        try:
+            if self._conn is None:
+                self._conn = self.connect()
+            self._conn.execute(UPSERT_SQL, params)
+        except Exception as exc:  # noqa: BLE001 - a heartbeat never takes the worker down
+            self._close()
+            if _is_undefined_table(exc):
+                self.disabled = True
+                log.warning("heartbeat_disabled", reason="worker_heartbeats table is missing (migration not applied)")
                 return False
-            if self._failing:
-                log.info("heartbeat_recovered")
-            self._failing = False
-            self.writes += 1
-            return True
+            if not self._failing:
+                log.warning("heartbeat_failed", error=type(exc).__name__, hint="retrying; logged once per streak")
+            self._failing = True
+            return False
+        if self._failing:
+            log.info("heartbeat_recovered")
+        self._failing = False
+        self.writes += 1
+        return True
 
     def _close(self) -> None:
         conn, self._conn = self._conn, None
@@ -142,12 +152,20 @@ class Heartbeat:
             self._wake.clear()
 
     def stop(self, timeout: float = 5.0) -> None:
-        """Write `stopped` and end the thread (joined within `timeout` seconds)."""
+        """Write `stopped` and end the thread, all within about `timeout` seconds even when the database hangs
+        (the worker must be able to exit and free the GPU lock). If the last write cannot be made in time the row
+        simply goes stale, which the badge and the sweeper treat the same as `stopped` after 120 s."""
+        deadline = time.monotonic() + timeout
         self._stop.set()
         self._wake.set()
         if self._thread is not None:
-            self._thread.join(timeout)
+            self._thread.join(max(0.0, deadline - time.monotonic()))
         with self._state_lock:
             self.state, self.current_job_id = "stopped", None
-        self.beat()
-        self._close()
+        if not self.beat(lock_timeout=deadline - time.monotonic()):
+            log.info("heartbeat_stop_not_written", hint="the row goes stale instead")
+        if self._io_lock.acquire(timeout=0):  # never close a connection a hung write is still using
+            try:
+                self._close()
+            finally:
+                self._io_lock.release()

@@ -143,3 +143,28 @@ def test_the_thread_keeps_beating_after_a_bad_info_value():
     alive = hb._thread is not None and hb._thread.is_alive()
     hb.stop()
     assert len(db.rows) >= 3 and alive
+
+
+def test_stop_returns_in_time_even_when_the_database_hangs():
+    """The worker must be able to exit (and free the GPU lock) when Neon hangs on connect."""
+
+    class HangingDb(Db):
+        hang = 0.0
+
+        def connect(self) -> FakeConn:
+            if self.hang:
+                time.sleep(self.hang)
+            return super().connect()
+
+    db = HangingDb()
+    hb = make(db, interval_s=30).start()
+    deadline = time.monotonic() + 2
+    while not db.rows and time.monotonic() < deadline:
+        time.sleep(0.01)
+    hb._close()
+    db.hang = 4.0
+    hb.set("busy", "job-1")  # wakes the thread, which now hangs in connect()
+    time.sleep(0.2)
+    t0 = time.monotonic()
+    hb.stop(timeout=1.0)
+    assert time.monotonic() - t0 < 2.0
