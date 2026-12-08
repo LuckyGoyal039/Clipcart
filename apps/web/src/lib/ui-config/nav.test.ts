@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeNavId, APP_NAV, isUnder, type NavConfig } from "./nav";
+import { activeNavId, APP_NAV, isUnder, PUBLIC_NAV, type NavConfig } from "./nav";
 
 describe("isUnder", () => {
   it.each([
@@ -45,5 +45,15 @@ describe("activeNavId", () => {
   it("has unique ids and hrefs", () => {
     const all = [...APP_NAV.primary, ...(APP_NAV.secondary ?? [])];
     for (const key of ["id", "href"] as const) expect(new Set(all.map((i) => i[key])).size).toBe(all.length);
+  });
+});
+
+describe("leaderboard links", () => {
+  it("the public leaderboard is in the app nav (secondary) and the public header", () => {
+    expect(activeNavId(APP_NAV, "/leaderboard")).toBe("leaderboard");
+    expect(activeNavId(APP_NAV, "/leaderboard?run=abc")).toBe("leaderboard");
+    expect(APP_NAV.secondary?.map((i) => i.href)).toEqual(["/leaderboard"]);
+    expect(PUBLIC_NAV.primary.map((i) => [i.href, i.label])).toEqual([["/leaderboard", "Leaderboard"]]);
+    expect(activeNavId(PUBLIC_NAV, "/")).toBeNull();
   });
 });

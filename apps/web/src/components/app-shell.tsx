@@ -1,22 +1,22 @@
 "use client";
-import { Images, LogOut, Sparkles, Users } from "lucide-react";
+import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
+import { activeNavId, APP_NAV } from "@/lib/ui-config/nav";
 
-const NAV = [
-  { href: "/characters", label: "Characters", icon: Users },
-  { href: "/create", label: "Create", icon: Sparkles },
-  { href: "/gallery", label: "Gallery", icon: Images },
-];
+// The items come from the nav config (the design-system AppShell reads the same config).
+const NAV = APP_NAV.primary;
+const SECONDARY = APP_NAV.secondary ?? [];
 
 export function AppShell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const active = (href: string) => pathname === href || pathname.startsWith(href + "/") || (href === "/gallery" && pathname.startsWith("/generations"));
+  const activeId = activeNavId(APP_NAV, pathname);
+  const active = (id: string) => id === activeId;
 
   async function onSignOut() {
     await signOut();
@@ -31,18 +31,24 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
           <Logo />
         </Link>
         <nav className="mt-9 space-y-1" aria-label="Main">
-          {NAV.map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              className={cn(
-                "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-                active(n.href) ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]" : "text-muted hover:bg-surface hover:text-fg",
-              )}
-            >
-              <n.icon className={cn("h-4 w-4", active(n.href) ? "text-accent" : "text-subtle group-hover:text-muted")} />
-              {n.label}
-            </Link>
+          {[NAV, SECONDARY].map((items, group) => (
+            <div key={group} className={cn("space-y-1", group > 0 && "mt-5 border-t border-line pt-4")}>
+              {items.map((n) => (
+                <Link
+                  key={n.href}
+                  href={n.href}
+                  data-testid={n.testId}
+                  aria-current={active(n.id) ? "page" : undefined}
+                  className={cn(
+                    "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
+                    active(n.id) ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]" : "text-muted hover:bg-surface hover:text-fg",
+                  )}
+                >
+                  <n.icon className={cn("h-4 w-4", active(n.id) ? "text-accent" : "text-subtle group-hover:text-muted")} />
+                  {n.label}
+                </Link>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="mt-auto rounded-2xl border border-line bg-surface p-3">
@@ -71,12 +77,18 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
           <Logo />
           <nav className="flex items-center gap-1">
-            {NAV.map((n) => (
+            {[...NAV, ...SECONDARY].map((n, i) => (
               <Link
                 key={n.href}
                 href={n.href}
                 aria-label={n.label}
-                className={cn("grid h-9 w-9 place-items-center rounded-lg", active(n.href) ? "bg-surface-2 text-accent" : "text-muted")}
+                aria-current={active(n.id) ? "page" : undefined}
+                className={cn(
+                  "h-9 w-9 place-items-center rounded-lg",
+                  // Secondary links only when the bar has room (the sidebar always has them).
+                  i < NAV.length ? "grid" : "hidden min-[400px]:grid",
+                  active(n.id) ? "bg-surface-2 text-accent" : "text-muted",
+                )}
               >
                 <n.icon className="h-4 w-4" />
               </Link>
