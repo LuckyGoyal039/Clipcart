@@ -398,3 +398,12 @@ def test_default_clocks():
 
     sig = inspect.signature(S.IdleSweeper)
     assert sig.parameters["clock"].default is _time.monotonic and sig.parameters["wall"].default is _time.time
+
+
+def test_a_key_ending_in_a_newline_is_unknown_and_never_deleted():
+    """Python's `$` also matches before a trailing newline; such a key is not the app's layout."""
+    assert S.parse_key(photo_key(U1, C1, uid(1)) + "\n") is None
+    repo, st = FakeSweepRepo(), FakeListStorage()
+    st.add(gen_key("goneUser99", C1, uid(4)) + "\n")
+    rep = S.sweep_orphans(repo, st, delete=True, mode="cli", now=NOW)
+    assert st.deleted == [] and rep.unknown == 1

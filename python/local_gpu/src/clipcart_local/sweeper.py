@@ -72,7 +72,7 @@ SAMPLE_KEYS = 10
 def parse_key(key: str) -> tuple[str, dict[str, str]] | None:
     """(owner kind, named parts) for a known key layout, else None."""
     for rx, kind in KEY_OWNERS:
-        m = rx.match(key)
+        m = rx.fullmatch(key)  # not match(): `$` would also accept a key ending in a newline
         if m:
             return kind, m.groupdict()
     return None
