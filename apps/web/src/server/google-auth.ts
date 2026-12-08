@@ -6,6 +6,8 @@
  * session that starts `linkSocial`) and Google's verified, matching email. So no trusted providers, no
  * different emails, and the deprecated `requireLocalEmailVerified` is never set (its default keeps the
  * pre-hijack gate on: an attacker who registers victim@gmail.com never receives the victim's Google login).
+ * Implicit linking is off too: once an account is verified, a second, different Google identity with the
+ * same email must still go through the password and /connect-google, it never joins on its own.
  */
 import type { BetterAuthOptions } from "better-auth";
 import type { Env } from "./env";
@@ -46,6 +48,9 @@ export const accountOptions = {
     enabled: true,
     allowDifferentEmails: false,
     updateUserInfoOnLink: false,
+    // "Continue with Google" never joins an existing user. Only a returning Google identity (same sub) signs
+    // in; a new one is linked from a live session through link-social, which this option does not affect.
+    disableImplicitLinking: true,
     // Never set requireLocalEmailVerified (deprecated; its default is the safe gate) or trustedProviders.
   },
 } satisfies BetterAuthOptions["account"];

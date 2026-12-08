@@ -353,7 +353,8 @@ Google sign-in is optional: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are bo
 alone fails boot and `next build`). Both empty = no Google button, Google endpoints answer 404. On Vercel they
 are set for Production only, because preview URLs are not registered redirect URIs. Linking rule: Google joins
 an existing password account only from a signed-in password session and only when Google's email is verified
-and the same (`/connect-google`); it never joins one on its own (pre-hijack). Setup:
+and the same (`/connect-google`); it never joins one on its own (pre-hijack), not even
+after the email is verified. Setup:
 [`runbooks/google-oauth.md`](runbooks/google-oauth.md).
 
 Worker (Modal Secret `clipcart-dev`; `clipcart-prod` later): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,

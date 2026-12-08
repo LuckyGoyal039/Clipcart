@@ -124,7 +124,7 @@ describe("Better Auth options", () => {
     assert.equal(linking.allowDifferentEmails, false);
     assert.equal(linking.requireLocalEmailVerified, undefined);
     assert.equal(linking.trustedProviders, undefined);
-    assert.equal(linking.disableImplicitLinking, undefined);
+    assert.equal(linking.disableImplicitLinking, true, "a new Google identity never joins an existing user on its own");
     assert.equal(accountOptions.encryptOAuthTokens, true);
   });
 });

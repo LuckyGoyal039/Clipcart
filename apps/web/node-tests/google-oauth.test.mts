@@ -109,6 +109,26 @@ describe("Connect Google to a password account", () => {
     assert.equal((await new Browser(auth).signIn("owner@x.test")).status, 200, "password still works");
   });
 
+  test("L11 after a link verifies the email, a second Google identity with that email cannot get in", async () => {
+    const { auth, store } = makeAuth();
+    const b = await passwordUser(auth, "two@x.test");
+    const userId = (await b.session())?.user.id;
+    google.profile = { sub: "g-first", email: "two@x.test", email_verified: true };
+    const authorize = await b.startLink();
+    assert.equal(await b.finish({ code: "c", state: stateOf(authorize) }), "/connect-google");
+    assert.equal(await googleSignIn(new Browser(auth), google.profile), "/create");
+    assert.equal(userByEmail(store, "two@x.test")?.emailVerified, true);
+
+    const other = new Browser(auth);
+    const loc = await googleSignIn(other, { sub: "g-second", email: "two@x.test", email_verified: true });
+    assert.equal(loc, "/sign-in?error=account_not_linked");
+    assert.equal(await other.session(), null, "no session for the second identity");
+    assert.equal(googleRows(store).filter((a) => a.accountId === "g-second").length, 0, "no second google row");
+    const again = new Browser(auth);
+    assert.equal(await googleSignIn(again, { sub: "g-first", email: "two@x.test", email_verified: true }), "/create");
+    assert.equal((await again.session())?.user.id, userId, "the linked Google identity still signs in");
+  });
+
   test("L5 a Google account with a different email is refused", async () => {
     const { auth, store } = makeAuth();
     const b = await passwordUser(auth, "me@x.test");
