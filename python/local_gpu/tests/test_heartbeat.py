@@ -118,3 +118,28 @@ def test_real_thread_beats_repeatedly():
     hb.stop()
     assert len(db.rows) >= 3
     assert db.rows[-1]["state"] == "stopped"
+
+
+def test_a_value_json_cannot_encode_never_stops_the_heartbeat():
+    from datetime import datetime
+    from decimal import Decimal
+
+    db = Db()
+    hb = make(db, info={"version": Decimal("1.5")})
+    hb.set("paused", pausedReason=datetime(2026, 12, 8))  # not JSON-serializable by default
+    assert db.rows and json.loads(db.rows[-1]["info"]) == {"version": "1.5", "pausedReason": "2026-12-08 00:00:00"}
+    circular: dict = {}
+    circular["self"] = circular
+    hb.info = {"version": circular}
+    assert hb.beat() is True  # still written (as text), never raises
+
+
+def test_the_thread_keeps_beating_after_a_bad_info_value():
+    db = Db()
+    hb = make(db, interval_s=0.01, info={"version": object()}).start()
+    deadline = time.monotonic() + 5
+    while len(db.rows) < 3 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    alive = hb._thread is not None and hb._thread.is_alive()
+    hb.stop()
+    assert len(db.rows) >= 3 and alive

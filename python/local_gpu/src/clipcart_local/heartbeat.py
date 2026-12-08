@@ -30,6 +30,14 @@ ON CONFLICT (worker_id) DO UPDATE SET
 """
 
 
+def _encode_info(info: dict[str, Any]) -> str:
+    """JSON for the info column. Never raises: a value JSON cannot encode is written as its str()."""
+    try:
+        return json.dumps(info, default=str)
+    except Exception:  # noqa: BLE001 - e.g. a circular value; the heartbeat must keep beating
+        return json.dumps({k: str(v) for k, v in info.items()})
+
+
 def _is_undefined_table(exc: BaseException) -> bool:
     return type(exc).__name__ == "UndefinedTable" or getattr(exc, "sqlstate", None) == "42P01"
 
@@ -70,7 +78,7 @@ class Heartbeat:
         with self._io_lock:
             with self._state_lock:
                 params = {"id": self.worker_id, "kind": self.kind, "host": self.host, "types": list(self.job_types),
-                          "state": self.state, "job": self.current_job_id, "info": json.dumps(self.info)}
+                          "state": self.state, "job": self.current_job_id, "info": _encode_info(self.info)}
             try:
                 if self._conn is None:
                     self._conn = self.connect()
@@ -126,7 +134,10 @@ class Heartbeat:
 
     def _run(self) -> None:
         while not self._stop.is_set() and not self.disabled:
-            self.beat()
+            try:
+                self.beat()
+            except Exception as exc:  # noqa: BLE001 - belt and braces: the thread must never die
+                log.warning("heartbeat_failed", error=type(exc).__name__)
             self._wake.wait(self.interval_s)
             self._wake.clear()
 
