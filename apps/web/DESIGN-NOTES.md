@@ -115,19 +115,20 @@ the specs that deleted things press the dialog's Delete button (`confirmDelete()
 
 ### Slots for later tracks
 
-**Track G (Google login).** Nothing in the shell has to be rebuilt:
+**Track G (Google login): wired (merged from dev, PR #13).**
 
-- `(app)/layout.tsx` passes `googleEnabled` (from the server env) to `AppShell`. `AppShell`
-  (`components/app-shell.tsx`) already takes `navFooter?: ReactNode`, rendered under the nav links
-  in the sidebar and in the mobile drawer. Put the connect action there, e.g.
-  `navFooter={googleEnabled && !linked ? <Button variant="ghost" size="sm" fullWidth leadingIcon={Link2} testId="nav-connect-google">Connect Google</Button> : undefined}`.
-  The linked state (`google-linked`) and its error (`connect-google-error`) can sit in the same slot.
-  If it should be a page instead, add an item to `APP_NAV.secondary` in `lib/ui-config/nav.ts`
-  (`{ id, label, href, icon, testId: "nav-connect-google" }`); AppShell renders `secondary` under a divider.
-- Sign-in / sign-up: `AuthForm` takes `extraActions?: ReactNode`, shown above the email form with
-  an "or" divider. Pass the Google button from the page:
-  `<AuthForm mode="sign-in" extraActions={googleEnabled ? <Button variant="secondary" fullWidth testId="auth-google">Continue with Google</Button> : undefined} />`.
-  The same slot holds `connect-google`.
+- `(app)/layout.tsx` passes `googleEnabled` to `AppShell` (`components/app-shell.tsx`). When it is on,
+  the shell puts a "Google sign-in" link (KeyRound icon, `nav-connect-google`, `aria-current="page"` on
+  `/connect-google`) in the ds AppShell's `navFooter` slot under the nav links, the same link without
+  the test id in `mobileNavFooter` (the phone menu), and a key-icon link named "Google sign-in" in
+  `mobileActions` (the phone top bar, a `<header>` banner). More actions can still be passed as `navFooter`.
+- `AuthForm` takes `googleEnabled` and `oauthError`; with Google on it fills its `extraActions` slot
+  with "Continue with Google" (`auth-google`) and the "or" divider, inside the form, above the email
+  field. Errors (including the 429 text) go to the `auth-error` Alert. Another sign-in method can be
+  passed as `extraActions` instead.
+- `/connect-google` is PageHeader + Card + Alert (`connect-google-error`) + the `connect-google`
+  button; `google-linked` / `google-linked-detail` show the connected state. `/oauth-error` is a
+  redirect route (no page).
 
 **Track I (housekeeping).**
 

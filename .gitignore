@@ -7,6 +7,7 @@
 node_modules/
 .next/
 .next-e2e-modal/
+.next-e2e-google/
 out/
 dist/
 *.tsbuildinfo

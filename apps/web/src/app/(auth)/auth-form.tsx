@@ -8,22 +8,31 @@ import { Divider } from "@/components/ds/divider/divider";
 import { Field } from "@/components/ds/field/field";
 import { Input } from "@/components/ds/input/input";
 import { notify } from "@/components/ds/toast/toast";
+import { GoogleSignInButton, startGoogleLink } from "@/components/google-button";
 import { signIn, signUp } from "@/lib/auth-client";
+import { oauthErrorMessage } from "@/lib/oauth-errors";
 
 export type AuthFormProps = {
   mode: "sign-in" | "sign-up";
+  /** Decided on the server: true only when both GOOGLE_* values are set. Adds "Continue with Google". */
+  googleEnabled?: boolean;
+  /** The `?error=` code a Google round trip came back with (mapped to fixed text, never shown raw). */
+  oauthError?: string;
   /**
-   * Other ways in, shown above the email form with an "or" divider (e.g. a "Continue with Google"
-   * button, testid auth-google). Nothing is shown when it is empty.
+   * Other ways in, shown at the top of the form with an "or" divider. Defaults to "Continue with
+   * Google" (testid auth-google) when Google is on; nothing is shown when it is empty.
    */
   extraActions?: ReactNode;
 };
 
-export function AuthForm({ mode, extraActions }: AuthFormProps) {
+export function AuthForm({ mode, googleEnabled = false, oauthError, extraActions }: AuthFormProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => oauthErrorMessage(oauthError));
   const signingUp = mode === "sign-up";
+  // Google found a password account with this email: after the password sign-in, connect Google next.
+  const linkAfterSignIn = googleEnabled && mode === "sign-in" && oauthError === "account_not_linked";
+  const extra = extraActions ?? (googleEnabled && !linkAfterSignIn ? <GoogleSignInButton onError={setError} /> : null);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -37,11 +46,19 @@ export function AuthForm({ mode, extraActions }: AuthFormProps) {
       : await signIn.email({ email, password });
     if (res.error) {
       setLoading(false);
-      const msg = res.error.message ?? "Could not sign you in.";
+      let msg = res.error.message ?? "Could not sign you in.";
+      if (googleEnabled && res.error.code?.startsWith("USER_ALREADY_EXISTS")) {
+        msg += " If you signed up with Google, use Continue with Google.";
+      }
       setError(msg);
       notify.error(signingUp ? "Sign-up failed" : "Sign-in failed", {
         description: `${msg}${res.error.code ? ` — ${res.error.code}` : ""}`,
       });
+      return;
+    }
+    if (linkAfterSignIn) {
+      notify.success("Signed in. Now confirm your Google account.");
+      await startGoogleLink(router, email); // Goes to Google, or to /connect-google with the error shown.
       return;
     }
     router.replace("/create");
@@ -55,14 +72,13 @@ export function AuthForm({ mode, extraActions }: AuthFormProps) {
         <p className="text-body text-muted">{signingUp ? "Email and password. Takes ten seconds." : "Sign in to your studio."}</p>
       </div>
 
-      {extraActions && (
-        <div className="space-y-6">
-          <div className="space-y-2">{extraActions}</div>
-          <Divider label="or" />
-        </div>
-      )}
-
       <form onSubmit={onSubmit} className="space-y-5" data-testid={`${mode}-form`}>
+        {extra && (
+          <div className="space-y-5">
+            <div className="space-y-2">{extra}</div>
+            <Divider label="or" />
+          </div>
+        )}
         {signingUp && (
           <Field label="Name" id="name">
             <Input name="name" testId="auth-name" autoComplete="name" placeholder="Your name" maxLength={60} />
@@ -82,9 +98,18 @@ export function AuthForm({ mode, extraActions }: AuthFormProps) {
             placeholder="••••••••"
           />
         </Field>
-        {error && <Alert tone="bad">{error}</Alert>}
+        {error && (
+          <Alert tone="bad" testId="auth-error">
+            {error}
+          </Alert>
+        )}
+        {linkAfterSignIn && (
+          <p className="text-caption text-muted" data-testid="link-after-sign-in">
+            After you sign in we send you to Google once to confirm it is you. Then Google sign-in works for this account too.
+          </p>
+        )}
         <Button type="submit" fullWidth size="lg" loading={loading} testId="auth-submit">
-          {signingUp ? "Create account" : "Sign in"}
+          {signingUp ? "Create account" : linkAfterSignIn ? "Sign in and connect Google" : "Sign in"}
         </Button>
       </form>
 

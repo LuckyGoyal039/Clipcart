@@ -23,6 +23,8 @@ export type AppShellProps = TestIdProp & {
   mobileActions?: ReactNode;
   /** Under the nav links: extra actions that are not pages (e.g. "Connect Google"). */
   navFooter?: ReactNode;
+  /** What the mobile drawer shows under the links (defaults to `navFooter`; e.g. the same links without test ids). */
+  mobileNavFooter?: ReactNode;
   /** A small live status above the user card (e.g. "GPU worker online"). Also at the top of the mobile drawer. */
   status?: ReactNode;
   /** Optional sticky header above the content on desktop. */
@@ -75,6 +77,7 @@ export function AppShell({
   mobileUser,
   mobileActions,
   navFooter,
+  mobileNavFooter,
   status,
   header,
   pathname: pathProp,
@@ -88,7 +91,7 @@ export function AppShell({
   const active = activeNavId(nav, pathname);
   const [open, setOpen] = useState(false);
 
-  const sections = (onNavigate?: () => void) => (
+  const sections = (onNavigate?: () => void, footer: ReactNode = navFooter) => (
     <>
       <NavLinks items={nav.primary} active={active} onNavigate={onNavigate} />
       {nav.secondary && nav.secondary.length > 0 && (
@@ -96,7 +99,12 @@ export function AppShell({
           <NavLinks items={nav.secondary} active={active} onNavigate={onNavigate} />
         </div>
       )}
-      {navFooter && <div className="mt-6 border-t border-line pt-4">{navFooter}</div>}
+      {footer && (
+        // A link in the footer closes the mobile drawer like the nav links do.
+        <div className="mt-6 border-t border-line pt-4" onClick={onNavigate ? (e) => (e.target as Element).closest("a") && onNavigate() : undefined}>
+          {footer}
+        </div>
+      )}
     </>
   );
 
@@ -124,7 +132,7 @@ export function AppShell({
         )}
       </aside>
 
-      <div className="sticky top-0 z-header flex h-14 items-center justify-between gap-2 border-b border-line bg-bg-elev/90 px-4 backdrop-blur md:hidden">
+      <header className="sticky top-0 z-header flex h-14 items-center justify-between gap-2 border-b border-line bg-bg-elev/90 px-4 backdrop-blur md:hidden">
         <Link href={homeHref} className="rounded-lg focus-ring">
           {brand}
         </Link>
@@ -139,11 +147,11 @@ export function AppShell({
             trigger={<IconButton icon={Menu} label="Open menu" />}
           >
             {status && <div className="mb-4">{status}</div>}
-            <nav aria-label="Main">{sections(() => setOpen(false))}</nav>
+            <nav aria-label="Main">{sections(() => setOpen(false), mobileNavFooter ?? navFooter)}</nav>
             {(mobileUser ?? user) && <div className="mt-6 border-t border-line pt-4">{mobileUser ?? user}</div>}
           </Drawer>
         </div>
-      </div>
+      </header>
 
       <div className="min-w-0 flex-1">
         {header && <div className="sticky top-0 z-header hidden border-b border-line bg-bg/90 backdrop-blur md:block">{header}</div>}
