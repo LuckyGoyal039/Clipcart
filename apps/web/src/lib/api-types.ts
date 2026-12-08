@@ -16,7 +16,7 @@ export type Me = {
   name: string;
   email: string;
   image: string | null;
-  canGenerate: boolean;
+  /** The kill switch: false means nobody can generate right now. */
   generationEnabled: boolean;
   usageToday: { images: number; loraTrainings: number; costUsd: string };
   limits: { imagesPerDay: number; loraTrainingsPerDay: number; characters: number; queuedJobs: number };

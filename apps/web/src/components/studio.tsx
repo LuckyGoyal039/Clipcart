@@ -16,7 +16,7 @@ export function Studio({ character, header }: { character: Character | null; hea
   const { data, setData, loading } = useApi<Page<Generation>>(feedPath);
   const items = data?.data ?? [];
 
-  const existingReason = me && !me.generationEnabled ? "Generation is switched off right now" : me && !me.canGenerate ? "Your account is not on the invite list yet" : null;
+  const existingReason = me && !me.generationEnabled ? "Generation is switched off right now" : null;
   // Daily image cap (same numbers the API enforces), so Generate is disabled before a 429.
   const imagesLeft = me ? Math.max(0, me.limits.imagesPerDay - me.usageToday.images) : null;
   const capReason =

@@ -25,7 +25,6 @@ export const GET = authed(async ({ user }) => {
     name: user.name,
     email: user.email,
     image: user.image ?? null,
-    canGenerate: e.GENERATION_ENABLED,
     generationEnabled: e.GENERATION_ENABLED,
     usageToday: { images, loraTrainings: 0, costUsd: Number(cost?.usd ?? 0).toFixed(4) },
     limits: {
