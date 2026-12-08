@@ -1,7 +1,7 @@
 import { ArrowRight, Fingerprint, Gauge, ScanFace } from "lucide-react";
 import { LinkButton } from "@/components/ui/button";
 import { Logo } from "@/components/logo";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { getSession } from "@/server/auth";
 
 export default async function Landing() {

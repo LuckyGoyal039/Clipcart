@@ -1,22 +1,27 @@
 "use client";
-import { Images, LogOut, Sparkles, Users } from "lucide-react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { LogOut } from "lucide-react";
+import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
+import { AppShell as Shell } from "@/components/ds/app-shell/app-shell";
+import { Avatar } from "@/components/ds/avatar/avatar";
+import { Button } from "@/components/ds/button/button";
+import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { signOut } from "@/lib/auth-client";
-import { cn } from "@/lib/cn";
+import { APP_NAV } from "@/lib/ui-config/nav";
 
-const NAV = [
-  { href: "/characters", label: "Characters", icon: Users },
-  { href: "/create", label: "Create", icon: Sparkles },
-  { href: "/gallery", label: "Gallery", icon: Images },
-];
+export type AppShellProps = {
+  user: { name: string; email: string };
+  /** Actions under the nav links that are not pages (e.g. "Connect Google", testid nav-connect-google). */
+  navFooter?: ReactNode;
+  /** A live indicator above the user card and at the top of the mobile menu (e.g. "GPU worker online"). */
+  status?: ReactNode;
+  children: ReactNode;
+};
 
-export function AppShell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {
-  const pathname = usePathname();
+/** The signed-in frame: nav from APP_NAV (src/lib/ui-config/nav.ts), the user card, sign out and the theme toggle. */
+export function AppShell({ user, navFooter, status, children }: AppShellProps) {
   const router = useRouter();
-  const active = (href: string) => pathname === href || pathname.startsWith(href + "/") || (href === "/gallery" && pathname.startsWith("/generations"));
 
   async function onSignOut() {
     await signOut();
@@ -24,71 +29,37 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
     router.refresh();
   }
 
-  return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-bg-elev/80 px-3 py-5 backdrop-blur md:flex">
-        <Link href="/" className="px-3">
-          <Logo />
-        </Link>
-        <nav className="mt-9 space-y-1" aria-label="Main">
-          {NAV.map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              className={cn(
-                "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-                active(n.href) ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]" : "text-muted hover:bg-surface hover:text-fg",
-              )}
-            >
-              <n.icon className={cn("h-4 w-4", active(n.href) ? "text-accent" : "text-subtle group-hover:text-muted")} />
-              {n.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="mt-auto rounded-2xl border border-line bg-surface p-3">
-          <div className="flex items-center gap-3">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent/80 to-accent-2/70 text-sm font-semibold text-accent-fg">
-              {(user.name || user.email).slice(0, 1).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium" data-testid="user-name">{user.name}</p>
-              <p className="truncate text-xs text-subtle">{user.email}</p>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center gap-1">
-            <button
-              onClick={onSignOut}
-              className="flex h-8 flex-1 items-center justify-center gap-2 rounded-lg text-xs text-muted transition hover:bg-surface-2 hover:text-fg"
-            >
-              <LogOut className="h-3.5 w-3.5" /> Sign out
-            </button>
-            <ThemeToggle className="h-8 w-8" />
-          </div>
+  const card = (withToggle: boolean) => (
+    <div className="rounded-card border border-line bg-surface p-3 shadow-card">
+      <div className="flex items-center gap-3">
+        <Avatar name={user.name || user.email} size="md" decorative className="border-accent/30 bg-accent-subtle text-accent-subtle-fg" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium" data-testid="user-name">
+            {user.name}
+          </p>
+          <p className="truncate text-caption text-muted">{user.email}</p>
         </div>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
-          <Logo />
-          <nav className="flex items-center gap-1">
-            {NAV.map((n) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                aria-label={n.label}
-                className={cn("grid h-9 w-9 place-items-center rounded-lg", active(n.href) ? "bg-surface-2 text-accent" : "text-muted")}
-              >
-                <n.icon className="h-4 w-4" />
-              </Link>
-            ))}
-            <ThemeToggle testId="theme-toggle-mobile" />
-            <button aria-label="Sign out" onClick={onSignOut} className="grid h-9 w-9 place-items-center rounded-lg text-muted">
-              <LogOut className="h-4 w-4" />
-            </button>
-          </nav>
-        </header>
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-8 md:px-10 md:py-10">{children}</main>
+      </div>
+      <div className="mt-3 flex items-center gap-1 border-t border-line pt-3">
+        <Button variant="ghost" size="sm" leadingIcon={LogOut} onClick={onSignOut} className="flex-1">
+          Sign out
+        </Button>
+        {withToggle && <ThemeToggle className="h-8 w-8" />}
       </div>
     </div>
+  );
+
+  return (
+    <Shell
+      nav={APP_NAV}
+      brand={<Logo />}
+      user={card(true)}
+      mobileUser={card(false)}
+      mobileActions={<ThemeToggle testId="theme-toggle-mobile" />}
+      navFooter={navFooter}
+      status={status}
+    >
+      {children}
+    </Shell>
   );
 }

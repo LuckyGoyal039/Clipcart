@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/logo";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { getSession } from "@/server/auth";
 
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {

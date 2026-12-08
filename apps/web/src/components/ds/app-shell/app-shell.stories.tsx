@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { LogOut } from "lucide-react";
+import { Link2, LogOut } from "lucide-react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { APP_NAV } from "@/lib/ui-config/nav";
 import { Avatar } from "../avatar/avatar";
+import { Badge } from "../badge/badge";
+import { Button } from "../button/button";
 import { IconButton } from "../icon-button/icon-button";
 import { PageHeader } from "../page-header/page-header";
 import { ThemeToggle } from "../theme-toggle/theme-toggle";
@@ -68,5 +70,40 @@ export const Mobile: Story = {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await expect(menu).toHaveFocus();
+  },
+};
+
+/** The slots later tracks plug into: an action under the nav (Connect Google) and a live status (GPU worker). */
+export const WithSlots: Story = {
+  args: {
+    navFooter: (
+      <Button variant="ghost" size="sm" fullWidth leadingIcon={Link2} className="justify-start" testId="nav-connect-google">
+        Connect Google
+      </Button>
+    ),
+    status: (
+      <Badge tone="ok" dot="pulse" testId="worker-status">
+        GPU worker online
+      </Badge>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("nav-connect-google")).toHaveTextContent("Connect Google");
+    await expect(c.getByTestId("worker-status")).toHaveTextContent("GPU worker online");
+  },
+};
+
+export const WithSlotsMobile: Story = {
+  ...WithSlots,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: "Open menu" }));
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    await expect(within(drawer).getByText("GPU worker online")).toBeInTheDocument();
+    await expect(within(drawer).getByRole("button", { name: "Connect Google" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   },
 };
