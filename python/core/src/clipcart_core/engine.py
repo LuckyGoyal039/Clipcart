@@ -17,6 +17,7 @@ from typing import Any, Final, Literal, Protocol, runtime_checkable
 import numpy as np
 
 from clipcart_core.errors import ErrorCode, JobError
+from clipcart_core.lora.spec import LoraSpec
 from clipcart_core.request import GenerationRequest
 from clipcart_core.timing import Deadline, SoftDeadline
 
@@ -31,6 +32,8 @@ SDXL_DIR: Final[str] = "sdxl-base"
 VAE_DIR: Final[str] = "sdxl-vae-fp16-fix"
 CONTROLNET_DIR: Final[str] = "instantid/ControlNetModel"
 IP_ADAPTER_FILE: Final[str] = "instantid/ip-adapter.bin"
+# The one adapter name a LoRA generation loads under (always unloaded in lora_scope's finally).
+LORA_ADAPTER: Final[str] = "clipcart_lora"
 
 OnStep = Callable[[int, int], None]
 
@@ -55,7 +58,10 @@ class Engine(Protocol):
         deadline: Deadline,
         on_step: OnStep | None = None,
     ) -> np.ndarray:
-        """Float32 [0,1] RGB image, HxWx3 (H, W from req.settings)."""
+        """Float32 [0,1] RGB image, HxWx3 (H, W from req.settings).
+
+        An engine that supports LoRA also takes a keyword-only `lora: LoraSpec | None = None`; run_job only
+        passes it when a LoRA is used, so engines without it keep working for the other methods."""
         ...
 
     def prompt_warnings(self, req: GenerationRequest) -> list[str]:
@@ -283,6 +289,56 @@ class SdxlInstantIdEngine:
             self._plain.set_progress_bar_config(disable=True)
         return self._plain
 
+    # ------------------------------------------------------------------- LoRA
+    @contextlib.contextmanager
+    def lora_scope(self, lora: LoraSpec | None) -> Iterator[None]:
+        """Load `lora` into the shared UNet for one call and ALWAYS take it out again.
+
+        Order: refuse offload (the hooks would not see the injected layers) and a missing file BEFORE touching
+        the pipeline; snapshot the installed attention processors; load + activate; yield; in `finally` unload
+        and put the exact processor objects back. If a LoRA layer is still in the UNet afterwards the
+        container retires (INTERNAL/lora_unload_failed): the next request must never see this user's LoRA.
+        """
+        if lora is None:
+            yield
+            return
+        if self.offload != "none":
+            raise JobError(ErrorCode.VALIDATION_FAILED, "lora_needs_full_gpu",
+                           "LoRA generation runs on the cloud GPU only.", stage="generate")
+        path = Path(lora.path)
+        if not path.is_file():
+            raise JobError(ErrorCode.LORA_FILE_MISSING, "lora_file_missing",
+                           "The trained LoRA file is missing. Train the LoRA again.", stage="generate")
+        unet = self.pipe.unet
+        procs = dict(unet.attn_processors)  # what is installed now (IP or base processors)
+        # peft freezes every base weight when it injects (requires_grad -> False) and unloading does not undo
+        # it. That flag changes which CPU kernels run (found by the tiny A/B/A test: outputs drift ~1e-6), so
+        # the exact flags are put back too.
+        grads = [(p, p.requires_grad) for p in unet.parameters()]
+        try:
+            try:
+                from safetensors.torch import load_file
+
+                state = load_file(str(path), device="cpu")
+                self.pipe.load_lora_weights(state, adapter_name=LORA_ADAPTER)
+                # Raises when nothing was loaded under the name (e.g. a file with no UNet LoRA keys).
+                self.pipe.set_adapters([LORA_ADAPTER], adapter_weights=[float(lora.strength)])
+            except Exception:  # noqa: BLE001 - any load problem means the file is not a usable LoRA
+                raise JobError(ErrorCode.VALIDATION_FAILED, "lora_file_invalid",
+                               "The trained LoRA file could not be loaded. Train the LoRA again.",
+                               stage="generate") from None
+            yield
+        finally:
+            try:
+                self.pipe.unload_lora_weights()
+            finally:
+                unet.set_attn_processor(procs)
+                for p, flag in grads:
+                    p.requires_grad_(flag)
+            if _has_tuner_layers(unet):
+                raise JobError(ErrorCode.INTERNAL, "lora_unload_failed",
+                               "An internal error occurred.", stage="generate")
+
     # ----------------------------------------------------------------- warnings
     def prompt_warnings(self, req: GenerationRequest) -> list[str]:
         tok = getattr(self.pipe, "tokenizer", None)
@@ -312,7 +368,11 @@ class SdxlInstantIdEngine:
         kps_canvas: np.ndarray,
         deadline: Deadline,
         on_step: OnStep | None = None,
+        *,
+        lora: LoraSpec | None = None,
     ) -> np.ndarray:
+        """`lora`: a resolved LoRA for this call (req.face_method is then the BASE method: prompt_only for
+        `lora`, instantid for `lora_instantid`). It is loaded and unloaded around the call (lora_scope)."""
         import torch
         from PIL import Image
 
@@ -342,15 +402,32 @@ class SdxlInstantIdEngine:
         if self.device == "cuda" and torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         generator = torch.Generator("cpu").manual_seed(int(seed))  # portable initial noise
-        try:
-            deadline.check()
-            if req.face_method == "prompt_only":
-                # Plain SDXL: no identity inputs; the IP processors would drop the last 16 text tokens,
-                # so the load-time processors are swapped in and put back in finally.
-                with self.base_processors():
-                    out = self._plain_pipeline()(
+        with self.lora_scope(lora):
+            try:
+                deadline.check()
+                if req.face_method == "prompt_only":
+                    # Plain SDXL: no identity inputs; the IP processors would drop the last 16 text tokens,
+                    # so the load-time processors are swapped in and put back in finally.
+                    with self.base_processors():
+                        out = self._plain_pipeline()(
+                            prompt=req.prompt,
+                            negative_prompt=req.negative_prompt,
+                            num_inference_steps=total,
+                            guidance_scale=float(s.guidance_scale),
+                            width=width,
+                            height=height,
+                            generator=generator,
+                            output_type="np",
+                            callback_on_step_end=_on_step_end,
+                        )
+                else:
+                    self.pipe.set_ip_adapter_scale(strength)
+                    out = self.pipe(
                         prompt=req.prompt,
                         negative_prompt=req.negative_prompt,
+                        image_embeds=torch.from_numpy(emb.copy()),
+                        image=control,
+                        controlnet_conditioning_scale=strength,
                         num_inference_steps=total,
                         guidance_scale=float(s.guidance_scale),
                         width=width,
@@ -359,45 +436,38 @@ class SdxlInstantIdEngine:
                         output_type="np",
                         callback_on_step_end=_on_step_end,
                     )
-            else:
-                self.pipe.set_ip_adapter_scale(strength)
-                out = self.pipe(
-                    prompt=req.prompt,
-                    negative_prompt=req.negative_prompt,
-                    image_embeds=torch.from_numpy(emb.copy()),
-                    image=control,
-                    controlnet_conditioning_scale=strength,
-                    num_inference_steps=total,
-                    guidance_scale=float(s.guidance_scale),
-                    width=width,
-                    height=height,
-                    generator=generator,
-                    output_type="np",
-                    callback_on_step_end=_on_step_end,
-                )
-        except SoftDeadline:
-            raise JobError(
-                ErrorCode.TIMEOUT,
-                "soft_deadline",
-                f"Generation stopped at the {deadline.seconds:g} s soft deadline.",
-                stage="generate",
-                details={"stepsDone": steps_done, "steps": total},
-            ) from None
-        except torch.OutOfMemoryError:
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-            raise JobError(
-                ErrorCode.GPU_OUT_OF_MEMORY,
-                "cuda_oom",
-                "The GPU ran out of memory. Try a smaller size or fewer steps.",
-                stage="generate",
-            ) from None
-        except torch.AcceleratorError:
-            raise JobError(ErrorCode.INTERNAL, "cuda_error", "A GPU error occurred.", stage="generate") from None
-        finally:
-            # No state leaks between requests: back to the load-time scale whatever happened.
-            self.pipe.set_ip_adapter_scale(LOAD_TIME_IP_SCALE)
+            except SoftDeadline:
+                raise JobError(
+                    ErrorCode.TIMEOUT,
+                    "soft_deadline",
+                    f"Generation stopped at the {deadline.seconds:g} s soft deadline.",
+                    stage="generate",
+                    details={"stepsDone": steps_done, "steps": total},
+                ) from None
+            except torch.OutOfMemoryError:
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                raise JobError(
+                    ErrorCode.GPU_OUT_OF_MEMORY,
+                    "cuda_oom",
+                    "The GPU ran out of memory. Try a smaller size or fewer steps.",
+                    stage="generate",
+                ) from None
+            except torch.AcceleratorError:
+                raise JobError(ErrorCode.INTERNAL, "cuda_error", "A GPU error occurred.", stage="generate") from None
+            finally:
+                # No state leaks between requests: back to the load-time scale whatever happened.
+                self.pipe.set_ip_adapter_scale(LOAD_TIME_IP_SCALE)
 
         images = out.images
         img = np.asarray(images[0] if isinstance(images, (list, tuple)) or np.ndim(images) == 4 else images)
         return img.astype(np.float32, copy=False)
+
+
+def _has_tuner_layers(module: Any) -> bool:
+    """True while any peft LoRA layer (BaseTunerLayer) is still inside `module`."""
+    try:
+        from peft.tuners.tuners_utils import BaseTunerLayer
+    except Exception:  # noqa: BLE001 - without peft no LoRA could have been loaded
+        return False
+    return any(isinstance(m, BaseTunerLayer) for m in module.modules())

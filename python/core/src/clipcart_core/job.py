@@ -23,6 +23,7 @@ from clipcart_core.face import Face, FaceAnalyzer
 from clipcart_core.geometry import bbox_to_list, map_kps_to_canvas
 from clipcart_core.images import RefImage, decode_rgb, encode_webp, load_reference, to_uint8
 from clipcart_core.log import get_logger, prompt_fingerprint
+from clipcart_core.lora.spec import LoraSpec, apply_trigger, is_lora_method, validate_lora_request
 from clipcart_core.pricing import cost_usd
 from clipcart_core.request import GenerationRequest, resolve_seed, validate_request
 from clipcart_core.scoring import score_image
@@ -155,6 +156,7 @@ def run_job(
     rate_usd_s: Decimal = Decimal(0),
     pipeline: str = "real",
     image_index: int = 0,
+    lora: LoraSpec | None = None,
 ) -> dict[str, Any]:
     """Validate -> reference face -> generate -> encode/decode -> output face -> score.
 
@@ -162,6 +164,11 @@ def run_job(
     `rate_usd_s` is the expected container rate (pricing.expected_rate) used for costUsd.
     One call makes ONE image: `image_index` (0..numImages-1) uses seed + image_index, so a caller
     loops over the images; any index above 0 needs a fixed seed (the caller must pass it).
+
+    `lora`: the resolved LoRA for a `lora` / `lora_instantid` request. The request is then validated as its
+    base method (prompt_only / instantid), the engine gets the prompt with the trigger word and the spec, and
+    the result keeps the user's prompt and faceMethod plus loraId and triggerWord. Without a spec a LoRA method
+    fails validation exactly as today ("Available now: ...").
     """
     log = get_logger(requestId=request_id)
     started = time.perf_counter()
@@ -182,7 +189,8 @@ def run_job(
 
     try:
         with timer.stage("validate"):
-            req: GenerationRequest = validate_request(raw_camel)
+            use_lora = lora is not None and isinstance(raw_camel, Mapping) and is_lora_method(raw_camel.get("faceMethod"))
+            req: GenerationRequest = validate_lora_request(raw_camel) if use_lora else validate_request(raw_camel)
             _check_image_index(image_index, req)
             seed = resolve_seed(req.seed, req.num_images) + image_index
         log.info("job_started", stage="validate", **prompt_fingerprint(req.prompt), seed=seed)
@@ -203,7 +211,12 @@ def run_job(
         with timer.stage("generate"):
             deadline.check()
             kps_canvas = map_kps_to_canvas(prepared.face.kps, prepared.image.size, (width, height))  # C4
-            img01 = engine.generate(req, seed, prepared.cond_emb_raw, kps_canvas, deadline, on_step)
+            if use_lora:
+                assert lora is not None
+                ereq = req.model_copy(update={"prompt": apply_trigger(req.prompt, lora.trigger_word)})
+                img01 = engine.generate(ereq, seed, prepared.cond_emb_raw, kps_canvas, deadline, on_step, lora=lora)
+            else:
+                img01 = engine.generate(req, seed, prepared.cond_emb_raw, kps_canvas, deadline, on_step)
 
         stage = "encode"
         with timer.stage("encode"):
@@ -231,7 +244,7 @@ def run_job(
             "prompt": req.prompt,
             "negativePrompt": req.negative_prompt,
             "baseModel": req.base_model,
-            "faceMethod": req.face_method,
+            "faceMethod": str(raw_camel["faceMethod"]) if use_lora else req.face_method,
             "numImages": req.num_images,
             "position": image_index,
             "settings": req.settings.model_dump(by_alias=True, mode="json"),
@@ -251,6 +264,10 @@ def run_job(
             "pipeline": pipeline,
             "warnings": warns,
         }
+        if use_lora:
+            assert lora is not None
+            result["loraId"] = lora.lora_id
+            result["triggerWord"] = lora.trigger_word
         diag = getattr(engine, "diagnostics", None)
         if callable(diag):
             result["diagnostics"] = dict(diag())
