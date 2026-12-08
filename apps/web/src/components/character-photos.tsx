@@ -1,16 +1,48 @@
 "use client";
 import { RotateCw, Star, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { PhotoDropzone, UploadGrid } from "@/components/photo-dropzone";
-import { PhotoStatusBadge, isChecking } from "@/components/photo-status-badge";
-import { Button } from "@/components/ui/button";
-import { Badge, Card, Skeleton } from "@/components/ui/misc";
+import { cn } from "@/components/ds/_internal/cn";
+import { Alert } from "@/components/ds/alert/alert";
+import { Badge } from "@/components/ds/badge/badge";
+import { Button } from "@/components/ds/button/button";
+import { Card, CardHeader } from "@/components/ds/card/card";
+import { ConfirmDialog } from "@/components/ds/dialog/confirm-dialog";
+import { IconButton } from "@/components/ds/icon-button/icon-button";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { Skeleton } from "@/components/ds/skeleton/skeleton";
+import { StatusBadge } from "@/components/ds/status-badge/status-badge";
+import { notify } from "@/components/ds/toast/toast";
+import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
 import { useApi } from "@/hooks/use-api";
 import { usePhotoPolling } from "@/hooks/use-photo-polling";
 import { usePhotoUploads } from "@/hooks/use-photo-uploads";
 import { api, toastError } from "@/lib/api";
 import type { Character, Photo } from "@/lib/api-types";
+import { MAX_PHOTOS_PER_CHARACTER } from "@/lib/schemas";
+import { PHOTO_STATUS, isChecking, photoBadgeKey, photoBadgeTitle } from "@/lib/ui-config/photo-status";
+
+/** Status of one photo's face check. data-* attributes are the stable test hooks. */
+function PhotoStatusBadge({ photo }: { photo: Photo }) {
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+      <StatusBadge
+        status={photoBadgeKey(photo)}
+        config={PHOTO_STATUS}
+        testId="photo-status"
+        data-status={photo.status}
+        data-reason={photo.rejectReason ?? ""}
+        data-error={photo.status === "uploaded" && photo.analysisError ? photo.analysisError : undefined}
+        title={photoBadgeTitle(photo)}
+        className="min-w-0"
+      />
+      {photo.status === "accepted" && photo.role === "holdout" && (
+        <Badge title="Kept aside to score generated images; never used as the face reference" testId="photo-holdout" className="shrink-0">
+          Holdout
+        </Badge>
+      )}
+    </span>
+  );
+}
 
 export function CharacterPhotos({
   character,
@@ -53,7 +85,7 @@ export function CharacterPhotos({
     setUploading(true);
     try {
       const done = await uploads.uploadAll(character.id);
-      if (done.length) toast.success(`${done.length} photo${done.length === 1 ? "" : "s"} added`, { description: "Checking the faces now." });
+      if (done.length) notify.success(`${done.length} photo${done.length === 1 ? "" : "s"} added`, { description: "Checking the faces now." });
       uploads.clearUploaded();
       await reload();
       onChanged();
@@ -65,14 +97,14 @@ export function CharacterPhotos({
   }
 
   async function remove(p: Photo) {
-    if (!confirm("Delete this photo? The file is removed from storage.")) return;
     try {
       await api(`/api/v1/characters/${character.id}/photos/${p.id}`, { method: "DELETE" });
-      await reload();
-      onChanged();
     } catch (e) {
       toastError(e);
+      throw e;
     }
+    await reload();
+    onChanged();
   }
 
   async function recheck(p: Photo) {
@@ -89,62 +121,72 @@ export function CharacterPhotos({
   }
 
   return (
-    <Card className="h-fit space-y-4 p-5">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold">Reference photos</h2>
-        <span className="text-xs text-subtle">{photos.length}/20</span>
-      </div>
+    <Card className="h-fit space-y-4">
+      <CardHeader
+        title="Reference photos"
+        className="mb-0"
+        actions={
+          <span className="font-mono text-caption text-muted">
+            {photos.length}/{MAX_PHOTOS_PER_CHARACTER}
+          </span>
+        }
+      />
       {!data ? (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-2" aria-busy>
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="aspect-square" />
+            <Skeleton key={i} shape="image" />
           ))}
         </div>
       ) : (
-        <ul className="grid grid-cols-3 gap-x-2 gap-y-3" data-testid="photo-list">
+        <ul className="grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-4 xl:grid-cols-2" data-testid="photo-list">
           {photos.map((p) => (
-            <li key={p.id} className="min-w-0 space-y-1.5" data-photo-id={p.id} data-status={p.status}>
-              <div className="group relative aspect-square overflow-hidden rounded-xl border border-line bg-bg-elev">
-                {p.thumbnailUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={p.thumbnailUrl}
-                    alt=""
-                    className={p.status === "rejected" ? "h-full w-full object-cover opacity-50 grayscale" : "h-full w-full object-cover"}
+            <li key={p.id} className="group min-w-0 space-y-1.5" data-photo-id={p.id} data-status={p.status}>
+              <ImageFrame
+                src={p.thumbnailUrl}
+                alt=""
+                radius="md"
+                state={p.thumbnailUrl ? "ready" : "empty"}
+                className="ring-1 ring-line"
+                slotProps={{ img: { className: cn(p.status === "rejected" && "opacity-50 grayscale") } }}
+                topLeft={
+                  p.isReference ? (
+                    <Badge tone="accent" icon={Star} className="border-accent/40 bg-bg/75 backdrop-blur-md" title="The face the generator copies" testId="photo-ref">
+                      Ref
+                    </Badge>
+                  ) : undefined
+                }
+                topRight={
+                  <ConfirmDialog
+                    title="Delete this photo?"
+                    description="The file is removed from storage."
+                    confirmLabel="Delete"
+                    tone="danger"
+                    onConfirm={() => remove(p)}
+                    trigger={
+                      <IconButton
+                        icon={Trash2}
+                        label="Delete photo"
+                        size="sm"
+                        variant="secondary"
+                        className="opacity-0 transition-opacity duration-fast focus:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100"
+                      />
+                    }
                   />
-                )}
-                {p.isReference && (
-                  <Badge
-                    tone="accent"
-                    className="dark absolute left-1.5 top-1.5 bg-black/60 px-1.5"
-                    title="The face the generator copies"
-                    data-testid="photo-ref"
-                  >
-                    <Star className="h-2.5 w-2.5" /> Ref
-                  </Badge>
-                )}
-                <button
-                  aria-label="Delete photo"
-                  onClick={() => remove(p)}
-                  className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </div>
+                }
+              />
               <div className="flex min-w-0 items-center justify-between gap-1">
                 <PhotoStatusBadge photo={p} />
                 {(p.status === "rejected" || (p.status === "uploaded" && p.analysisError)) && (
-                  <button
-                    type="button"
-                    onClick={() => recheck(p)}
-                    disabled={rechecking === p.id}
-                    aria-label="Re-check photo"
+                  <IconButton
+                    icon={RotateCw}
+                    label="Re-check photo"
                     title="Run the face check on this photo again"
-                    data-testid="photo-recheck"
-                    className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-fg disabled:opacity-50"
-                  >
-                    <RotateCw className={rechecking === p.id ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
-                  </button>
+                    size="sm"
+                    onClick={() => recheck(p)}
+                    loading={rechecking === p.id}
+                    testId="photo-recheck"
+                    className="h-6 w-6 shrink-0"
+                  />
                 )}
               </div>
             </li>
@@ -152,21 +194,26 @@ export function CharacterPhotos({
         </ul>
       )}
       {stalled && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-warn" data-testid="photo-check-stalled">
+        <Alert
+          tone="warn"
+          testId="photo-check-stalled"
+          actions={
+            <Button size="sm" variant="secondary" onClick={retry}>
+              Retry
+            </Button>
+          }
+        >
           <span>Still checking. Is the worker running?</span>
-          <Button size="sm" variant="secondary" onClick={retry}>
-            Retry
-          </Button>
-        </div>
+        </Alert>
       )}
-      <PhotoDropzone compact onFiles={uploads.addFiles} disabled={uploading || photos.length + uploads.items.length >= 20} />
-      <UploadGrid items={uploads.items} onRemove={uploading ? undefined : uploads.remove} />
+      <PhotoDropzone onFiles={uploads.addFiles} disabled={uploading || photos.length + uploads.items.length >= MAX_PHOTOS_PER_CHARACTER} />
+      <PhotoUploadGrid items={uploads.items} onRemove={uploading ? undefined : uploads.remove} />
       {pendingReady > 0 && (
-        <Button className="w-full" onClick={upload} loading={uploading}>
+        <Button fullWidth onClick={upload} loading={uploading}>
           Upload {pendingReady} photo{pendingReady === 1 ? "" : "s"}
         </Button>
       )}
-      <p className="text-xs leading-relaxed text-subtle">
+      <p className="text-caption text-muted">
         Each photo is checked for one clear face of this person. The best accepted photo (marked Ref) is the face the generator copies.
       </p>
     </Card>

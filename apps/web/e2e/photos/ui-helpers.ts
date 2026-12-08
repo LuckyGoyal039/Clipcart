@@ -178,6 +178,9 @@ export async function seedCheckFailed(characterId: string, photoId: string, code
                where id = ${photoId} and character_id = ${characterId}`;
 }
 
+/** Deletes ask in a confirm dialog (role=alertdialog); this presses its Delete button. */
+export const confirmDelete = (page: Page) => page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+
 export const photoLi = (page: Page, id: string) => page.locator(`[data-testid="photo-list"] li[data-photo-id="${id}"]`);
 export const statusOf = (page: Page, id: string) => photoLi(page, id).getByTestId("photo-status");
 
