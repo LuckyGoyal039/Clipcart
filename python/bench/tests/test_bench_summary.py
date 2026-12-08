@@ -147,3 +147,18 @@ def test_dump_is_camel_case_and_round_trips():
     d = s.model_dump(by_alias=True, mode="json")
     assert "identityPassRateCi95" in d["leaderboard"][0] and "pairedDiff" in d and "byCategory" in d
     assert BenchmarkRun.model_validate(d) == s
+
+
+def test_a_run_with_only_local_or_dev_subjects_has_an_empty_public_summary():
+    data = dataset(subjects=("S90",), seeds=(1001,))
+    for r in data.values():
+        r["pool"], r["scope"] = "dev", "local"
+    m = {"S90": {"kind": "dev", "scope": "local", "ceiling": None, "devOnly": True}}
+    c = make_config("smoke", subjects=("S90",), prompt_ids=("closeup-1", "profile-1"), methods=("instantid",))
+    c2 = make_config("smoke", subjects=("S90",), prompt_ids=("closeup-1", "profile-1"))
+    pub = build_summary(data, c2, subjects=m, threshold=TH, state=STATE, variant="public", b=100)
+    assert pub.subject_count == 0 and pub.image_count == 0 and "S90" not in json.dumps(pub.model_dump(by_alias=True))
+    assert all(r.identity_pass_rate is None for r in pub.leaderboard)
+    only_inst = {k: v for k, v in data.items() if v["faceMethod"] == "instantid"}
+    loc = build_summary(only_inst, c, subjects=m, threshold=TH, state=STATE, variant="local", b=100)
+    assert loc.subject_count == 1 and loc.image_count == 2 and loc.pools == []
