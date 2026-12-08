@@ -266,6 +266,22 @@ CREATE INDEX eval_results_run_idx ON eval_results (run_id, face_method);
 -- + eval_runs_set_updated_at trigger (0002 pattern). `local`-scope subjects never get rows.
 ```
 
+```sql
+-- One row per worker process, refreshed every 30 s (migration 0005_worker_heartbeats; see §13).
+CREATE TABLE worker_heartbeats (
+  worker_id      text PRIMARY KEY,                 -- = jobs.locked_by ("host:pid"; Modal "modal:task:pid")
+  kind           text NOT NULL CHECK (kind IN ('local','modal','bench')),
+  host           text NOT NULL,
+  job_types      text[] NOT NULL DEFAULT '{}',     -- what this process claims
+  state          text NOT NULL CHECK (state IN ('starting','idle','busy','paused','stopped')),
+  current_job_id uuid,                             -- no FK: account deletion removes jobs
+  info           jsonb NOT NULL DEFAULT '{}',      -- only offload, version, pausedReason
+  started_at     timestamptz NOT NULL DEFAULT now(),
+  last_seen_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX worker_heartbeats_seen_idx ON worker_heartbeats (last_seen_at DESC);
+```
+
 Object key layout (prefix per user and character so delete = delete one prefix):
 
 ```
@@ -448,3 +464,61 @@ Code and runbook: `python/bench` (`clipcart-bench`, see `python/bench/README.md`
 ## 12. Testing
 
 Approach to be provided by the user before building starts.
+
+## 13. Housekeeping (laptop worker, account deletion, worker status)
+
+**Who cleans what** (each cleanup has exactly one owner, so two cleaners never fight):
+
+| Cleanup | Owner | Rule |
+|---|---|---|
+| `modal:` jobs stuck in `running` | Modal `sweep` (every 30 min) | `locked_at` older than 900 s |
+| this host's stuck jobs | laptop worker at startup (`PgRepo.reset_stale`) | `locked_by LIKE '<host>:%'`, older than 10 min |
+| any other non-Modal stuck `generate` job | laptop sweeper `stuck` | running 10+ min, no progress (`generations.updated_at`) for 10+ min, and its worker is gone (no fresh heartbeat for that exact `locked_by`) or it hit the 90-min ceiling; never `modal:%`, never its own id |
+| `generate` jobs waiting 30 min past `run_after` | Modal `sweep`, laptop sweeper `overdue`, and the web (lazy expiry, per user) | the same SQL text, code `TIMEOUT`, reason `queue_timeout`, message "No GPU worker picked this up within 30 minutes. Try again." (idempotent, so running more than one is harmless) |
+| photos still `pending_upload` after a day | laptop sweeper `pending_uploads` | delete the object, then the row; a failed object delete keeps the row for the next run |
+| heartbeat rows not seen for 7 days | laptop sweeper `heartbeats` | – |
+| files whose user is gone | laptop sweeper `orphans`, timer mode (worker, once a day) | older than 24 h; breaker on |
+| files whose row is gone but the user exists | a person: `sweep.ps1 orphans --apply --delete` | dry run by default |
+| `analyze_photos` / `train_lora` jobs | their own tracks | the sweeper never touches other job types |
+
+**Laptop sweeper** (`python/local_gpu/src/clipcart_local/sweeper.py`, `sweeper_sql.py`). The worker runs the DB steps
+at startup (before its first claim) and every 10 minutes while idle, each step in its own `try` with its own short-lived
+connection. The orphan pass lists `u/`, classifies every key (`unknown` keys are never deleted, objects under 24 h are
+skipped, then `alive` / `user_gone` / `orphan` from batched lookups), and trips a breaker (exit 2, nothing deleted) when
+the user table is empty or when more than 20 and more than half of the known keys look dead (`--force` overrides only
+the ratio). The CLI is a dry run unless `--apply` (DB writes rolled back; nothing deleted from storage).
+
+**Lazy expiry** (`apps/web/src/server/housekeeping.ts`, SQL in `overdue-sql.ts`). With the laptop off nothing sweeps,
+so the generation list, the generation detail and create (before the queue-limit check) call `expireOverdueForUser`:
+one `EXISTS` query normally; when the user has a queued generation older than 30 minutes, one statement fails that
+user's overdue `generate` jobs (`FOR UPDATE SKIP LOCKED`) and their queued generations, with Modal's exact values.
+Generations without a job are never touched. Failed images do not count against the daily limit.
+
+**Worker heartbeat and badge.** The local worker writes its row every 30 s on its own thread and connection
+(`starting`, `idle`, `busy` + `current_job_id`, `paused` with `pausedReason=gpu_in_use` while the bench holds the GPU
+lock, `stopped` on exit). It never raises; a missing table turns it off. `GET /api/v1/worker-status` reads rows seen in
+the last 10 minutes by DB time (memoized 15 s) and `computeWorkerStatus` keeps only `kind='local'` rows whose
+`job_types` include `generate`, younger than 120 s and not `stopped`, and the freshest of those rows decides (after a crash the restarted
+process's newer `starting` row beats the dead one's last `idle`): an analyzer-only process or a bench run never
+shows "online". Rows whose `worker_id` starts with `test:` are ignored, and no test writes heartbeat rows outside a
+throwaway schema. Modal mode always shows "On demand".
+
+**Auto-start on Windows** (`python/local_gpu/service/`). A scheduled task at logon (60 s delay, Interactive / Limited,
+no stored password) runs `run-worker-service.ps1`, a single-instance supervisor (named mutex) at below-normal priority
+that restarts the worker by exit code (0 again; 3 wait 10 min; 4 wait 60 s; 5 wait 10 s; 41 stop; else backoff
+10/30/60/120/300 s). A stop file (`worker-control.ps1 pause`) makes the worker exit after its current job and frees the
+GPU. The worker and the bench share one lock file (`%LOCALAPPDATA%\clipcart\gpu.lock`, byte 0). Steps:
+[runbooks/local-worker-ops.md](runbooks/local-worker-ops.md).
+
+**Account deletion** (`DELETE /api/v1/account`, `apps/web/src/server/account-erasure.ts`). Email typed again + password
+(Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). Order:
+storage pass 1 (`u/{userId}/`, retried 3 times in the request; if it still fails: 503 `STORAGE_UNAVAILABLE`, database untouched, a retry is safe) → one transaction (the user's jobs of every type by
+`generationId` / `characterId`, verification rows, then the user row, which cascades to sessions, accounts, characters,
+photos with face embeddings, generations and images) → storage pass 2 (catches an image a worker uploaded meanwhile) →
+expire every Better Auth cookie. Kept on purpose: `usage_events` rows for cost totals, with `user_id` set to NULL.
+Never blocked by a running job: the worker loses its row and its next guarded write raises `LostLock`. Files the best-effort
+second pass could not delete are left for the sweeper's daily `user_gone` pass (the response says `filesPending`), so
+no manual step is needed. Cookie cache: every write request (non-GET) re-reads the session row (`disableCookieCache`), so a
+replayed cookie of a deleted account gets 401; the cost is one session read per write. GETs keep the 5-minute cache, so
+for up to 5 minutes a replayed cookie can read the (now empty) user-scoped lists. Known gap: Neon object deletes are
+soft deletes with undocumented retention (§10).

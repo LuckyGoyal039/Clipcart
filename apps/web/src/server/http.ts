@@ -128,10 +128,14 @@ export function route(handler: (ctx: Ctx) => Promise<Response>) {
   };
 }
 
-/** Like route(), but 401 UNAUTHENTICATED unless signed in. */
+/**
+ * Like route(), but 401 UNAUTHENTICATED unless signed in. Writes (anything but GET/HEAD) skip the session cookie
+ * cache, so a replayed cookie of a deleted session or account gets 401 at once (one extra DB read per write).
+ */
 export function authed(handler: (ctx: AuthedCtx) => Promise<Response>) {
   return route(async (ctx) => {
-    const session = await getSession(ctx.req.headers);
+    const fresh = ctx.req.method !== "GET" && ctx.req.method !== "HEAD";
+    const session = await getSession(ctx.req.headers, { fresh });
     if (!session) throw new ApiError(401, "UNAUTHENTICATED", "Sign in required", "You need to sign in.");
     return handler({ ...ctx, user: session.user });
   });

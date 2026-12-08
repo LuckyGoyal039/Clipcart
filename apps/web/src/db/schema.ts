@@ -427,3 +427,31 @@ export const evalResults = pgTable(
     check("eval_results_status_check", sql`${t.status} IN ('succeeded','failed')`),
   ],
 );
+
+// ------------------------------------------------------------------ worker heartbeats
+// One row per worker process, refreshed every 30 s (python/local_gpu clipcart_local/heartbeat.py).
+// The web app shows "GPU worker online/busy/paused/offline" from it; the laptop sweeper uses it to tell a
+// dead worker's job from a live one. worker_id = jobs.locked_by ("host:pid"). current_job_id has no FK on
+// purpose: account deletion removes jobs. info holds only offload, version and pausedReason.
+export const WORKER_KINDS = ["local", "modal", "bench"] as const;
+export const WORKER_STATES = ["starting", "idle", "busy", "paused", "stopped"] as const;
+
+export const workerHeartbeats = pgTable(
+  "worker_heartbeats",
+  {
+    workerId: text("worker_id").primaryKey(),
+    kind: text("kind", { enum: WORKER_KINDS }).notNull(),
+    host: text("host").notNull(),
+    jobTypes: text("job_types").array().notNull().default(sql`'{}'::text[]`),
+    state: text("state", { enum: WORKER_STATES }).notNull(),
+    currentJobId: uuid("current_job_id"),
+    info: jsonb("info").notNull().default(sql`'{}'::jsonb`),
+    startedAt: tz("started_at").notNull().defaultNow(),
+    lastSeenAt: tz("last_seen_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("worker_heartbeats_seen_idx").on(t.lastSeenAt.desc()),
+    check("worker_heartbeats_kind_check", sql`${t.kind} IN ('local','modal','bench')`),
+    check("worker_heartbeats_state_check", sql`${t.state} IN ('starting','idle','busy','paused','stopped')`),
+  ],
+);

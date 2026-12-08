@@ -1,9 +1,10 @@
 "use client";
-import { Images, KeyRound, LogOut, Sparkles, Users } from "lucide-react";
+import { Images, KeyRound, LogOut, Sparkles, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { WorkerStatusBadge } from "@/components/worker-status";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
 
@@ -11,6 +12,7 @@ const NAV = [
   { href: "/characters", label: "Characters", icon: Users },
   { href: "/create", label: "Create", icon: Sparkles },
   { href: "/gallery", label: "Gallery", icon: Images },
+  { href: "/account", label: "Account", icon: UserRound },
 ];
 
 export function AppShell({
@@ -55,6 +57,7 @@ export function AppShell({
           ))}
         </nav>
         <div className="mt-auto rounded-2xl border border-line bg-surface p-3">
+          <WorkerStatusBadge className="mb-3" />
           <div className="flex items-center gap-3">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent/80 to-accent-2/70 text-sm font-semibold text-accent-fg">
               {(user.name || user.email).slice(0, 1).toUpperCase()}
@@ -94,6 +97,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
           <Logo />
+          <WorkerStatusBadge testId="worker-status-mobile" compact className="max-sm:px-1.5" />
           <nav className="flex items-center gap-1">
             {NAV.map((n) => (
               <Link
