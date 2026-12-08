@@ -12,7 +12,30 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "storybook-static/**",
   ]),
+  // The design system (src/components/ds) stays app-agnostic: no server, db, routes, hooks or
+  // non-ds components. Domain presets live in src/lib/ui-config.
+  {
+    files: ["src/components/ds/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/server", "@/server/*", "@/db", "@/db/*", "@/app", "@/app/*", "@/hooks", "@/hooks/*"],
+              message: "Design-system components must not import app code.",
+            },
+            {
+              regex: "^@/components/(?!ds/)",
+              message: "Design-system components may only import other ds components.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

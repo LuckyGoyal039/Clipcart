@@ -1,4 +1,4 @@
-# Secrets â€” never commit real values
+# Secrets Ã¢â‚¬â€ never commit real values
 .env
 .env.*
 !.env.example
@@ -48,3 +48,7 @@ demoPhotos/
 
 # CI test reports (JUnit XML)
 test-reports/
+
+# Storybook build output and logs
+storybook-static/
+*storybook.log

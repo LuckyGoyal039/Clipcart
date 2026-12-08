@@ -1,0 +1,224 @@
+/*
+ * ClipCart semantic colour tokens: what a colour is FOR, not what it looks like.
+ * Light is the default (:root); `.dark` (on <html>, or on any element such as a caption over a
+ * photo) swaps the whole subtree to the dark values. The OS setting is ignored on purpose.
+ *
+ * Rules (checked by tokens.test.ts):
+ * - text tokens (fg, muted, subtle, each tone, {tone}-fg) reach 4.5:1 on the surfaces they sit on;
+ * - control edges (line-control), focus, chart-N and score-* reach 3:1 on bg and surface;
+ * - line / line-strong are decorative dividers only and are exempt (see the Contrast story).
+ * The first block of names (bg … grain-b) is what globals.css defines today, with the same values,
+ * except dark --fg-subtle which is lifted from #6c6b7a (3.5:1, failed AA) to #8a8998.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    /* existing names, same values as globals.css */
+    --bg: #f6f5f2;
+    --bg-elev: #fbfaf8;
+    --surface: #ffffff;
+    --surface-2: #f1f0ec;
+    --surface-hover: #e8e6e0;
+    --border: #e4e2dc;
+    --border-strong: #d2cfc7;
+    --fg: #15141a;
+    --fg-muted: #53515d;
+    --fg-subtle: #6b6976;
+    --accent: #bb3f0d;
+    --accent-2: #d97706;
+    --accent-fg: #ffffff;
+    --accent-shadow: 0 0 0 1px rgba(187, 63, 13, 0.3), 0 8px 22px -10px rgba(187, 63, 13, 0.5);
+    --ok: #047857;
+    --warn: #985808;
+    --bad: #c42727;
+    --info: #1d4ed8;
+    --shimmer-base: #eae8e2;
+    --shimmer-hi: #f7f6f3;
+    --toast-bg: #ffffff;
+    --range-thumb: #ffffff;
+    --grain-a: 12%;
+    --grain-b: 10%;
+    color-scheme: light;
+
+    /* new: surfaces and text */
+    --surface-sunken: #eeede8;
+    --surface-raised: #ffffff;
+    --fg-inverse: #f6f5f2;
+    --fg-disabled: #a3a1a9;
+    --focus: #bb3f0d;
+    --overlay: rgba(21, 20, 26, 0.45);
+    --line-control: #8a877f;
+
+    /* new: accent family */
+    --accent-hover: #a3360a;
+    --accent-subtle: #fbebe3;
+    --accent-subtle-fg: #962f08;
+
+    /* new: tone families (subtle background, border, text on the subtle background) */
+    --ok-subtle: #e4f3ec;
+    --ok-border: #9fd3bc;
+    --ok-fg: #035c43;
+    --warn-subtle: #fbf1df;
+    --warn-border: #e3c28a;
+    --warn-fg: #774405;
+    --bad-subtle: #fceaea;
+    --bad-border: #eeb0b0;
+    --bad-fg: #9e1c1c;
+    --info-subtle: #e8eefc;
+    --info-border: #a9c0f2;
+    --info-fg: #1a40ad;
+
+    /* new: face-match score bands (bar fills, meters, dots) */
+    --score-strong: #047857;
+    --score-likely: #0d8a63;
+    --score-weak: #a8610a;
+    --score-different: #c42727;
+    --score-none: #6b6976;
+
+    /* new: chart series, in order */
+    --chart-1: #bb3f0d;
+    --chart-2: #1d4ed8;
+    --chart-3: #047857;
+    --chart-4: #9a5b06;
+    --chart-5: #7c3aed;
+    --chart-6: #be185d;
+    --chart-7: #0e7490;
+    --chart-8: #4d7c0f;
+
+  }
+
+  .dark {
+    /* existing names, same values as globals.css (except --fg-subtle, see the header) */
+    --bg: #08080b;
+    --bg-elev: #0f0f14;
+    --surface: #14141b;
+    --surface-2: #1b1b24;
+    --surface-hover: #23232e;
+    --border: #25252f;
+    --border-strong: #34343f;
+    --fg: #f3f2f7;
+    --fg-muted: #a09fae;
+    --fg-subtle: #8a8998;
+    --accent: #ff6a3d;
+    --accent-2: #ffb547;
+    --accent-fg: #1a0b05;
+    --accent-shadow: 0 0 0 1px rgba(255, 106, 61, 0.4), 0 8px 30px -8px rgba(255, 106, 61, 0.6);
+    --ok: #3ddc97;
+    --warn: #ffc457;
+    --bad: #ff5c6c;
+    --info: #7aa7ff;
+    --shimmer-base: var(--surface);
+    --shimmer-hi: color-mix(in oklab, var(--surface-2) 70%, #ffffff 6%);
+    --toast-bg: var(--surface-2);
+    --range-thumb: var(--fg);
+    --grain-a: 22%;
+    --grain-b: 12%;
+    color-scheme: dark;
+    color: var(--fg);
+
+    --surface-sunken: #0b0b0f;
+    --surface-raised: #1b1b24;
+    --fg-inverse: #15141a;
+    --fg-disabled: #55545f;
+    --focus: #ff6a3d;
+    --overlay: rgba(0, 0, 0, 0.65);
+    --line-control: #6a6978;
+
+    --accent-hover: #ff8259;
+    --accent-subtle: #2a150d;
+    --accent-subtle-fg: #ff9370;
+
+    --ok-subtle: #0d241b;
+    --ok-border: #1f5b41;
+    --ok-fg: #5fe5a9;
+    --warn-subtle: #271e0e;
+    --warn-border: #67501f;
+    --warn-fg: #ffd27e;
+    --bad-subtle: #2b1216;
+    --bad-border: #6c2a31;
+    --bad-fg: #ff8892;
+    --info-subtle: #111a31;
+    --info-border: #2c4378;
+    --info-fg: #a0bfff;
+
+    --score-strong: #3ddc97;
+    --score-likely: #2bbf85;
+    --score-weak: #ffc457;
+    --score-different: #ff5c6c;
+    --score-none: #8a8998;
+
+    --chart-1: #ff6a3d;
+    --chart-2: #7aa7ff;
+    --chart-3: #3ddc97;
+    --chart-4: #ffc457;
+    --chart-5: #b794ff;
+    --chart-6: #ff7eb6;
+    --chart-7: #4fd1e8;
+    --chart-8: #a3e05f;
+  }
+}
+
+@theme inline {
+  /* existing utilities (bg-bg, text-muted, border-line, …) */
+  --color-bg: var(--bg);
+  --color-bg-elev: var(--bg-elev);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-fg: var(--accent-fg);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+
+  /* new utilities */
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-raised: var(--surface-raised);
+  --color-fg-inverse: var(--fg-inverse);
+  --color-fg-disabled: var(--fg-disabled);
+  --color-focus: var(--focus);
+  --color-overlay: var(--overlay);
+  --color-line-control: var(--line-control);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-subtle-fg: var(--accent-subtle-fg);
+  --color-ok-subtle: var(--ok-subtle);
+  --color-ok-border: var(--ok-border);
+  --color-ok-fg: var(--ok-fg);
+  --color-warn-subtle: var(--warn-subtle);
+  --color-warn-border: var(--warn-border);
+  --color-warn-fg: var(--warn-fg);
+  --color-bad-subtle: var(--bad-subtle);
+  --color-bad-border: var(--bad-border);
+  --color-bad-fg: var(--bad-fg);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-border: var(--info-border);
+  --color-info-fg: var(--info-fg);
+  --color-score-strong: var(--score-strong);
+  --color-score-likely: var(--score-likely);
+  --color-score-weak: var(--score-weak);
+  --color-score-different: var(--score-different);
+  --color-score-none: var(--score-none);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  /* status aliases point straight at the tone tokens so they follow `.dark` on any subtree */
+  --color-status-queued: var(--fg-subtle);
+  --color-status-running: var(--info);
+  --color-status-succeeded: var(--ok);
+  --color-status-failed: var(--bad);
+  --color-status-canceled: var(--fg-subtle);
+}
