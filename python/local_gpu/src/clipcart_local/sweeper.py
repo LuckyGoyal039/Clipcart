@@ -122,7 +122,9 @@ class SweepRepo:
         def run() -> list[dict[str, Any]]:
             rows = self.conn.execute(sql, {"me": self.me}).fetchall()
             for r in rows:
-                gid = (r["payload"] or {}).get("generationId") if isinstance(r["payload"], dict) else None
+                # A malformed generationId (not a UUID) would abort the whole transaction on the uuid cast: the job
+                # is still reset or failed, only its generation update is skipped (same rule as fail_overdue).
+                gid = _generation_id(r["payload"])
                 if not gid:
                     continue
                 self.conn.execute(Q.REQUEUE_GENERATION_SQL if r["status"] == "waiting" else Q.FAIL_GENERATION_SQL, (gid,))

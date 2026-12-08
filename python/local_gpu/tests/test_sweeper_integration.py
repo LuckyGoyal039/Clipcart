@@ -145,6 +145,28 @@ def test_stuck_rules(conn):
         assert job(conn, kept)["status"] == "running"
 
 
+def test_one_malformed_generation_id_does_not_block_other_stuck_jobs(conn):
+    """A stuck job whose payload generationId is not a UUID is still reset; it must not roll back the whole step."""
+    dead = f"test:dead:{uuid.uuid4().hex[:6]}"
+    bad = conn.execute(
+        """INSERT INTO jobs (type, status, payload, attempts, max_attempts, locked_by, locked_at)
+           VALUES ('generate', 'running', %s::jsonb, 1, 3, %s, %s) RETURNING id""",
+        (json.dumps({"generationId": "not-a-uuid"}), dead, ago(minutes=30))).fetchone()["id"]
+    good, good_gen = seed_job(conn, locked_by=dead, locked_min=20)
+    res = S.sweep(lambda: conn, None, me=ME, steps=("stuck",), apply=True,
+                  repo_factory=lambda c, me: _NoClose(c, me))
+    assert res.errors == {}
+    assert job(conn, str(bad))["status"] == "waiting"
+    assert job(conn, good)["status"] == "waiting" and gen(conn, good_gen)["status"] == "queued"
+
+
+class _NoClose(S.SweepRepo):
+    """SweepRepo on the test's shared connection (the fixture closes it)."""
+
+    def close(self) -> None:
+        pass
+
+
 def test_stuck_without_the_heartbeat_table_uses_only_the_ceiling(conn):
     a, _ = seed_job(conn, locked_by="test:x:1", locked_min=15)
     b, _ = seed_job(conn, locked_by="test:x:2", locked_min=95)
