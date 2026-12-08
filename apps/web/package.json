@@ -16,6 +16,7 @@
     "test:e2e:extra": "playwright test --project=e2e-extra",
     "test:e2e:full": "playwright test --project=full",
     "test:e2e:modal": "playwright test -c playwright.modal.config.ts",
+    "test:e2e:google": "playwright test -c playwright.google.config.ts",
     "test:google": "tsx --test --test-force-exit node-tests/google-env.test.mts node-tests/google-oauth.test.mts",
     "demo:record": "playwright test --project=demo"
   },

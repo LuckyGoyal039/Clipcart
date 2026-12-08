@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build dir of the Google-on test server (playwright.google.config.ts).
+    ".next-e2e-google/**",
   ]),
 ]);
 
