@@ -9,7 +9,9 @@ Rules (plan R4/R5):
 - on LostLock the attempt row is written in its own transaction, then the error is re-raised.
 - container overhead (boot, idle, unattributed seconds) goes in rows with job_id NULL and user_id NULL.
 
-Overrides take `(job, *args, **kwargs)` so a changed PgRepo signature passes straight through.
+Overrides take `(job, *args, **kwargs)` so a changed PgRepo signature passes straight through (e.g. the
+multi-image `finish_success(job, gen, stats, partial)`: a partial result is a terminal `done` like any success).
+`save_image` (one call per image, also the job heartbeat) charges nothing unless it loses the lock.
 """
 
 from __future__ import annotations
@@ -88,6 +90,15 @@ class CloudRepo(QueueOps):
 
     def finish_skipped(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
         return self._finish(job, lambda: super(CloudRepo, self).finish_skipped(job, *args, **kwargs), lambda _r: True)
+
+    def save_image(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        """One image of a multi-image job (lock check + heartbeat + insert). Not a finish: nothing is charged
+        here, unless the lock is gone, in which case the attempt ends now (charged alone, LostLock re-raised)."""
+        try:
+            return super().save_image(job, *args, **kwargs)
+        except LostLock:
+            self._charge_alone(job)
+            raise
 
     def release(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
         """Give the job back (attempt restored, never failed), then charge the attempt in its own transaction."""

@@ -4,16 +4,15 @@ import { characterPhotos, generations, jobs, usageEvents } from "@/db/schema";
 import { createGenerationSchema, listGenerationsQuerySchema } from "@/lib/schemas";
 import { REFERENCE_STATUSES, getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
-import { env, isEmailAllowed } from "@/server/env";
+import { env } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
 import {
-  DAILY_IMAGE_LIMIT,
+  DAILY_IMAGE_LIMIT_PER_USER,
   MAX_ACTIVE_GENERATIONS,
   MAX_ACTIVE_IMAGES,
   activeLoad,
   imagesUsedToday,
   secondsUntilUtcMidnight,
-  userTier,
 } from "@/server/guards";
 import {
   ApiError,
@@ -53,9 +52,10 @@ export const GET = authed(async ({ req, user }) => {
 });
 
 /**
- * Queue a generation. Order of checks: signed in, kill switch, body, allowlist, character
- * owned, idempotency replay, reference photo, then inside the per-user lock: idempotency replay
- * again, per-user queue limit (3 generations / 8 images), daily image cap, global daily budget.
+ * Queue a generation. Any signed-in user may generate. Order of checks: signed in, kill switch,
+ * body, character owned, idempotency replay, reference photo, then inside the per-user lock:
+ * idempotency replay again, per-user queue limit (3 generations / 8 images), daily image cap
+ * (DAILY_IMAGE_LIMIT_PER_USER), global daily budget.
  * Inserts the generation and its job in one transaction; the local worker polls `jobs`.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
@@ -64,9 +64,6 @@ export const POST = authed(async ({ req, user, requestId }) => {
     throw new ApiError(503, "GENERATION_DISABLED", "Generation is switched off", "Image generation is turned off right now. Try again later.");
   }
   const body = await readJson(req, createGenerationSchema);
-  if (!isEmailAllowed(user.email)) {
-    throw new ApiError(403, "NOT_ALLOWED_TO_GENERATE", "Not on the invite list", "Your account is not on the invite list for image generation yet.");
-  }
   const character = await getOwnedCharacter(user.id, body.characterId);
 
   const idemHeader = req.headers.get("idempotency-key");
@@ -127,7 +124,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
           { "Retry-After": "60" },
         );
       }
-      const limit = DAILY_IMAGE_LIMIT[userTier(user.email)];
+      const limit = DAILY_IMAGE_LIMIT_PER_USER;
       const used = await imagesUsedToday(tx, user.id);
       if (used + body.numImages > limit) {
         throw new ApiError(

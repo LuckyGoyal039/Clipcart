@@ -25,6 +25,22 @@ ENV = {"DATABASE_URL": "postgresql:///clipcart_test", "S3_ENDPOINT": "http://127
        "S3_ACCESS_KEY_ID": "k", "S3_SECRET_ACCESS_KEY": "s", "S3_BUCKET": "b", "MODAL_WAKE_TOKEN": "t" * 40}
 
 
+class FlakyEngine(fakes.FakeEngine):
+    """The core fake engine, failing on the listed generate() calls (1-based) with `exc`."""
+
+    def __init__(self, world, fail_calls, exc_factory) -> None:
+        super().__init__(world)
+        self.n = 0
+        self.fail_calls = set(fail_calls)
+        self.exc_factory = exc_factory
+
+    def generate(self, *args, **kwargs):
+        self.n += 1
+        if self.n in self.fail_calls:
+            raise self.exc_factory()
+        return super().generate(*args, **kwargs)
+
+
 class Harness:
     def __init__(self, *, load_s: float = 60.0, put_s: float = 10.0, env: dict | None = None,
                  engine_fault=None, load=None, claim_error: BaseException | None = None) -> None:
@@ -43,13 +59,15 @@ class Harness:
         self.claim_error = claim_error
         self.on_load = None
         self._load = load
+        self.engine = None  # set to use a specific engine instead of FakeEngine(fault=engine_fault)
 
     def load(self):
         self.load_calls += 1
         if self.on_load:
             self.on_load()
         self.clock.advance(self.load_s)
-        return Loaded(fakes.FakeEngine(self.world, fault=self.engine_fault), fakes.FakeFaceAnalyzer(self.world), 1234)
+        engine = self.engine or fakes.FakeEngine(self.world, fault=self.engine_fault)
+        return Loaded(engine, fakes.FakeFaceAnalyzer(self.world), 1234)
 
     def make_repo(self, _settings):
         repo = FakeCloudRepo(self.db)
@@ -187,7 +205,7 @@ def test_drain_stop_is_respected():
     h = Harness(load_s=0, put_s=250)  # each job takes 500 s
     ids = [h.db.add_job() for _ in range(5)]
     out = h.run()
-    assert out["stop"] == "drain_stop" and out["processed"] == 3  # started at 0, 500, 1000 (< 1320)
+    assert out["stop"] == "drain_stop" and out["processed"] == 3  # started at 0, 500, 1000 (< DRAIN_STOP_S)
     assert [h.db.jobs[j]["status"] for j, _ in ids] == ["done", "done", "done", "waiting", "waiting"]
 
 
@@ -398,3 +416,73 @@ def test_overhead_seconds_rules():
     assert drain.overhead_seconds(start=0, end=100, last_end=None, charged=40) == c.BOOT_OVERHEAD_S + 60 + c.SCALEDOWN_WINDOW_S
     assert drain.overhead_seconds(start=50, end=100, last_end=20, charged=30) == 50
     assert drain.overhead_seconds(start=50, end=60, last_end=20, charged=999) == 0
+
+
+# 11 ----------------------------------------------------------------------------------------------------
+# Track B's multi-image jobs (numImages 1-4): each image is saved (and heartbeats the lock) as it is made.
+def test_four_image_job_is_one_attempt_one_ledger_row_with_heartbeats():
+    h = Harness(load_s=60, put_s=10)  # 2 puts per image -> 20 s per image
+    jid, gid = h.db.add_job(gen={"num_images": 4, "seed": 100})
+    out = h.run()
+    assert out["status"] == "drained" and out["processed"] == 1
+    j, g = h.db.jobs[jid], h.db.generations[gid]
+    assert j["status"] == "done" and g["status"] == "succeeded" and g["error_code"] is None
+    assert sorted(p for (gg, p) in h.db.images if gg == gid) == [0, 1, 2, 3]
+    assert [h.db.images[(gid, p)]["seed"] for p in range(4)] == [100, 101, 102, 103]
+    assert j["heartbeats"] == 4
+    rows = h.db.job_rows(jid)
+    assert len(rows) == 1 and rows[0]["gpu_seconds"] == Decimal("140.000")  # 4 x 20 s + 60 s load, once
+    assert g["cost_usd"] == rows[0]["cost_usd"] and j["result"]["pipeline"] == "modal"
+    assert len(j["result"]["images"]) == 4  # B's jobs.result is kept; the cost fields are merged in
+    assert h.total_seconds() == Decimal(c.BOOT_OVERHEAD_S) + Decimal("140") + c.SCALEDOWN_WINDOW_S
+
+
+def test_partial_generation_is_terminal_and_costed():
+    h = Harness(load_s=0, put_s=10)
+    h.engine = FlakyEngine(h.world, {3}, lambda: RuntimeError("boom"))  # image 2 fails, final (not retryable)
+    jid, gid = h.db.add_job(gen={"num_images": 4})
+    out = h.run()
+    j, g = h.db.jobs[jid], h.db.generations[gid]
+    assert out["processed"] == 1 and j["status"] == "done"
+    assert g["status"] == "succeeded" and g["error_code"] == "INTERNAL"  # "Made 2 of 4" (B's partial rule)
+    assert sorted(p for (gg, p) in h.db.images if gg == gid) == [0, 1]
+    rows = h.db.job_rows(jid)
+    assert len(rows) == 1 and g["cost_usd"] == rows[0]["cost_usd"] > 0
+
+
+def test_retryable_failure_mid_job_resumes_in_the_same_call_and_charges_each_attempt_once():
+    import torch
+
+    h = Harness(load_s=60, put_s=10)
+    h.engine = FlakyEngine(h.world, {2}, lambda: torch.OutOfMemoryError("oom"))  # image 1 of attempt 1
+    jid, gid = h.db.add_job(gen={"num_images": 3})
+    out = h.run()
+    j, g = h.db.jobs[jid], h.db.generations[gid]
+    assert out["status"] == "drained" and out["stop"] == "queue_empty" and h.load_calls == 1
+    assert h.clock.sleeps == [61.0]  # backoff 30 s * 2^1, lingered for in the same call
+    assert j["status"] == "done" and j["attempts"] == 2 and g["status"] == "succeeded" and g["error_code"] is None
+    assert sorted(p for (gg, p) in h.db.images if gg == gid) == [0, 1, 2]  # image 0 kept, 1-2 made on retry
+    rows = h.db.job_rows(jid)
+    assert [r["gpu_seconds"] for r in rows] == [Decimal("80.000"), Decimal("40.000")]  # load on attempt 1 only
+    assert g["cost_usd"] == sum((r["cost_usd"] for r in rows), Decimal(0))
+    assert Decimal(j["result"]["costUsd"]) == g["cost_usd"]
+
+
+def test_generation_deleted_mid_job_is_a_lost_lock_charged_once():
+    h = Harness(load_s=0, put_s=10)
+    jid, gid = h.db.add_job(gen={"num_images": 2})
+    original = h.storage.put
+    puts = {"n": 0}
+
+    def put(key, data, ctype):
+        original(key, data, ctype)
+        puts["n"] += 1
+        if puts["n"] == 2:  # after image 0's upload, before its save_image: the user deletes the generation
+            h.db.generations.pop(gid)
+
+    h.storage.put = put
+    out = h.run()
+    assert out["status"] == "drained" and out["processed"] == 1
+    assert h.db.jobs[jid]["status"] == "running"  # nothing of ours to write (run_loop: lost)
+    rows = h.db.job_rows(jid)
+    assert len(rows) == 1 and rows[0]["user_id"] is None  # the generation is gone, the GPU time is still charged
