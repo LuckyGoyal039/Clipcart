@@ -134,6 +134,9 @@ class DrainDeps:
     stop_fetching_inputs: Callable[[], Any] = _no_op
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
+    # M4: LoRA files on the mounted Volume (None: no LoRA store, LoRA jobs fail final like on the laptop)
+    lora_root: Path | None = None
+    lora_reload: Callable[[], Any] | None = None
 
     def __post_init__(self) -> None:
         if self.make_repo is None:
@@ -158,8 +161,25 @@ def _make_storage(settings: CloudSettings) -> Any:
     return S3Storage.from_settings(settings)
 
 
-def default_deps(state: Any, stop_fetching_inputs: Callable[[], Any] | None = None) -> DrainDeps:
-    return DrainDeps(breaker=Breaker(state), stop_fetching_inputs=stop_fetching_inputs or _no_op)
+def default_deps(state: Any, stop_fetching_inputs: Callable[[], Any] | None = None,
+                 lora_reload: Callable[[], Any] | None = None) -> DrainDeps:
+    from clipcart_worker.cloud.constants import LORA_MOUNT
+
+    return DrainDeps(breaker=Breaker(state), stop_fetching_inputs=stop_fetching_inputs or _no_op,
+                     lora_root=Path(LORA_MOUNT), lora_reload=lora_reload)
+
+
+def lora_store(deps: DrainDeps, repo: Any) -> Any:
+    """DirLoraStore over the mounted Volume (rows read on the worker's own connection), or NoLoraStore."""
+    from clipcart_local.loras import LORA_ROW_SQL, DirLoraStore, NoLoraStore
+
+    if deps.lora_root is None:
+        return NoLoraStore()
+
+    def fetch(lora_id: str) -> Any:
+        return repo.conn.execute(LORA_ROW_SQL, (lora_id,)).fetchone()
+
+    return DirLoraStore(deps.lora_root, fetch, reload=deps.lora_reload)
 
 
 # ---------------------------------------------------------------------------- drain
@@ -227,7 +247,8 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
             out["loaded"] = True
 
         rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
-                     cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=GPU, clock=deps.clock)
+                     cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=GPU, clock=deps.clock,
+                     loras=lora_store(deps, repo))
         while True:
             if deps.clock() - start > DRAIN_STOP_S:
                 out["stop"] = "drain_stop"

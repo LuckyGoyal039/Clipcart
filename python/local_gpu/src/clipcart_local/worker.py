@@ -20,12 +20,14 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+from clipcart_core.errors import JobError
 from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
 from clipcart_local import policy
 from clipcart_local.db import LostLock
+from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
 from clipcart_local.storage import Storage, StorageError, make_thumbnail
@@ -57,6 +59,7 @@ class Runtime:
     clock: Callable[[], float] = time.monotonic
     progress_interval: float = 1.0
     disabled_face_methods: frozenset[str] = frozenset()  # per-method kill switch (CLIPCART_DISABLED_FACE_METHODS)
+    loras: LoraStore = field(default_factory=NoLoraStore)  # LoRA files: none on the laptop, the Volume on Modal
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 
@@ -121,6 +124,12 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
     method = str(gen.get("face_method") or "")
     if method in rt.disabled_face_methods:  # per-method kill switch, before any GPU work
         return _fail(rt, job, gen["id"], policy.method_disabled_failure(method), jlog)
+    lora = None
+    if method in LORA_METHODS:  # M4: resolve the LoRA once per job, before any GPU work; a failure is final
+        try:
+            lora = rt.loras.resolve(gen, _lora_strength(gen))
+        except JobError as exc:
+            return _fail(rt, job, gen["id"], Failure(exc.code.value, exc.reason, exc.message, False), jlog)
     n = max(1, int(gen.get("num_images") or 1))
     saved = rt.repo.saved_images(gen["id"])
     todo = [i for i in range(n) if i not in saved]
@@ -153,6 +162,7 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
             rate_usd_s=Decimal(0),
             pipeline="local",
             image_index=i,
+            **({"lora": lora} if lora is not None else {}),
         )
         cold = 0
         if outcome["status"] != "succeeded":
@@ -222,6 +232,17 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
     if partial is not None:
         return JobResult("succeeded", partial, retire)
     return JobResult("succeeded")
+
+
+LORA_METHODS = ("lora", "lora_instantid")
+
+
+def _lora_strength(gen: dict[str, Any]) -> float:
+    settings = gen.get("settings") or {}
+    try:
+        return float(settings.get("loraStrength", 0.9)) if isinstance(settings, dict) else 0.9
+    except (TypeError, ValueError):
+        return 0.9
 
 
 def _success_stats(rt: Runtime, gen: dict[str, Any], rows: dict[int, dict[str, Any]], last: dict[str, Any] | None,
