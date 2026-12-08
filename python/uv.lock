@@ -12,6 +12,7 @@ supported-markers = [
 
 [manifest]
 members = [
+    "clipcart-bench",
     "clipcart-core",
     "clipcart-worker",
     "clipcart-workspace",
@@ -165,6 +166,17 @@ wheels = [
 ]
 
 [[package]]
+name = "clipcart-bench"
+version = "0.1.0"
+source = { editable = "bench" }
+dependencies = [
+    { name = "clipcart-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "clipcart-core", editable = "core" }]
+
+[[package]]
 name = "clipcart-core"
 version = "0.1.0"
 source = { editable = "core" }
@@ -223,6 +235,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "clipcart-bench" },
     { name = "clipcart-core" },
     { name = "clipcart-worker" },
     { name = "pytest" },
@@ -234,6 +247,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "clipcart-bench", editable = "bench" },
     { name = "clipcart-core", editable = "core" },
     { name = "clipcart-worker", editable = "worker" },
     { name = "pytest", specifier = ">=8.3" },
