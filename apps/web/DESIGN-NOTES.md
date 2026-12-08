@@ -81,3 +81,60 @@ ember accent and quiet surfaces; glass only for pills over photos), chat-bot lay
 not a chat), credit/coin counters and upsell banners, gamer-style avatars and XP bars on the
 leaderboard (ours ranks methods, not people), auto-playing carousels, and tiny low-contrast grey
 text (every text pair is checked to 4.5:1 in both themes, see Tokens/Contrast in Storybook).
+
+## Pages on the design system (E2, Dec 2026)
+
+Every page now builds on `src/components/ds` and the tokens in `src/styles/tokens` (globals.css
+only imports them). App code uses `cn` from `@/components/ds/_internal/cn`; a lint rule blocks the
+old `@/components/ui/*` kit and `@/lib/cn`. Domain presets live in `src/lib/ui-config`:
+`nav.ts` (the sidebar), `generation-status.ts`, `photo-status.ts` (photo check badges, labels and
+tooltips) and `composer-fields.ts` (the composer's advanced settings as a FormFields config).
+
+What each page uses:
+
+- **Shell** (`components/app-shell.tsx`): ds `AppShell` from `APP_NAV`, a user card (Avatar, Sign
+  out, ThemeToggle `theme-toggle`), `theme-toggle-mobile` in the phone top bar, the menu in a Drawer.
+- **Landing**: a studio preview card made of real parts (ImageFrame + ScoreBadge, Progress,
+  Stepper), how-it-works Cards, a ScoreMeter legend of the bands, the ds Footer. The two faces are
+  the repo's synthetic SDXL fixtures (`public/samples`, provenance in python/core/tests/fixtures).
+- **Sign in / sign up**: split layout (product panel from `lg`), Card + Field + Input + Alert + Button.
+- **Create**: a sticky rail from 1280px (character SegmentedControl + composer) beside the feed.
+  The composer uses container queries, so the same component fits the rail, the character page and
+  a phone. Pickers are SegmentedControls in radio mode; advanced settings are FormFields.
+- **Generation card / detail**: Card, StatusBadge, Progress + a vertical Stepper of the stages,
+  Alerts for partial and failed runs, ImageFrames with score pills, a ConfirmDialog for Delete.
+- **Gallery**: pressed-mode SegmentedControl filters (still buttons named Done, Running, …),
+  ImageFrame tiles, LoadMore.
+- **Characters, new character, character page**: ImageFrame tiles, Dropzone + UploadGrid (native
+  `photo-input`), the native consent Checkbox, PageHeader with a leading cover photo, StatusBadge
+  for photo checks, ConfirmDialog for photo and character deletes.
+
+Deletes now ask in a ConfirmDialog (role `alertdialog`, focus on Cancel) instead of `confirm()`;
+the specs that deleted things press the dialog's Delete button (`confirmDelete()` in
+`e2e/photos/ui-helpers.ts`).
+
+### Slots for later tracks
+
+**Track G (Google login).** Nothing in the shell has to be rebuilt:
+
+- `(app)/layout.tsx` passes `googleEnabled` (from the server env) to `AppShell`. `AppShell`
+  (`components/app-shell.tsx`) already takes `navFooter?: ReactNode`, rendered under the nav links
+  in the sidebar and in the mobile drawer. Put the connect action there, e.g.
+  `navFooter={googleEnabled && !linked ? <Button variant="ghost" size="sm" fullWidth leadingIcon={Link2} testId="nav-connect-google">Connect Google</Button> : undefined}`.
+  The linked state (`google-linked`) and its error (`connect-google-error`) can sit in the same slot.
+  If it should be a page instead, add an item to `APP_NAV.secondary` in `lib/ui-config/nav.ts`
+  (`{ id, label, href, icon, testId: "nav-connect-google" }`); AppShell renders `secondary` under a divider.
+- Sign-in / sign-up: `AuthForm` takes `extraActions?: ReactNode`, shown above the email form with
+  an "or" divider. Pass the Google button from the page:
+  `<AuthForm mode="sign-in" extraActions={googleEnabled ? <Button variant="secondary" fullWidth testId="auth-google">Continue with Google</Button> : undefined} />`.
+  The same slot holds `connect-google`.
+
+**Track I (housekeeping).**
+
+- "Delete my account": add `{ id: "settings", label: "Settings", href: "/settings", icon: Settings }`
+  to `APP_NAV.secondary`; build the page with PageHeader + Card and a `ConfirmDialog tone="danger"`.
+- "GPU worker online/offline": `AppShell` takes `status?: ReactNode`, shown above the user card in
+  the sidebar and at the top of the mobile menu. Use a Badge, e.g.
+  `<Badge tone={online ? "ok" : "warn"} dot={online ? "pulse" : true}>GPU worker {online ? "online" : "offline"}</Badge>`.
+
+The ds `AppShell` stories `WithSlots` and `WithSlotsMobile` show both slots filled.
