@@ -117,7 +117,7 @@ CREATE TABLE loras (
   started_at    timestamptz,
   completed_at  timestamptz,
   updated_at    timestamptz NOT NULL DEFAULT now(),
-  -- M4 (migration 0004_loras): CHECKs on preset/status, trigger_word ~ '^[a-z]{3,12}$', total_steps 1..1500,
+  -- M4 (migration 0006_loras): CHECKs on preset/status, trigger_word ~ '^[a-z]{3,12}$', total_steps 1..1500,
   -- 0 <= step <= total_steps, ready => volume_path set, 1..20 photo_ids
   UNIQUE (character_id, idempotency_key)
 );
