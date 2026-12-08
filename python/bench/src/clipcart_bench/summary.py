@@ -350,4 +350,6 @@ def public_config(config: RunConfig, allowed: set[str] | None) -> dict[str, Any]
     d = config.model_dump(mode="json")
     if allowed is not None:
         d["subject_codes"] = [c for c in d["subject_codes"] if c in allowed]
+        if "subjects" in d.get("overrides", {}):
+            d["overrides"] = {**d["overrides"], "subjects": [c for c in d["overrides"]["subjects"] if c in allowed]}
     return {to_camel(k): v for k, v in d.items()}

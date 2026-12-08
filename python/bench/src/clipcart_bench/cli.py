@@ -291,6 +291,7 @@ def cmd_run(args: argparse.Namespace, factory: RuntimeFactory, *, resume: bool =
                 "subjectFar": store.subject_far(src.subjects, th["arcface"])[0]}
         run_dir.mkdir(parents=True, exist_ok=True)
         write_json_atomic(run_dir / "meta.json", meta)
+        write_reference_thumbs(run_dir, src.subjects)
         err(f"run {conf.name}: {conf.n_images} images, mode {conf.mode}, methods {list(methods)}")
         if rt.use_watchdog and rt.watchdog is None:
             rt.watchdog = runner.watchdog = Watchdog().start()
@@ -302,6 +303,17 @@ def cmd_run(args: argparse.Namespace, factory: RuntimeFactory, *, resume: bool =
         write_summaries(run_dir)
     out_json({"run": args.name, **outcome.to_json()})
     return EXIT_OK if outcome.status == "done" else EXIT_PAUSED
+
+
+def write_reference_thumbs(run_dir: Path, subjects: Sequence[store.BenchSubject]) -> None:
+    """thumbs/ref-<code>.webp for subjects whose pictures may be shown (the sample grid's first column)."""
+    from clipcart_bench.ledger import atomic_write
+    from clipcart_bench.publish import ref_thumb_name
+    from clipcart_bench.runner import make_thumb
+
+    for s in subjects:
+        if sj.allows_images(s.scope) and not s.dev_only:
+            atomic_write(run_dir / "thumbs" / ref_thumb_name(s.code), make_thumb(s.target.reference_bytes))
 
 
 def write_summaries(run_dir: Path, *, b: int | None = None, run_id: str | None = None) -> dict[str, Any]:
@@ -552,8 +564,8 @@ def cmd_sync(args: argparse.Namespace) -> int:  # pragma: no cover - needs psyco
 def cmd_publish(args: argparse.Namespace) -> int:  # pragma: no cover - needs psycopg + network
     from clipcart_bench import publish
 
-    res = publish.publish_from_env(cfg.run_dir(args.name), stage=args.stage, go_live=args.go_live,
-                                   base_url=args.base_url, repo=REPO_DIR)
+    res = publish.publish_from_env(cfg.run_dir(args.name), do_stage=args.stage, base_url=args.base_url,
+                                   repo=REPO_DIR)
     out_json(res)
     return EXIT_OK
 
