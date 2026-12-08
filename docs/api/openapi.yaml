@@ -382,7 +382,13 @@ paths:
     post:
       tags: [loras]
       summary: Start LoRA training
-      description: Needs at least 10 accepted photos. Takes roughly 20-40 minutes (estimate).
+      description: |
+        Needs at least 10 accepted photos, of which at least 8 are not held out (holdouts are never trained on;
+        at most 20 photos are used). 503 `TRAINING_DISABLED` while LoRA training is switched off (it needs the
+        paid cloud GPU). A replay with the same Idempotency-Key answers 200 with the first LoRA.
+        Presets (A10 estimates until the first paid run): `quick` 400 steps at 768 px, about 10 min, about
+        $0.20 (reserves $0.51 of the daily budget); `standard` 800 steps at 1024 px, about 27 min, about $0.55
+        (reserves $0.83). The trained file stays on the cloud GPU's storage and is never returned.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -400,6 +406,11 @@ paths:
                   default: standard
                   description: quick = fewer steps for testing; standard = normal quality.
       responses:
+        '200':
+          description: Idempotent replay (same Idempotency-Key within 24 h); the first LoRA.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lora' }
         '202':
           description: Training queued. Poll the LoRA.
           headers:
@@ -669,7 +680,12 @@ components:
     LimitReached:
       description: |
         A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
-        `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
+        `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`, `USER_DAILY_LORA_LIMIT`. Includes `Retry-After` when known.
+        `USER_DAILY_LORA_LIMIT` is 2 LoRA trainings per UTC day per user (every training started today counts,
+        whatever happened to it, also after its character was deleted). For LoRA training `USER_QUEUE_LIMIT`
+        means the user already has one training queued or running. `GLOBAL_DAILY_BUDGET` on a training means
+        today's spend plus the worst-case reserve of every queued or running training plus this preset's
+        reserve would pass `DAILY_BUDGET_USD`.
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
@@ -687,7 +703,9 @@ components:
             detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
-      description: Generation switched off by the kill switch (`GENERATION_DISABLED`) or a dependency is down.
+      description: |
+        Generation switched off by the kill switch (`GENERATION_DISABLED`), LoRA training not switched on in
+        this deployment (`TRAINING_DISABLED`: it needs the paid cloud GPU), or a dependency is down.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -724,7 +742,10 @@ components:
       enum: [prompt_only, instantid, lora, lora_instantid]
       description: |
         Available now: `prompt_only` (plain SDXL, no face lock; still scored against the reference) and
-        `instantid`. `lora` and `lora_instantid` return 422 until LoRA training ships.
+        `instantid`. `lora` (the character's trained LoRA on plain SDXL) and `lora_instantid` (LoRA +
+        InstantID): 422 while LoRA training is switched off in this deployment (`Me.features.loraTraining`
+        false); when it is on, 409 `LORA_NOT_READY` until the character has a ready LoRA (the latest ready one
+        is used, `readiness.readyLoraId`). `settings.loraStrength` sets the LoRA weight.
     GenerationStatus:
       type: string
       enum: [queued, running, succeeded, failed, canceled]
@@ -754,7 +775,9 @@ components:
             images:
               type: integer
               description: Sum of numImages over today's (UTC) queued, running and succeeded generations.
-            loraTrainings: { type: integer }
+            loraTrainings:
+              type: integer
+              description: LoRA trainings started today (UTC), in any state, also of deleted characters.
             costUsd: { $ref: '#/components/schemas/Money' }
         limits:
           type: object
@@ -766,6 +789,12 @@ components:
             loraTrainingsPerDay: { type: integer, example: 2 }
             characters: { type: integer, example: 5 }
             queuedJobs: { type: integer, example: 3 }
+        features:
+          type: object
+          properties:
+            loraTraining:
+              type: boolean
+              description: false until the paid cloud GPU is switched on (then LoRA POSTs answer 503).
 
     ModelCatalog:
       type: object
@@ -914,6 +943,10 @@ components:
         step: { type: [integer, 'null'], example: 600 }
         totalSteps: { type: [integer, 'null'], example: 1500 }
         photoCount: { type: integer, description: How many photos it was trained on. }
+        triggerWord:
+          type: string
+          example: ohwx
+          description: The word that names the person in the LoRA (added to the prompt by the worker).
         trainSeconds: { type: [integer, 'null'] }
         costUsd: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
         error: { $ref: '#/components/schemas/JobError' }
@@ -1053,8 +1086,10 @@ components:
           type: string
           example: GPU_OUT_OF_MEMORY
           description: |
-            NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, GPU_OUT_OF_MEMORY, TIMEOUT,
-            WORKER_CRASHED, STORAGE_ERROR, INTERNAL.
+            NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, NOT_ENOUGH_PHOTOS, GPU_OUT_OF_MEMORY, TIMEOUT,
+            WORKER_CRASHED, STORAGE_ERROR, INTERNAL. A LoRA training can end with NOT_ENOUGH_PHOTOS (its
+            photos were deleted before it started), GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED or INTERNAL;
+            a LoRA generation can end with LORA_FILE_MISSING (the trained file is gone: train again).
         message: { type: string, description: Safe to show to the user. No stack traces. }
         retryable: { type: boolean }
 
