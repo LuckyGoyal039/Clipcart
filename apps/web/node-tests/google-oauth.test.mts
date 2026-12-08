@@ -72,6 +72,21 @@ describe("Google sign-in", () => {
     assert.equal((await new Browser(auth).signIn("victim@x.test")).status, 200, "password still works");
   });
 
+  test("L12 a Google sign-up with an unverified email is refused and claims nothing", async () => {
+    const { auth, store } = makeAuth();
+    const squatter = new Browser(auth);
+    const loc = await googleSignIn(squatter, { sub: "g-squat", email: "owner@x.test", email_verified: false });
+    assert.match(loc, /^\/sign-in\?error=email_not_verified(&|$)/);
+    assert.equal(await squatter.session(), null);
+    assert.equal(store.user.length, 0, "no user row claims the email");
+    assert.equal(googleRows(store).length, 0);
+
+    const owner = new Browser(auth);
+    assert.equal(await googleSignIn(owner, { sub: "g-owner", email: "owner@x.test", email_verified: true }), "/create");
+    assert.equal((await owner.session())?.user.emailVerified, true, "the real owner gets the email");
+    assert.equal((await new Browser(auth).signUp("pw@x.test")).status, 200, "password sign-up is not affected");
+  });
+
   test("L10 with Google off, social sign-in is 404 and Google is never called", async () => {
     const { auth } = makeAuth({ google: false });
     const b = new Browser(auth);

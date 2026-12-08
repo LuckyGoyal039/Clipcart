@@ -54,3 +54,14 @@ export const accountOptions = {
     // Never set requireLocalEmailVerified (deprecated; its default is the safe gate) or trustedProviders.
   },
 } satisfies BetterAuthOptions["account"];
+
+/**
+ * A Google sign-up whose email Google has not verified is refused (`?error=email_not_verified`), so nobody
+ * can claim an address they do not own and lock its real owner out of it.
+ */
+export const userOptions = {
+  validateUserInfo: ({ user, source }) => {
+    if (source.action !== "create-user" || source.method !== "oauth" || source.oauth?.providerId !== "google") return;
+    if (user.emailVerified !== true) return { error: "email_not_verified" };
+  },
+} satisfies BetterAuthOptions["user"];

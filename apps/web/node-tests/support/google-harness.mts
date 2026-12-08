@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
-import { accountOptions, authErrorURL, socialProviders } from "../../src/server/google-auth";
+import { accountOptions, authErrorURL, socialProviders, userOptions } from "../../src/server/google-auth";
 
 export const BASE = "http://localhost:3000";
 export const FAKE_GOOGLE = {
@@ -76,6 +76,7 @@ export function makeAuth(opts: { google?: boolean } = {}) {
     emailAndPassword: { enabled: true },
     socialProviders: socialProviders(opts.google === false ? {} : FAKE_GOOGLE),
     account: accountOptions,
+    user: userOptions,
     onAPIError: { errorURL: authErrorURL(BASE) },
     telemetry: { enabled: false },
     logger: { disabled: true },

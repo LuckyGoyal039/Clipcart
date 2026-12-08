@@ -4,7 +4,7 @@ import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
 import { db } from "./db";
 import { env } from "./env";
-import { accountOptions, authErrorURL, googleRedirectUri, isGoogleEnabled, socialProviders } from "./google-auth";
+import { accountOptions, authErrorURL, googleRedirectUri, isGoogleEnabled, socialProviders, userOptions } from "./google-auth";
 import * as schema from "@/db/schema";
 
 function createAuth() {
@@ -33,6 +33,7 @@ function createAuth() {
   // Google sign-in only when both GOOGLE_* values are set; the linking rule lives in google-auth.ts.
   socialProviders: socialProviders(env()),
   account: accountOptions,
+  user: userOptions,
   onAPIError: { errorURL: authErrorURL(env().BETTER_AUTH_URL) },
   session: {
     expiresIn: 60 * 60 * 24 * 7,

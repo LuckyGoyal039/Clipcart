@@ -354,7 +354,7 @@ alone fails boot and `next build`). Both empty = no Google button, Google endpoi
 are set for Production only, because preview URLs are not registered redirect URIs. Linking rule: Google joins
 an existing password account only from a signed-in password session and only when Google's email is verified
 and the same (`/connect-google`); it never joins one on its own (pre-hijack), not even
-after the email is verified. Setup:
+after the email is verified. A Google sign-up whose email Google has not verified is refused. Setup:
 [`runbooks/google-oauth.md`](runbooks/google-oauth.md).
 
 Worker (Modal Secret `clipcart-dev`; `clipcart-prod` later): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,
