@@ -3,7 +3,7 @@ import { ImageIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/components/ds/_internal/cn";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
-import { SkeletonCard } from "@/components/ds/skeleton/skeleton";
+import { Skeleton, SkeletonText } from "@/components/ds/skeleton/skeleton";
 import { Composer, defaultDraft, draftFrom, type ComposerDraft } from "@/components/composer";
 import { GenerationCard } from "@/components/generation-card";
 import { useApi } from "@/hooks/use-api";
@@ -69,7 +69,10 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
       </div>
       <section aria-label="Your generations" className="min-w-0 space-y-4" data-testid="generation-feed">
         {loading && !data ? (
-          <SkeletonCard />
+          <div className="grid gap-4 rounded-card border border-line bg-surface p-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]" aria-busy>
+            <Skeleton shape="image" />
+            <SkeletonText lines={4} />
+          </div>
         ) : items.length === 0 ? (
           <EmptyState
             icon={ImageIcon}

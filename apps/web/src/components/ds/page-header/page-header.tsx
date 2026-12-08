@@ -37,7 +37,7 @@ export function PageHeader({ title, subtitle, eyebrow, breadcrumbs, actions, lea
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         {leading ? (
-          <div className="flex min-w-0 flex-1 items-start gap-4">
+          <div className="flex min-w-0 flex-1 basis-72 items-start gap-4">
             <div className="shrink-0">{leading}</div>
             {text}
           </div>
