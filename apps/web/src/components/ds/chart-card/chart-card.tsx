@@ -54,25 +54,29 @@ export function ChartCard({ title, description, series = [], data, state = "read
         {state === "ready" && <div aria-hidden className="h-full w-full">{children}</div>}
       </div>
       {state === "ready" && (
-        <table className="sr-only">
-          <caption>{title}</caption>
-          <thead>
-            <tr>
-              {data.columns.map((c) => (
-                <th key={c} scope="col">
-                  {c}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.map((r, i) => (
-              <tr key={i}>
-                {r.map((v, j) => (j === 0 ? <th key={j} scope="row">{v ?? "—"}</th> : <td key={j}>{v ?? "—"}</td>))}
+        // The wrapper does the hiding: an sr-only <table> still lays its cells out at full width
+        // and makes narrow pages scroll sideways; a 1px overflow-hidden div clips them.
+        <div className="sr-only">
+          <table>
+            <caption>{title}</caption>
+            <thead>
+              <tr>
+                {data.columns.map((c) => (
+                  <th key={c} scope="col">
+                    {c}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.rows.map((r, i) => (
+                <tr key={i}>
+                  {r.map((v, j) => (j === 0 ? <th key={j} scope="row">{v ?? "—"}</th> : <td key={j}>{v ?? "—"}</td>))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </figure>
   );
