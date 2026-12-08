@@ -67,10 +67,13 @@ export function ScoreExplainer({ image }: { image: GeneratedImage }) {
         <ImageScoreBadge image={image} size="sm" overlay={false} />
       </div>
       <ScoreMeter value={image.scores.arcface} label="Face match (ArcFace)" tone={band.tone} ticks={SCORE_TICKS} className="mt-4" />
-      <div aria-hidden className="mt-1.5 flex justify-between pr-11 font-mono text-caption text-muted">
-        <span>0</span>
-        <span>0.4</span>
-        <span>1.0</span>
+      {/* Scale under the track (the track stops before the 2.75rem value readout). */}
+      <div aria-hidden className="mr-11 mt-1.5 h-4 font-mono text-caption text-muted">
+        <div className="relative h-full">
+          <span className="absolute left-0">0</span>
+          <span className="absolute left-[40%] -translate-x-1/2">0.4</span>
+          <span className="absolute right-0">1.0</span>
+        </div>
       </div>
       <p className="mt-3 text-body text-fg">{band.meaning}</p>
       <p className="mt-2 text-caption text-muted">
