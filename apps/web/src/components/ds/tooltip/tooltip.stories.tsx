@@ -48,3 +48,13 @@ export const Keyboard: Story = {
     await expect(trigger).toHaveFocus();
   },
 };
+
+/** Regression: a caller's className beats the component's token utilities (z-tooltip → z-popover). */
+export const ClassNameWins: Story = {
+  args: { content: "Raised less", defaultOpen: true, className: "z-popover", testId: "tip-z", children: <Button variant="secondary">Hover me</Button> },
+  play: async () => {
+    const tip = await screen.findByTestId("tip-z");
+    await expect(getComputedStyle(tip).zIndex).toBe("70");
+    await expect(tip.className).not.toMatch(/\bz-tooltip\b/);
+  },
+};
