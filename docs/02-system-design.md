@@ -32,7 +32,7 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 | D6 | Auth | Better Auth (option A) + Google OAuth. No Apple ($99/yr). Google Cloud client created at M1 |
 | D7 | GPU | Modal Starter ($30/month credits) |
 | D8 | Models | V1: SDXL + 4 face methods. V1.5: + Z-Image or FLUX.1 dev (decide with data) |
-| D9 | Scoring | ArcFace + FaceNet identity, CLIP prompt match, against held-out photos |
+| D9 | Scoring | ArcFace identity and CLIP prompt match, against held-out photos. The bench's second identity metric is SFace (OpenCV Zoo, Apache-2.0) instead of FaceNet: FaceNet's weights exist only as a GitHub-release `.pt` that the pinned weights manifest cannot describe. The product's `facenet_*` columns stay unused |
 | D10 | Caching | None in V1 |
 | D11 | Experiment tracking | Postgres `eval_runs` / `eval_results` + images in object storage + generated report |
 | D12 | ORM | Drizzle ORM + drizzle-kit migrations; Python uses psycopg 3 with plain SQL |
@@ -204,42 +204,66 @@ CREATE TABLE usage_events (               -- append-only cost ledger
 CREATE INDEX usage_events_time_idx ON usage_events (created_at);
 CREATE INDEX usage_events_user_idx ON usage_events (user_id, created_at);
 
+-- Test bench (M5), migration 0004_eval_tables. Written only by `clipcart-bench sync`.
 CREATE TABLE eval_runs (
-  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- the bench uses uuid5(name|config sha)
   name               text NOT NULL UNIQUE,
-  mode               text NOT NULL CHECK (mode IN ('quick','full')),
-  status             text NOT NULL CHECK (status IN ('running','done','failed')),
+  mode               text NOT NULL CHECK (mode IN ('smoke','quick','full')),
+  status             text NOT NULL CHECK (status IN ('running','paused','done','failed')),
   git_commit         text NOT NULL,
+  git_dirty          boolean NOT NULL DEFAULT false,
   prompt_set_version text NOT NULL,
+  subject_set        text NOT NULL,
+  calibration        jsonb NOT NULL,                 -- tau, its CI, FAR, counts
   config             jsonb NOT NULL,
+  config_sha256      text NOT NULL,
+  gpu_type           text NOT NULL,
+  cost_basis         text NOT NULL,                  -- 'local_gpu (RTX 4050 Laptop)' = not billed
   image_count        integer NOT NULL DEFAULT 0,
+  failed_count       integer NOT NULL DEFAULT 0,
   total_cost_usd     numeric(10,4) NOT NULL DEFAULT 0,
+  summary            jsonb,                          -- the public BenchmarkRun (openapi), precomputed
+  published          boolean NOT NULL DEFAULT false,
+  published_at       timestamptz,
   notes              text,
   started_at         timestamptz NOT NULL DEFAULT now(),
-  finished_at        timestamptz
+  finished_at        timestamptz,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  CHECK (NOT published OR (mode <> 'smoke' AND status = 'done' AND summary IS NOT NULL AND NOT git_dirty))
 );
+CREATE INDEX eval_runs_published_idx ON eval_runs (finished_at DESC) WHERE published;
 
 CREATE TABLE eval_results (
-  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  run_id          uuid NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
-  subject_code    text NOT NULL,            -- 'S01', never a real name
-  prompt_id       text NOT NULL,
-  prompt_category text NOT NULL,
-  base_model      text NOT NULL,
-  face_method     text NOT NULL,
-  seed            bigint NOT NULL,
-  storage_key     text NOT NULL,
-  face_detected   boolean NOT NULL,
-  arcface_score   real,
-  facenet_score   real,
-  clip_score      real,
-  face_pose       jsonb,
-  run_ms          integer NOT NULL,
-  cost_usd        numeric(10,6) NOT NULL,
-  created_at      timestamptz NOT NULL DEFAULT now(),
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  run_id            uuid NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+  subject_code      text NOT NULL CHECK (subject_code ~ '^S[0-9]{2,3}$'),   -- never a real name
+  subject_kind      text NOT NULL CHECK (subject_kind IN ('synthetic','consented')),
+  prompt_id         text NOT NULL,
+  prompt_category   text NOT NULL,
+  base_model        text NOT NULL,
+  face_method       text NOT NULL,
+  seed              bigint NOT NULL,
+  status            text NOT NULL CHECK (status IN ('succeeded','failed')),
+  error_code        text,
+  storage_key       text,          -- null for failed rows and public-numbers-only subjects
+  thumb_key         text,
+  face_detected     boolean NOT NULL DEFAULT false,
+  identity_pass     boolean NOT NULL DEFAULT false,
+  arcface_score     real,          -- vs the HOLDOUT centroid
+  arcface_ref_score real,          -- vs the conditioning reference (copy diagnostic only)
+  sface_score       real,
+  clip_score        real,
+  face_pose         jsonb,
+  kps_dist          real,
+  pose_copy         boolean,
+  run_ms            integer NOT NULL,
+  cost_usd          numeric(10,6) NOT NULL,
+  created_at        timestamptz NOT NULL DEFAULT now(),
   UNIQUE (run_id, subject_code, prompt_id, base_model, face_method, seed)
 );
 CREATE INDEX eval_results_run_idx ON eval_results (run_id, face_method);
+-- + eval_runs_set_updated_at trigger (0002 pattern). `local`-scope subjects never get rows.
 ```
 
 Object key layout (prefix per user and character so delete = delete one prefix):
@@ -394,15 +418,23 @@ Known gap: Neon `DeleteObject` is a soft delete with undocumented retention.
 
 ## 11. Test bench
 
-See chat design (2026-12-02). Summary:
-- 5–10 consented subjects (codes S01…), 15–20 train photos + 5 held-out photos each.
-- Versioned prompt set (~24 prompts, 8 categories), 4 fixed seeds.
-- Every method × base model on the same subjects, prompts and seeds.
-- Metrics: identity pass rate (calibrated ArcFace threshold), ArcFace/FaceNet mean,
-  face-detect rate, CLIP score, pose-copy rate, diversity, s/image, $/image.
-- 95% bootstrap confidence intervals; per-category breakdown.
-- Quick mode (~128 images, ~$0.50) for iteration; full mode for published numbers.
-- Every run stores git commit, config, prompt-set version; results in `eval_*` tables.
+Code and runbook: `python/bench` (`clipcart-bench`, see `python/bench/README.md`). Summary:
+- Subjects: synthetic people (`subjects-v1`), each photo its own SDXL + IP-Adapter Plus-Face render
+  (own seed and prompt), so a holdout is never the reference's render. Roles come from the product's
+  `photo_set.decide()` unchanged; fewer than 12 accepted photos (3 holdouts) refuses a subject.
+  Drifting photos are replaced, then dropped; gates G1-G5 + H are measured and recorded. Fallback:
+  a pre-declared replacement round, then synthetic + consented pools (F2) or consented only (F1).
+  Consented people live outside the repo; their consent record sets what may be published.
+- Versioned prompt set v1 (24 prompts, 8 categories, frozen by a lock file), seeds 1001-4004.
+- Every method on the same subjects, prompts and seeds, cell by cell (paired).
+- Metrics: identity pass rate against the HOLDOUT centroid at a calibrated tau (out-of-pool, FAR 1 %,
+  CI from resampling identities, counts stated), ArcFace/SFace means, face-detect rate, CLIP score,
+  pose-copy rate (+ "copies the reference" flag and no-copy pass rate), floor and ceiling rows,
+  diversity, s/image, $/image.
+- 95 % CIs from a crossed, paired bootstrap over subjects AND prompts; per-category breakdown.
+- Smoke (4 images, never published), quick (128 images, draft settings), full (Modal, later).
+- Every run stores git commit, config hash, prompt-set version; resumable local ledger; results
+  synced to the `eval_*` tables only after the run.
 
 ## 12. Testing
 
