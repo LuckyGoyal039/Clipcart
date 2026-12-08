@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -159,3 +160,96 @@ def test_one_running_analyze_job_per_character(world):
     finally:
         r1.conn.close()
         r2.conn.close()
+
+
+def _repo(url: str, wid: str, email: str):
+    from clipcart_local import db
+
+    return db.PgRepo(db.connect(url), wid, types=("analyze_photos",), email_like=email)
+
+
+def test_claims_at_the_same_instant_get_one_job_per_character(world):
+    """Two workers released together by a barrier, 10 rounds: never two running jobs for one character."""
+    import threading
+
+    from clipcart_local.config import Settings
+
+    w = world
+    url = Settings.from_env().database_url
+    jobs = [_add_job(w, {"characterId": str(w["cid"]), "reason": "upload"}) for _ in range(2)]
+    repos = [_repo(url, f"integration-race:{i}", w["email"]) for i in range(2)]
+    try:
+        for _ in range(10):
+            got: list = [None, None]
+            barrier = threading.Barrier(2)
+
+            def run(i: int) -> None:
+                barrier.wait()
+                got[i] = repos[i].claim()
+
+            threads = [threading.Thread(target=run, args=(i,)) for i in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(30)
+            running = w["conn"].execute(
+                "SELECT count(*) AS n FROM jobs WHERE id = ANY(%s) AND status = 'running'", (jobs,)).fetchone()["n"]
+            assert running == 1 and sum(g is not None for g in got) == 1
+            w["conn"].execute("UPDATE jobs SET status = 'waiting', locked_by = NULL, locked_at = NULL WHERE id = ANY(%s)",
+                              (jobs,))
+    finally:
+        for r in repos:
+            r.conn.close()
+
+
+def test_a_claim_waits_for_an_uncommitted_claim_and_then_skips_the_character(world):
+    """Deterministic version: claim 1 is still uncommitted while claim 2 runs."""
+    import threading
+
+    from clipcart_local.config import Settings
+    from clipcart_local.db import CLAIM_LOCK_SQL, CLAIM_SQL
+
+    w = world
+    url = Settings.from_env().database_url
+    for _ in range(2):
+        _add_job(w, {"characterId": str(w["cid"]), "reason": "upload"})
+    first, second = _repo(url, "integration-race:a", w["email"]), _repo(url, "integration-race:b", w["email"])
+    out: dict = {}
+    try:
+        with first.conn.transaction():
+            first.conn.execute(CLAIM_LOCK_SQL)
+            mine = first.conn.execute(CLAIM_SQL, {"worker": first.worker_id, "only": None, "types": first.types,
+                                                  "email": w["email"]}).fetchone()
+            assert mine is not None
+            t = threading.Thread(target=lambda: out.update(job=second.claim()))
+            t.start()
+            t.join(2.0)
+            assert t.is_alive(), "the second claim must wait for the first one to commit"
+        t.join(30)
+        assert out["job"] is None
+    finally:
+        first.conn.close()
+        second.conn.close()
+
+
+def test_crash_on_the_final_attempt_resets_the_photos(world):
+    """A worker that died on its last attempt: reset_stale fails the job AND puts its photos back."""
+    from clipcart_local import db
+    from clipcart_local.config import host_prefix
+
+    w = world
+    a = Image.open(FIXTURES / "synthetic_face_a.webp").convert("RGB")
+    pid = _add_photo(w, _png(a), 0)
+    w["conn"].execute("UPDATE character_photos SET status = 'analyzing' WHERE id = %s", (pid,))
+    row = w["conn"].execute(
+        """INSERT INTO jobs (type, status, payload, attempts, max_attempts, locked_by, locked_at, request_id)
+           VALUES ('analyze_photos', 'running', %s::jsonb, 3, 3, %s, now() - interval '30 minutes', %s) RETURNING id""",
+        (json.dumps({"characterId": str(w["cid"]), "reason": "upload"}), f"{host_prefix()}999999",
+         f"worker-test-{w['ts']}"),
+    ).fetchone()
+    w["jobs"].append(row["id"])
+    repo = db.PgRepo(w["conn"], "integration-test", types=("analyze_photos",))
+    reset = repo.reset_stale(host_prefix(), timedelta(minutes=10))
+    assert any(r["id"] == row["id"] and r["status"] == "failed" for r in reset)
+    p = w["conn"].execute("SELECT status, analysis FROM character_photos WHERE id = %s", (pid,)).fetchone()
+    assert p["status"] == "uploaded" and p["analysis"]["error"] == "WORKER_CRASHED"

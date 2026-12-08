@@ -227,3 +227,46 @@ def test_reject_reasons_match_the_web_schema_and_openapi():
     assert check in schema
     openapi = (REPO_ROOT / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8")
     assert "enum: [" + ", ".join(REJECT_REASONS) + ", null]" in openapi
+
+
+# ------------------------------------------------------------------- regressions (hostile round 1)
+class _ScriptedConn(_Conn):
+    """Returns `rows` for the first RETURNING statement; records every statement."""
+
+    def __init__(self, rows) -> None:
+        super().__init__()
+        self.rows = rows
+
+    def execute(self, sql, params=None):
+        self.sql.append((sql, params))
+        rows = self.rows if "RETURNING" in sql else []
+        return SimpleNamespace(fetchone=lambda: rows[0] if rows else None, fetchall=lambda: rows, rowcount=len(rows))
+
+
+def test_reset_stale_resets_photos_of_an_analyze_job_that_failed_for_good():
+    from clipcart_local.db import RESET_ANALYZING_SQL
+
+    rows = [
+        {"id": "j1", "type": "analyze_photos", "status": "failed", "payload": {"characterId": CHAR}},
+        {"id": "j2", "type": "analyze_photos", "status": "waiting", "payload": {"characterId": CHAR}},
+        {"id": "j3", "type": "analyze_photos", "status": "failed", "payload": {"characterId": "not-a-uuid"}},
+        {"id": "j4", "type": "generate", "status": "failed", "payload": {"generationId": "g1"}},
+    ]
+    conn = _ScriptedConn(rows)
+    PgRepo(conn, "host:1").reset_stale("host:")
+    resets = [p for s, p in conn.sql if s is RESET_ANALYZING_SQL]
+    assert resets == [("WORKER_CRASHED", CHAR)]  # only the final failure with a valid character
+    assert "RETURNING id, type, status, payload" in ws(conn.sql[0][0])
+    assert any("UPDATE generations SET status='failed'" in s for s, _ in conn.sql)
+    assert "status = 'analyzing'" in ws(RESET_ANALYZING_SQL) and "'error'" in RESET_ANALYZING_SQL
+
+
+def test_analyze_claims_are_serialized_by_a_transaction_lock():
+    from clipcart_local.db import CLAIM_LOCK_SQL
+
+    conn = _Conn()
+    PgRepo(conn, "w", types=("analyze_photos",)).claim()
+    assert [s for s, _ in conn.sql] == [CLAIM_LOCK_SQL, CLAIM_SQL]
+    gen_only = _Conn()
+    PgRepo(gen_only, "w", types=("generate",)).claim()
+    assert [s for s, _ in gen_only.sql] == [CLAIM_SQL]  # a GPU-only worker never waits on it

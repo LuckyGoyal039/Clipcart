@@ -21,7 +21,7 @@ import numpy as np
 from clipcart_core.photo_analysis import ANALYZER_VERSION, PhotoFacts
 from clipcart_core.photo_set import PhotoIn, SetDecision, decide
 
-from clipcart_local.db import LostLock
+from clipcart_local.db import RESET_ANALYZING_SQL, LostLock
 
 LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('analyze:' || %s::text))"
 EMB_DIMS = 512
@@ -213,13 +213,5 @@ class PhotoRepo:
     def reset_analyzing(self, character_id: str, code: str) -> int:
         """After a FINAL failure: photos still `analyzing` go back to `uploaded` with the error code,
         so the UI shows "check failed, retry" instead of spinning forever."""
-        cur = self.conn.execute(
-            """
-            UPDATE character_photos SET status = 'uploaded',
-                   analysis = COALESCE(analysis, '{}'::jsonb) || jsonb_build_object('error', %s::text),
-                   updated_at = now()
-             WHERE character_id = %s AND status = 'analyzing'
-            """,
-            (code, character_id),
-        )
+        cur = self.conn.execute(RESET_ANALYZING_SQL, (code, str(character_id)))
         return cur.rowcount

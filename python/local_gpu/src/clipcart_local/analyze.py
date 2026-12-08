@@ -36,6 +36,9 @@ from clipcart_local.policy import Failure
 from clipcart_local.storage import THUMB_QUALITY, StorageError, StorageNotFound
 
 ANALYZE_DEADLINE_S: Final[float] = 240.0  # design: analyze jobs have 300 s
+# The web keeps at most 100 live ids per job; photos waiting for a check are picked up by status
+# anyway, so a longer (older, merged) list is accepted rather than failing the job for good.
+MAX_PAYLOAD_PHOTO_IDS: Final[int] = 1000
 REASONS: Final[frozenset[str]] = frozenset({"upload", "delete", "reanalyze", "backfill", "followup"})
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -68,7 +71,7 @@ def parse_payload(payload: Any) -> tuple[str | None, list[str], str | None]:
     ids = payload.get("photoIds", [])
     if ids is None:
         ids = []
-    if not isinstance(ids, list) or len(ids) > 100 or not all(isinstance(x, str) and _UUID.match(x) for x in ids):
+    if not isinstance(ids, list) or len(ids) > MAX_PAYLOAD_PHOTO_IDS or not all(isinstance(x, str) and _UUID.match(x) for x in ids):
         return None, [], "photoIds must be a list of uuids"
     return cid.lower(), [x.lower() for x in ids], None
 

@@ -347,3 +347,11 @@ def test_vec_codec_round_trip_and_guards():
 def test_module_constants():
     assert analyze.ANALYZE_DEADLINE_S < 300
     assert photo_thumb_key("u1", "c1", "p1") == "u/u1/c/c1/photos/p1-thumb.webp"
+
+
+def test_a_long_merged_photo_id_list_is_accepted():
+    """The web merges ids into a waiting job; a list over 100 must not fail the job for good."""
+    ids = [pid(i) for i in range(120)]
+    cid, got, err = parse_payload({"characterId": CHAR, "reason": "upload", "photoIds": ids})
+    assert err is None and got == ids
+    assert parse_payload({"characterId": CHAR, "photoIds": [pid(i) for i in range(analyze.MAX_PAYLOAD_PHOTO_IDS + 1)]})[2]

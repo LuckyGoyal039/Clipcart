@@ -7,6 +7,7 @@ by a sweeper (or another worker) in the meantime is never overwritten.
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ from clipcart_local.policy import Failure
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
 JOB_TYPES = ("generate", "analyze_photos")
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 # analyze_photos first (seconds of CPU, it unblocks the user); never a second analyze job for a
 # character while one is running (photos_db.finalize also takes the per-character advisory lock).
@@ -39,6 +41,21 @@ UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
               LIMIT 1)
 RETURNING *
 """
+
+# After a FINAL failure of an analyze job: photos still `analyzing` go back to `uploaded` with the
+# error code, so the UI shows "Check failed" + Re-check instead of spinning. Params: (code, characterId).
+RESET_ANALYZING_SQL = """
+UPDATE character_photos SET status = 'uploaded',
+       analysis = COALESCE(analysis, '{}'::jsonb) || jsonb_build_object('error', %s::text),
+       updated_at = now()
+ WHERE character_id = %s::uuid AND status = 'analyzing'
+"""
+
+# Analyze claims are serialized by this transaction lock: under READ COMMITTED a claim that runs
+# while another one is still uncommitted cannot see its `running` row, so two workers could each
+# start a job of the same character. Taken in its own statement, the claim's UPDATE then gets a
+# fresh snapshot that sees the other claim's committed row.
+CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('analyze-claim'))"
 
 # Rule A7 (one rule, two places): the web app's `referenceOrder` (apps/web/src/server/photo-analysis.ts)
 # orders the same way, so the UI "Ref" badge is the photo the generator uses.
@@ -99,12 +116,18 @@ class PgRepo:
                     updated_at = now()
                  WHERE status = 'running' AND type = ANY(%(types)s)
                    AND locked_by LIKE %(prefix)s AND locked_at < now() - %(age)s
-                RETURNING id, status, payload
+                RETURNING id, type, status, payload
                 """,
                 {"prefix": host_prefix.replace("%", r"\%").replace("_", r"\_") + "%", "age": older_than,
                  "types": self.types},
             ).fetchall()
             for r in rows:
+                if r["type"] == "analyze_photos":
+                    cid = (r["payload"] or {}).get("characterId")
+                    if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
+                        # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
+                        self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
+                    continue
                 gid = (r["payload"] or {}).get("generationId")
                 if not gid:
                     continue
@@ -125,9 +148,12 @@ class PgRepo:
 
     # --------------------------------------------------------------------- queue
     def claim(self) -> dict[str, Any] | None:
-        return self.conn.execute(
-            CLAIM_SQL, {"worker": self.worker_id, "only": self.only_job, "types": self.types, "email": self.email_like}
-        ).fetchone()
+        params = {"worker": self.worker_id, "only": self.only_job, "types": self.types, "email": self.email_like}
+        if "analyze_photos" not in self.types:
+            return self.conn.execute(CLAIM_SQL, params).fetchone()
+        with self.conn.transaction():
+            self.conn.execute(CLAIM_LOCK_SQL)
+            return self.conn.execute(CLAIM_SQL, params).fetchone()
 
     def load_generation(self, generation_id: str) -> dict[str, Any] | None:
         return self.conn.execute(
