@@ -19,6 +19,22 @@ const eslintConfig = defineConfig([
     files: ["e2e/**/*.ts"],
     rules: { "react-hooks/rules-of-hooks": "off" },
   },
+  // App code builds on the design system: the old hand-made UI kit is gone, and cn() lives in ds.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/ds/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@/components/ui", "@/components/ui/*"], message: "Use the design system (src/components/ds)." },
+            { group: ["@/lib/cn"], message: "Use cn from @/components/ds/_internal/cn (it knows the token utilities)." },
+          ],
+        },
+      ],
+    },
+  },
   // The design system (src/components/ds) stays app-agnostic: no server, db, routes, hooks or
   // non-ds components. Domain presets live in src/lib/ui-config.
   {

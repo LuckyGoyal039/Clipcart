@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Plus } from "lucide-react";
 import { expect, within } from "storybook/test";
+import { ImageFrame } from "../image-frame/image-frame";
 import { LinkButton } from "../link-button/link-button";
 import { LONG, samplePhoto } from "../_story/helpers";
 import { PageHeader } from "./page-header";
@@ -31,7 +32,7 @@ export const LongTitle: Story = { args: { title: LONG, breadcrumbs: undefined, e
 export const WithLeading: Story = {
   args: {
     title: "Asha",
-    leading: <img src={samplePhoto(2, 128, 128)} alt="" className="h-16 w-16 rounded-xl object-cover" />,
+    leading: <ImageFrame src={samplePhoto(2, 128, 128)} alt="" className="h-16 w-16" />,
     meta: <span className="text-caption text-muted">5 photos · Ready to generate</span>,
     slotProps: { title: { "data-testid": "character-name" } },
   },
