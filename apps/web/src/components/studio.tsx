@@ -1,15 +1,26 @@
 "use client";
 import { ImageIcon } from "lucide-react";
 import { useState } from "react";
+import { cn } from "@/components/ds/_internal/cn";
+import { EmptyState } from "@/components/ds/empty-state/empty-state";
+import { SkeletonCard } from "@/components/ds/skeleton/skeleton";
 import { Composer, defaultDraft, draftFrom, type ComposerDraft } from "@/components/composer";
 import { GenerationCard } from "@/components/generation-card";
-import { EmptyState, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
 import { ApiProblem } from "@/lib/api";
 import type { Character, Generation, Me, Page } from "@/lib/api-types";
 
-/** Composer + feed of generations (newest first). Used by Create and the character page. */
-export function Studio({ character, header }: { character: Character | null; header?: React.ReactNode }) {
+const SAMPLE_PROMPTS = [
+  "studio portrait, soft window light, 85mm photo",
+  "reading in a sunlit library, warm tones",
+  "on a rooftop garden at sunset, candid photo",
+];
+
+/**
+ * Composer + feed of generations (newest first). Used by Create and the character page.
+ * `rail`: from 1280px the composer (and `header`) sit in a sticky left rail next to the feed.
+ */
+export function Studio({ character, header, layout = "stack" }: { character: Character | null; header?: React.ReactNode; layout?: "stack" | "rail" }) {
   const [draft, setDraft] = useState<ComposerDraft>(defaultDraft);
   const { data: me, error: meError, reload: reloadMe } = useApi<Me>("/api/v1/me");
   const feedPath = `/api/v1/generations?limit=12${character ? `&characterId=${character.id}` : ""}`;
@@ -49,15 +60,23 @@ export function Studio({ character, header }: { character: Character | null; hea
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const rail = layout === "rail";
   return (
-    <div className="space-y-6">
-      {header}
-      <Composer character={character} draft={draft} onDraftChange={setDraft} onCreated={onCreated} onCreateError={onCreateError} disabledReason={disabledReason} />
-      <section className="space-y-4" data-testid="generation-feed">
+    <div className={cn("gap-6", rail ? "grid xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:items-start" : "flex flex-col")}>
+      <div className={cn("space-y-4", rail && "xl:sticky xl:top-6")}>
+        {header}
+        <Composer character={character} draft={draft} onDraftChange={setDraft} onCreated={onCreated} onCreateError={onCreateError} disabledReason={disabledReason} />
+      </div>
+      <section aria-label="Your generations" className="min-w-0 space-y-4" data-testid="generation-feed">
         {loading && !data ? (
-          <Skeleton className="h-72 rounded-3xl" />
+          <SkeletonCard />
         ) : items.length === 0 ? (
-          <EmptyState icon={<ImageIcon className="h-6 w-6" />} title="Nothing generated yet" body="Write a prompt above and press Generate. Your images and their face-match scores show up here." />
+          <EmptyState
+            icon={ImageIcon}
+            title="Nothing generated yet"
+            body="Write a prompt and press Generate, or start from one of these. Your images and their face-match scores show up here."
+            suggestions={SAMPLE_PROMPTS.map((p) => ({ label: p, onClick: () => setDraft((d) => ({ ...d, prompt: p })) }))}
+          />
         ) : (
           items.map((g) => (
             <GenerationCard

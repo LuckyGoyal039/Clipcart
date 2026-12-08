@@ -3,12 +3,17 @@ import { Plus, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { Avatar } from "@/components/ds/avatar/avatar";
+import { buttonVariants } from "@/components/ds/button/button";
+import { cn } from "@/components/ds/_internal/cn";
+import { EmptyState } from "@/components/ds/empty-state/empty-state";
+import { LinkButton } from "@/components/ds/link-button/link-button";
+import { PageHeader } from "@/components/ds/page-header/page-header";
+import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
+import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { Studio } from "@/components/studio";
-import { LinkButton } from "@/components/ui/button";
-import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
 import type { Character, Page } from "@/lib/api-types";
-import { cn } from "@/lib/cn";
 
 function CreateInner() {
   const router = useRouter();
@@ -18,14 +23,18 @@ function CreateInner() {
   const selectedId = params.get("character") ?? list[0]?.id ?? null;
   const selected = list.find((c) => c.id === selectedId) ?? null;
 
-  if (loading && !data) return <Skeleton className="h-64 rounded-3xl" />;
+  if (loading && !data) return <Skeleton className="h-64 w-full rounded-panel" />;
   if (list.length === 0)
     return (
       <EmptyState
-        icon={<Users className="h-6 w-6" />}
+        icon={Users}
         title="Create a character first"
         body="ClipCart generates images of a specific person. Add one with a photo, then come back here."
-        action={<LinkButton href="/characters/new"><Plus className="h-4 w-4" /> New character</LinkButton>}
+        action={
+          <LinkButton href="/characters/new" leadingIcon={Plus}>
+            New character
+          </LinkButton>
+        }
       />
     );
 
@@ -33,29 +42,29 @@ function CreateInner() {
     <Studio
       key={selected?.id ?? "none"}
       character={selected}
+      layout="rail"
       header={
-        <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-thin" role="radiogroup" aria-label="Character">
-          {list.map((c) => (
-            <button
-              key={c.id}
-              role="radio"
-              aria-checked={c.id === selected?.id}
-              onClick={() => router.replace(`/create?character=${c.id}`, { scroll: false })}
-              className={cn(
-                "group flex shrink-0 items-center gap-2.5 rounded-2xl border py-1.5 pl-1.5 pr-4 transition",
-                c.id === selected?.id ? "border-accent/60 bg-accent/10" : "border-line bg-surface hover:border-line-strong",
-              )}
-              data-testid="character-chip"
-            >
-              <span className="h-9 w-9 overflow-hidden rounded-xl bg-surface-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {c.coverPhotoUrl && <img src={c.coverPhotoUrl} alt="" className="h-full w-full object-cover" />}
-              </span>
-              <span className="text-sm font-medium">{c.name}</span>
-            </button>
-          ))}
-          <Link href="/characters/new" className="flex shrink-0 items-center gap-2 rounded-2xl border border-dashed border-line-strong px-4 text-sm text-muted hover:text-fg">
-            <Plus className="h-4 w-4" /> New
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            label="Character"
+            options={list.map((c) => ({
+              value: c.id,
+              label: (
+                <>
+                  <Avatar name={c.name} src={c.coverPhotoUrl} size="xs" decorative />
+                  <span className="max-w-40 truncate">{c.name}</span>
+                </>
+              ),
+              testId: "character-chip",
+            }))}
+            value={selected?.id}
+            onValueChange={(id) => router.replace(`/create?character=${id}`, { scroll: false })}
+            shape="pill"
+            size="md"
+            slotProps={{ item: { className: "py-1 pl-1 pr-3" } }}
+          />
+          <Link href="/characters/new" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "rounded-pill border border-dashed border-line-control")}>
+            <Plus aria-hidden /> New
           </Link>
         </div>
       }
@@ -65,9 +74,9 @@ function CreateInner() {
 
 export default function CreatePage() {
   return (
-    <div className="mx-auto max-w-5xl">
+    <div>
       <PageHeader title="Create" subtitle="Pick a character, describe a scene, and watch it render." />
-      <Suspense fallback={<Skeleton className="h-64 rounded-3xl" />}>
+      <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel" />}>
         <CreateInner />
       </Suspense>
     </div>
