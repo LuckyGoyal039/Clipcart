@@ -145,6 +145,17 @@ def crashed_failure() -> Failure:
     return Failure("WORKER_CRASHED", "worker_lost", "The worker stopped while running this job.", True)
 
 
+# Failures after which this worker process must stop taking jobs (run_loop returns EXIT_RETIRED; on Modal the
+# container retires). cuda_error: the CUDA context is broken. lora_unload_failed: a user's LoRA may still be in the
+# shared UNet, so the next job (maybe another user's) must never run on it. Other catalogue retire flags (OOM,
+# non-finite output, unexpected errors) keep the long-lived worker running, as before: they are per-job failures.
+WORKER_RETIRE_REASONS: Final[frozenset[str]] = frozenset({"cuda_error", "lora_unload_failed"})
+
+
+def must_retire(failure: Failure, retire_flag: bool) -> bool:
+    return bool(retire_flag) and failure.reason in WORKER_RETIRE_REASONS
+
+
 @dataclass(frozen=True)
 class RetryDecision:
     retry: bool

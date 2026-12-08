@@ -329,13 +329,17 @@ class SdxlInstantIdEngine:
                                stage="generate") from None
             yield
         finally:
+            unload_error = False
             try:
                 self.pipe.unload_lora_weights()
+            except Exception:  # noqa: BLE001 - whatever went wrong, the adapter may still be in the UNet
+                unload_error = True
             finally:
                 unet.set_attn_processor(procs)
                 for p, flag in grads:
                     p.requires_grad_(flag)
-            if _has_tuner_layers(unet):
+            # Checked even when unload raised: a LoRA left in the shared UNet must retire the container.
+            if unload_error or _has_tuner_layers(unet):
                 raise JobError(ErrorCode.INTERNAL, "lora_unload_failed",
                                "An internal error occurred.", stage="generate")
 

@@ -79,3 +79,40 @@ def test_generation_row_has_lora_id_column():
 
     assert "lora_id" in inspect.getsource(PgRepo.load_generation)
     assert CHAR
+
+
+# ------------------------------------------------------------------ retirement (hostile round H1-F1/F2)
+def _unload_failed_runtime(repo, runtime, world, tmp_path):
+    import fakes
+    from clipcart_core.errors import ErrorCode, JobError
+
+    runtime.loras = SpecStore(tmp_path)
+    runtime.engine = fakes.FakeEngine(world, fault=JobError(ErrorCode.INTERNAL, "lora_unload_failed", "x", stage="generate"))
+    repo.add(gen={"face_method": "lora_instantid", "lora_id": LORA})
+
+
+def test_lora_unload_failed_retires_the_worker(repo, runtime, world, tmp_path):
+    """A LoRA that could not be taken out of the shared UNet must never meet the next job (maybe another user's)."""
+    _unload_failed_runtime(repo, runtime, world, tmp_path)
+    res = process_job(runtime, _claim(repo))
+    assert res.status == "failed" and res.failure.reason == "lora_unload_failed"
+    assert res.retire is True
+
+
+def test_run_loop_stops_with_the_retired_exit_after_lora_unload_failed(repo, runtime, world, tmp_path):
+    from clipcart_local.worker import EXIT_RETIRED, StopFlag, run_loop
+
+    _unload_failed_runtime(repo, runtime, world, tmp_path)
+    assert run_loop(runtime, StopFlag(), once=True, sleep=lambda s: None) == EXIT_RETIRED
+
+
+def test_only_cuda_error_and_lora_unload_failed_retire_the_worker():
+    from clipcart_core.errors import REASONS
+    from clipcart_local import policy
+
+    assert policy.WORKER_RETIRE_REASONS == {"cuda_error", "lora_unload_failed"}
+    flagged = {s.reason for s in REASONS if s.retire}
+    assert policy.WORKER_RETIRE_REASONS <= flagged  # both are retire=True in the catalogue
+    f = policy.Failure("GPU_OUT_OF_MEMORY", "cuda_oom", "m", True)
+    assert policy.must_retire(f, True) is False  # OOM keeps the long-lived worker running (per-job failure)
+    assert policy.must_retire(policy.Failure("INTERNAL", "lora_unload_failed", "m", False), False) is False

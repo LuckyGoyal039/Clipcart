@@ -170,7 +170,7 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
         cold = 0
         if outcome["status"] != "succeeded":
             failure = Failure.from_outcome_error(outcome["error"] or {})
-            retire = bool(outcome.get("retire")) and failure.reason == "cuda_error"
+            retire = policy.must_retire(failure, bool(outcome.get("retire")))
             failed_at = i
             break
 
@@ -375,7 +375,8 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
             res = JobResult("failed")
         done += 1
         if res.retire:
-            log.error("worker_retiring", reason="cuda_error", hint="restart the worker")
+            log.error("worker_retiring", reason=res.failure.reason if res.failure else "unknown",
+                      hint="restart the worker")
             return EXIT_RETIRED
         if once or (max_jobs is not None and done >= max_jobs):
             return EXIT_OK

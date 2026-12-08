@@ -177,6 +177,50 @@ def test_a_failed_unload_retires_the_container(tiny_engine, lora_files, monkeypa
     assert_clean(tiny_engine, before)
 
 
+def test_unload_that_raises_is_lora_unload_failed_and_still_restores(tiny_engine, lora_files, monkeypatch):
+    """Hostile round H1-F3: an exception from unload_lora_weights itself is reported as INTERNAL/lora_unload_failed
+    (retire), and the attention processors are still put back."""
+    before = n_params(tiny_engine)
+    real_unload = tiny_engine.pipe.unload_lora_weights
+
+    def broken_unload():
+        raise RuntimeError("peft says no")
+
+    monkeypatch.setattr(tiny_engine.pipe, "unload_lora_weights", broken_unload)
+    try:
+        with pytest.raises(JobError) as ei:
+            run(tiny_engine, "instantid", lora=spec(lora_files["b1"]))
+        assert (ei.value.code, ei.value.reason, ei.value.retire) == (ErrorCode.INTERNAL, "lora_unload_failed", True)
+        now = tiny_engine.pipe.unet.attn_processors
+        assert all(now[k] is tiny_engine._ip_attn_processors[k] for k in now)
+        assert _has_tuner_layers(tiny_engine.pipe.unet)  # the LoRA is still in: exactly why the container retires
+    finally:
+        monkeypatch.undo()
+        real_unload()
+        tiny_engine.pipe.unet.set_attn_processor(dict(tiny_engine._ip_attn_processors))
+    assert_clean(tiny_engine, before)
+
+
+def test_an_error_inside_b_with_a_noop_unload_still_retires(tiny_engine, lora_files, monkeypatch):
+    """The original error must not hide a leaked adapter."""
+    before = n_params(tiny_engine)
+    real_unload = tiny_engine.pipe.unload_lora_weights
+    monkeypatch.setattr(tiny_engine.pipe, "unload_lora_weights", lambda: None)
+
+    def on_step(done, total):
+        raise RuntimeError("die")
+
+    try:
+        with pytest.raises(JobError) as ei:
+            run(tiny_engine, "prompt_only", lora=spec(lora_files["b1"]), on_step=on_step)
+        assert (ei.value.reason, ei.value.retire) == ("lora_unload_failed", True)
+    finally:
+        monkeypatch.undo()
+        real_unload()
+        tiny_engine.pipe.unet.set_attn_processor(dict(tiny_engine._ip_attn_processors))
+    assert_clean(tiny_engine, before)
+
+
 def test_offload_refuses_before_loading(tiny_engine, lora_files, monkeypatch):
     before = n_params(tiny_engine)
     loads: list[object] = []
