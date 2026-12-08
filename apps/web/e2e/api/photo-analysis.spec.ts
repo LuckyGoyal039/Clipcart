@@ -256,7 +256,7 @@ test("re-check of a photo whose check failed clears analysisError; failed photos
   await db`update character_photos set status = 'uploaded', analysis = ${db.json({ v: "a1", error: "STORAGE_ERROR" })} where id = ${ids[0]}`;
   expect((await photos(a, charId))[0]).toMatchObject({ status: "uploaded" });
   const c = await (await a.get(`/api/v1/characters/${charId}`)).json();
-  expect(c.photos).toMatchObject({ analyzing: 0, failed: 1 });
+  expect(c.photos).toMatchObject({ analyzing: 0, uploaded: 1 });
   expect(c.readiness.state).toBe("needs_photos");
   const gen = await generate(a, charId);
   expect(gen.status()).toBe(409);
@@ -267,7 +267,7 @@ test("re-check of a photo whose check failed clears analysisError; failed photos
   const p = (await res.json()).photos[0];
   expect(p.analysisError).toBeNull();
   expect(p.status).toMatch(/^(uploaded|analyzing)$/);
-  expect((await (await a.get(`/api/v1/characters/${charId}`)).json()).photos.failed).toBe(0);
+  expect((await (await a.get(`/api/v1/characters/${charId}`)).json()).photos.analyzing).toBe(1);
   await settle(charId, await fake.claim(charId));
 });
 

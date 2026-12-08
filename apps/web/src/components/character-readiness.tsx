@@ -22,9 +22,7 @@ export function CharacterReadiness({ character, onReanalyzed }: { character: Cha
       ? { tone: "ok" as const, text: checking > 0 ? `Ready to generate · checking ${checking}` : "Ready to generate" }
       : readiness.state === "analyzing"
         ? { tone: "warn" as const, text: `Checking ${checking} photo${checking === 1 ? "" : "s"}…` }
-        : photos.failed > 0
-          ? { tone: "bad" as const, text: "Photo check failed: press Re-check" }
-          : { tone: "warn" as const, text: "Needs at least one accepted photo" };
+        : { tone: "warn" as const, text: "Needs at least one accepted photo" };
 
   async function reanalyze() {
     setBusy(true);
@@ -48,7 +46,6 @@ export function CharacterReadiness({ character, onReanalyzed }: { character: Cha
       </Badge>
       <span className="text-xs text-muted" data-testid="readiness-counts">
         {photos.accepted} accepted · {photos.rejected} rejected · {checking} checking · {photos.holdout} holdout
-        {photos.failed > 0 && ` · ${photos.failed} check failed`}
       </span>
       {photos.total > 0 && (
         <Button variant="ghost" size="sm" onClick={reanalyze} loading={busy} data-testid="reanalyze-all" title="Run the face check on every photo again">

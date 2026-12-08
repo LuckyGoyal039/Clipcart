@@ -146,7 +146,7 @@ export async function referencePhotos(characterIds: string[]) {
   return new Map(rows.map((r) => [r.characterId, { id: r.id, storageKey: r.storageKey, thumbKey: r.analysis?.thumbKey ?? null }]));
 }
 
-export type PhotoCounts = Character["photos"] & { acceptedTrain: number };
+export type PhotoCounts = Character["photos"] & { acceptedTrain: number; failed: number };
 
 /** An `uploaded` photo whose last check failed for good waits for a Re-check, not for a worker. */
 const checkFailed = (p: { status: string; analysis?: PhotoAnalysisJson | null }) => p.status === "uploaded" && Boolean(p.analysis?.error);

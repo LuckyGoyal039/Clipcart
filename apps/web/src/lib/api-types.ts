@@ -38,8 +38,8 @@ export type Character = {
   name: string;
   coverPhotoUrl: string | null;
   /**
-   * analyzing = waiting for or in the face check; failed = check failed for good (uploaded, waiting
-   * for a Re-check); holdout = accepted scoring-only photos.
+   * analyzing = waiting for or in the face check (a photo whose check failed for good is not counted:
+   * it waits for a Re-check); holdout = accepted scoring-only photos.
    */
   photos: {
     total: number;
@@ -47,7 +47,6 @@ export type Character = {
     accepted: number;
     rejected: number;
     analyzing: number;
-    failed: number;
     pending: number;
     holdout: number;
   };

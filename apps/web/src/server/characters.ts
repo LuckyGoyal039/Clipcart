@@ -40,7 +40,7 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
     rows.map(async (c) => {
       const mine = photos.filter((p) => p.characterId === c.id);
       const counts = photoCounts(mine);
-      const { total, uploaded, accepted, rejected, analyzing, failed, pending, holdout } = counts;
+      const { total, uploaded, accepted, rejected, analyzing, pending, holdout } = counts;
       const ref = refs.get(c.id) ?? null;
       // Cover: the reference photo; until there is one, the first photo still being checked.
       const waiting = mine.find((p) => p.status === "uploaded" || p.status === "analyzing");
@@ -49,7 +49,7 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
         id: c.id,
         name: c.name,
         coverPhotoUrl: coverKey ? await presignGet(coverKey) : null,
-        photos: { total, uploaded, accepted, rejected, analyzing, failed, pending, holdout },
+        photos: { total, uploaded, accepted, rejected, analyzing, pending, holdout },
         readiness: readiness(counts, ref?.id ?? null),
         consent: { version: c.consentVersion, acceptedAt: c.consentAcceptedAt.toISOString() },
         createdAt: c.createdAt.toISOString(),

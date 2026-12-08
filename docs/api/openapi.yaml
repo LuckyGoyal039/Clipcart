@@ -862,8 +862,7 @@ components:
             uploaded: { type: integer }
             accepted: { type: integer }
             rejected: { type: integer }
-            analyzing: { type: integer, description: Waiting for or in the face check (uploaded + analyzing, minus failed). }
-            failed: { type: integer, description: Uploaded photos whose check failed for good (waiting for a Re-check). }
+            analyzing: { type: integer, description: Waiting for or in the face check (uploaded + analyzing; a photo whose check failed for good is not counted). }
             pending: { type: integer }
             holdout: { type: integer, description: Accepted photos kept for scoring only. }
         readiness:
