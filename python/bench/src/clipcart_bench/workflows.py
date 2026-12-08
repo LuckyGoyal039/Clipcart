@@ -11,6 +11,7 @@ sibling(seed_face, prompt, seed, scale=, size=, steps=) -> PIL image.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,7 +45,10 @@ class CalPool:
 
 
 def make_calibration_pool(maker: Any, faces: FaceAnalyzer, indices: Sequence[int], *, sface: sj.SFaceFn | None = None,
-                          pool: CalPool | None = None, progress: Callable[[str], None] | None = None) -> CalPool:
+                          pool: CalPool | None = None, progress: Callable[[str], None] | None = None,
+                          save_to: Path | None = None) -> CalPool:
+    """Render and score sheets. With `save_to` the pool is saved after EVERY sheet, so a crash in a
+    multi-hour run loses at most one sheet and `run_calibration` continues from `pool.made`."""
     pool = pool or CalPool()
     for i in indices:
         ident = mk.calibration_identity(i)
@@ -54,7 +58,8 @@ def make_calibration_pool(maker: Any, faces: FaceAnalyzer, indices: Sequence[int
         photos = sj.analyze_sources(mk.tiles_as_sources(img, ident, seed), faces, sface=sface)
         why = None
         if not all(p.usable for p in photos):
-            why = "a tile has no usable face"
+            tiles = ", ".join(p.facts.quality_reject or ("ok" if p.usable else "no_embedding") for p in photos)
+            why = f"a tile has no usable face ({tiles})"
         else:
             d = decide(ident.code, sj.photo_ins(photos))
             if len(d.accepted) != 4:
@@ -67,6 +72,8 @@ def make_calibration_pool(maker: Any, faces: FaceAnalyzer, indices: Sequence[int
             pool.arcface[ident.code] = [p.facts.embedding for p in photos]
             if sface is not None:
                 pool.sface[ident.code] = [p.sface_emb for p in photos]
+        if save_to is not None:
+            save_pool(pool, save_to)
         if progress:
             progress(f"calibration sheet {ident.code}: {'refused: ' + why if why else 'ok'}")
     return pool
@@ -77,7 +84,10 @@ def save_pool(pool: CalPool, path: Path) -> None:
     arrays.update({f"s__{k}": np.stack(v) for k, v in pool.sface.items()})
     meta = {"refused": pool.refused, "made": pool.made}
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, meta=np.array(json.dumps(meta)), **arrays)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as fh:  # a file object, so numpy does not add ".npz"; then an atomic swap
+        np.savez(fh, meta=np.array(json.dumps(meta)), **arrays)
+    os.replace(tmp, path)
 
 
 def load_pool(path: Path) -> CalPool:
@@ -137,13 +147,12 @@ def run_calibration(maker: Any, faces: FaceAnalyzer, out: Path, pool_path: Path,
     pool = load_pool(pool_path) if pool_path.exists() else CalPool()
     have = pool.made
     if have < CAL_FIRST:
-        make_calibration_pool(maker, faces, range(have, CAL_FIRST), sface=sface, pool=pool, progress=progress)
-        save_pool(pool, pool_path)
+        make_calibration_pool(maker, faces, range(have, CAL_FIRST), sface=sface, pool=pool, progress=progress,
+                              save_to=pool_path)
     rec = calibration_record(pool, b=b)
     if not rec["passed"] and pool.made < CAL_FIRST + CAL_TOPUP:
         make_calibration_pool(maker, faces, range(pool.made, CAL_FIRST + CAL_TOPUP), sface=sface, pool=pool,
-                              progress=progress)
-        save_pool(pool, pool_path)
+                              progress=progress, save_to=pool_path)
         rec = calibration_record(pool, b=b, topped_up=True)
     write_json_atomic(out, rec)
     return rec
