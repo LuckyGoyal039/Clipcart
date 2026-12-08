@@ -36,10 +36,13 @@
     ".next/dev/types/**/*.ts",
     ".next-e2e-modal/types/**/*.ts",
     ".next-e2e-modal/dev/types/**/*.ts",
+    ".next-e2e-google/types/**/*.ts",
+    ".next-e2e-google/dev/types/**/*.ts",
     "**/*.mts"
   ],
   "exclude": [
     "node_modules",
-    "**/*.tmp.*"
+    "**/*.tmp.*",
+    ".next-e2e-google"
   ]
 }

@@ -1,5 +1,5 @@
 "use client";
-import { Images, LogOut, Sparkles, Users } from "lucide-react";
+import { Images, KeyRound, LogOut, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
@@ -13,7 +13,16 @@ const NAV = [
   { href: "/gallery", label: "Gallery", icon: Images },
 ];
 
-export function AppShell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {
+export function AppShell({
+  user,
+  googleEnabled = false,
+  children,
+}: {
+  user: { name: string; email: string };
+  /** Shows the "Google sign-in" link (to /connect-google) only when Google keys are set. */
+  googleEnabled?: boolean;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const active = (href: string) => pathname === href || pathname.startsWith(href + "/") || (href === "/gallery" && pathname.startsWith("/generations"));
@@ -55,6 +64,21 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
               <p className="truncate text-xs text-subtle">{user.email}</p>
             </div>
           </div>
+          {googleEnabled && (
+            <Link
+              href="/connect-google"
+              data-testid="nav-connect-google"
+              aria-current={active("/connect-google") ? "page" : undefined}
+              className={cn(
+                "mt-3 flex h-8 items-center justify-center gap-2 rounded-lg text-xs transition",
+                active("/connect-google")
+                  ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                  : "text-muted hover:bg-surface-2 hover:text-fg",
+              )}
+            >
+              <KeyRound className={cn("h-3.5 w-3.5", active("/connect-google") && "text-accent")} /> Google sign-in
+            </Link>
+          )}
           <div className="mt-3 flex items-center gap-1">
             <button
               onClick={onSignOut}
@@ -81,6 +105,16 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
                 <n.icon className="h-4 w-4" />
               </Link>
             ))}
+            {googleEnabled && (
+              <Link
+                href="/connect-google"
+                aria-label="Google sign-in"
+                aria-current={active("/connect-google") ? "page" : undefined}
+                className={cn("grid h-9 w-9 place-items-center rounded-lg", active("/connect-google") ? "bg-surface-2 text-accent" : "text-muted")}
+              >
+                <KeyRound className="h-4 w-4" />
+              </Link>
+            )}
             <ThemeToggle testId="theme-toggle-mobile" />
             <button aria-label="Sign out" onClick={onSignOut} className="grid h-9 w-9 place-items-center rounded-lg text-muted">
               <LogOut className="h-4 w-4" />
