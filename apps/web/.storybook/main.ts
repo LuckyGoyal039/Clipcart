@@ -20,6 +20,12 @@ export default defineMain({
     config.plugins = [...(config.plugins ?? []), tailwindcss()];
     // pnpm keeps packages in <repo>/node_modules/.pnpm; let Vite serve files from there.
     config.server = { ...config.server, fs: { ...config.server?.fs, allow: [path.resolve(here, "../../..")] } };
+    // Pre-bundle the component deps up front; discovering them mid-run makes Vite reload and the
+    // first test run flaky.
+    config.optimizeDeps = {
+      ...config.optimizeDeps,
+      include: [...(config.optimizeDeps?.include ?? []), "radix-ui", "class-variance-authority", "sonner", "lucide-react", "clsx", "tailwind-merge"],
+    };
     return config;
   },
 });
