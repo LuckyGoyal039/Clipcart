@@ -1,51 +1,41 @@
 /**
  * M4 LoRA, web side: serializing, readiness, and the guards the training POST runs under the per-user lock.
  *
- * TRACK A ADAPTER (photo analysis). Which photos count is decided by the photo check (track A, which assigns
- * status accepted/rejected and role train/holdout). Until A is on dev, the two functions marked ADAPTER below
- * read the columns directly with A's documented rules (A7: usable = `status = 'accepted' AND role <> 'holdout'`;
- * a photo still waiting for its check is `uploaded` or `analyzing`). When A lands, switch them to A's
- * `photoCounts()` and `referenceOrder` from server/photo-analysis.ts (same meaning, plus A's "check failed" case
- * and the quality order). Nothing else here depends on A.
+ * Which photos count comes from the photo check (server/photo-analysis.ts): a training uses the accepted photos
+ * that are not held out (rule A7, `referenceWhere`), in the reference order (best quality first), at most 20;
+ * photos still waiting for their check block a training (A's `photoCounts().analyzing`).
  */
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { characterPhotos, characters, jobs, loras } from "@/db/schema";
 import type { Character, Lora } from "@/lib/api-types";
 import { LORA_CONFIG } from "@/lib/lora";
 import type { db } from "./db";
 import { notFound } from "./http";
+import { photoCounts, referenceOrder, referenceWhere } from "./photo-analysis";
 
 type LoraRow = typeof loras.$inferSelect;
 /** db itself or a transaction handle. */
 type Exec = Pick<typeof db, "select" | "selectDistinctOn" | "execute">;
 
-/** The A7 rule, verbatim as in track A's REFERENCE_WHERE_SQL. */
-export const TRAIN_PHOTO_WHERE_SQL = "status = 'accepted' AND role <> 'holdout'";
-/** Order of the training set (ADAPTER: track A orders by `quality DESC NULLS LAST, created_at, id`). */
-const TRAIN_ORDER = [asc(characterPhotos.createdAt), asc(characterPhotos.id)];
-
 export type LoraPhotoCounts = { accepted: number; acceptedTrain: number; analyzing: number };
 
-/** ADAPTER: accepted photos, accepted non-holdout photos, photos still waiting for their check. */
+/** Accepted photos, accepted non-holdout photos, photos still waiting for their check (the photo check's counts). */
 export async function loraPhotoCounts(ex: Exec, characterId: string): Promise<LoraPhotoCounts> {
-  const [row] = await ex
-    .select({
-      accepted: sql<number>`count(*) filter (where ${characterPhotos.status} = 'accepted')::int`,
-      acceptedTrain: sql<number>`count(*) filter (where ${sql.raw(TRAIN_PHOTO_WHERE_SQL)})::int`,
-      analyzing: sql<number>`count(*) filter (where ${characterPhotos.status} in ('uploaded','analyzing'))::int`,
-    })
+  const rows = await ex
+    .select({ status: characterPhotos.status, role: characterPhotos.role, analysis: characterPhotos.analysis })
     .from(characterPhotos)
     .where(eq(characterPhotos.characterId, characterId));
-  return { accepted: row?.accepted ?? 0, acceptedTrain: row?.acceptedTrain ?? 0, analyzing: row?.analyzing ?? 0 };
+  const c = photoCounts(rows);
+  return { accepted: c.accepted, acceptedTrain: c.acceptedTrain, analyzing: c.analyzing };
 }
 
-/** ADAPTER: the photos a training uses: accepted, not held out, in A7 order, at most maxTrain (20). */
+/** The photos a training uses: accepted, not held out (A7), in the reference order, at most maxTrain (20). */
 export async function trainSet(ex: Exec, characterId: string): Promise<string[]> {
   const rows = await ex
     .select({ id: characterPhotos.id })
     .from(characterPhotos)
-    .where(and(eq(characterPhotos.characterId, characterId), sql.raw(TRAIN_PHOTO_WHERE_SQL)))
-    .orderBy(...TRAIN_ORDER)
+    .where(and(eq(characterPhotos.characterId, characterId), referenceWhere))
+    .orderBy(referenceOrder)
     .limit(LORA_CONFIG.maxTrain);
   return rows.map((r) => r.id);
 }

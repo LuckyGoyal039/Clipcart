@@ -1,4 +1,7 @@
-"""Local GPU queue worker: claims `generate` jobs from Postgres and runs clipcart_core.run_job.
+"""Local queue worker: claims `generate` (GPU) and `analyze_photos` (CPU) jobs from Postgres.
+
+`generate` runs clipcart_core.run_job on the GPU; `analyze_photos` checks a character's photos on
+the CPU (clipcart_local.analyze). `--types analyze_photos` is a CPU-only analyzer (no CUDA, no SDXL).
 
 Loads the models ONCE at startup, then loops: claim one job (FOR UPDATE SKIP LOCKED), run it,
 upload the WebP + 256 px thumbnail, record the result; poll every 2 s when the queue is empty.
@@ -25,8 +28,8 @@ from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
-from clipcart_local import policy
-from clipcart_local.db import LostLock
+from clipcart_local import analyze, policy
+from clipcart_local.db import JOB_TYPES, LostLock
 from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
@@ -296,6 +299,18 @@ def _fail(rt: Runtime, job: dict[str, Any], generation_id: Any, failure: Failure
     return JobResult(status, failure)
 
 
+def _unknown(rt: Runtime, job: dict[str, Any]) -> JobResult:
+    f = Failure("VALIDATION_FAILED", "unknown_job_type", f"This worker cannot run {str(job.get('type'))[:40]!r} jobs.", False)
+    return _fail(rt, job, None, f, log.bind(jobId=str(job["id"]), jobType=str(job.get("type"))))
+
+
+# The single dispatch point: other job types register here (one line each), never a second branch.
+HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
+    "generate": process_job,
+    "analyze_photos": analyze.process_analyze,
+}
+
+
 # ---------------------------------------------------------------------------- loop
 class StopFlag:
     """First Ctrl-C: stop after the current job. Second: KeyboardInterrupt (abort the job)."""
@@ -339,7 +354,7 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
             continue
         gid = (job.get("payload") or {}).get("generationId")
         try:
-            res = process_job(rt, job)
+            res = HANDLERS.get(job["type"], _unknown)(rt, job)
         except KeyboardInterrupt:
             log.warning("job_aborted", jobId=str(job["id"]))
             try:
@@ -407,6 +422,31 @@ def load_models(offload: str) -> tuple[Any, Any, int]:
     return engine, faces, ms
 
 
+def load_face_models() -> tuple[None, Any, int]:
+    """CPU-only analyzer mode: the face models only (onnxruntime CPU); no torch CUDA, no SDXL."""
+    from clipcart_core import weights
+    from clipcart_core.face import InsightFaceAnalyzer, face_models_present
+
+    models_dir = weights.default_models_dir()
+    if not face_models_present(models_dir):
+        raise SystemExit(f"face models missing in {models_dir}")
+    t0 = time.perf_counter()
+    faces = InsightFaceAnalyzer(models_dir)
+    ms = int((time.perf_counter() - t0) * 1000)
+    log.info("models_loaded", durationMs=ms, mode="cpu_analyzer")
+    return None, faces, ms
+
+
+def parse_types(value: str) -> tuple[str, ...] | None:
+    types = tuple(dict.fromkeys(t.strip() for t in value.split(",") if t.strip()))
+    if not types or any(t not in JOB_TYPES for t in types):
+        return None
+    return types
+
+
+DEFAULT_TYPES: tuple[str, ...] = ("generate", "analyze_photos")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="clipcart-local-worker", description=__doc__.splitlines()[0])
     p.add_argument("--once", action="store_true", help="process at most one job, then exit (0 if the queue was empty)")
@@ -416,7 +456,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"low-VRAM placement (default {DEFAULT_OFFLOAD}; see local_gpu/README.md)")
     p.add_argument("--deadline-seconds", type=float, default=DEFAULT_DEADLINE_S, help="soft deadline per image")
     p.add_argument("--env-file", default=None, help="env file (default CLIPCART_ENV_FILE or <repo>/.env.local)")
+    p.add_argument("--types", default=",".join(DEFAULT_TYPES),
+                   help="job types to claim, comma separated (default generate,analyze_photos; "
+                        "'analyze_photos' alone = CPU-only analyzer: no CUDA, no SDXL)")
     p.add_argument("--job-id", default=None, help="only claim this job id (testing)")
+    p.add_argument("--user-email-like", default=None,
+                   help="only claim jobs of users whose email matches this SQL LIKE pattern (testing)")
     p.add_argument("--schema", default="public", help=argparse.SUPPRESS)  # throwaway test schema only
     p.add_argument("--no-wait-tables", action="store_true", help="exit instead of waiting when tables are missing")
     p.add_argument("--disable-face-method", action="append", choices=list(DISABLEABLE_FACE_METHODS),
@@ -455,18 +500,26 @@ def main(argv: list[str] | None = None) -> int:
         log.error("config_error", detail=str(exc))
         return EXIT_CONFIG
 
-    import torch
+    types = parse_types(args.types)
+    if types is None:
+        log.error("config_error", detail=f"--types must be a subset of {list(JOB_TYPES)}")
+        return EXIT_CONFIG
+    gpu = "generate" in types
+    if gpu:
+        import torch
 
-    if not torch.cuda.is_available():
-        log.error("no_cuda", torch=torch.__version__)
-        return EXIT_NO_GPU
+        if not torch.cuda.is_available():
+            log.error("no_cuda", torch=torch.__version__)
+            return EXIT_NO_GPU
 
     def new_repo() -> db.PgRepo:
         return db.PgRepo(db.connect(settings.database_url, None if args.schema == "public" else args.schema),
-                         settings.worker_id, args.schema, only_job=args.job_id)
+                         settings.worker_id, args.schema, only_job=args.job_id, types=types,
+                         email_like=args.user_email_like)
 
     repo = new_repo()
-    log.info("worker_starting", workerId=settings.worker_id, offload=args.offload, pollS=args.poll_seconds)
+    log.info("worker_starting", workerId=settings.worker_id, offload=args.offload, pollS=args.poll_seconds,
+             types=list(types))
     if args.no_wait_tables:
         missing = repo.missing_tables()
         if missing:
@@ -478,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     if reset:
         log.warning("stale_jobs_reset", count=len(reset), jobIds=[str(r["id"]) for r in reset])
 
-    engine, faces, load_ms = load_models(args.offload)
+    engine, faces, load_ms = load_models(args.offload) if gpu else load_face_models()
     rt = Runtime(repo=repo, storage=S3Storage.from_settings(settings), engine=engine, faces=faces,
                  cold_start_ms=load_ms, deadline_s=args.deadline_seconds,
                  disabled_face_methods=frozenset(args.disabled_face_methods or ()))

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { api } from "@/lib/api";
 import { TERMINAL_STATUSES, type Generation } from "@/lib/api-types";
 
@@ -11,36 +11,36 @@ export const isActive = (g: Pick<Generation, "status">) => !TERMINAL_STATUSES.in
  */
 export function useGeneration(initial: Generation, onFinish?: (g: Generation) => void) {
   const [gen, setGen] = useState(initial);
-  const genRef = useRef(gen);
-  genRef.current = gen;
-  const finishRef = useRef(onFinish);
-  finishRef.current = onFinish;
-
-  useEffect(() => {
+  // A different generation is shown: reset during render (no effect, no extra commit).
+  const [shownId, setShownId] = useState(initial.id);
+  if (shownId !== initial.id) {
+    setShownId(initial.id);
     setGen(initial);
-    // Only reset when a different generation is shown.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initial.id]);
+  }
+  // Latest values for the polling loop, read without restarting it.
+  const latestGen = useEffectEvent(() => gen);
+  const finished = useEffectEvent((g: Generation) => onFinish?.(g));
 
+  const id = gen.id;
   useEffect(() => {
-    if (!isActive(genRef.current)) return;
+    if (!isActive(latestGen())) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     let inFlight = false;
 
-    const delay = () => (Date.now() - Date.parse(genRef.current.createdAt) < 30_000 ? 2000 : 4000);
+    const delay = () => (Date.now() - Date.parse(latestGen().createdAt) < 30_000 ? 2000 : 4000);
 
     const tick = async () => {
       if (stopped || inFlight) return;
       if (document.hidden) return; // resumes on visibilitychange
       inFlight = true;
       try {
-        const next = await api<Generation>(`/api/v1/generations/${genRef.current.id}`);
+        const next = await api<Generation>(`/api/v1/generations/${id}`);
         if (stopped) return;
         setGen(next);
         if (!isActive(next)) {
           stopped = true;
-          finishRef.current?.(next);
+          finished(next);
           return;
         }
       } catch {
@@ -64,7 +64,7 @@ export function useGeneration(initial: Generation, onFinish?: (g: Generation) =>
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [gen.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id]);
 
   return [gen, setGen] as const;
 }

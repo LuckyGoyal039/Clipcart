@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
-import { characterPhotos, generations, jobs, usageEvents } from "@/db/schema";
+import { generations, jobs, usageEvents } from "@/db/schema";
 import { isLoraMethod } from "@/lib/lora";
 import { createGenerationSchema, createGenerationSchemaWithLora, listGenerationsQuerySchema } from "@/lib/schemas";
-import { REFERENCE_STATUSES, getOwnedCharacter } from "@/server/characters";
+import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
@@ -27,6 +27,7 @@ import {
 import { log } from "@/server/log";
 import { readyLoraIds, reservedTrainingUsd } from "@/server/loras";
 import { newestFirst, olderThan } from "@/server/pagination";
+import { assertReadyForMethod } from "@/server/photo-analysis";
 import { scheduleWake } from "@/server/wake";
 
 export const GET = authed(async ({ req, user }) => {
@@ -91,14 +92,8 @@ export const POST = authed(async ({ req, user, requestId }) => {
     if (prev) return replay(prev);
   }
 
-  const [ref] = await db
-    .select({ id: characterPhotos.id })
-    .from(characterPhotos)
-    .where(and(eq(characterPhotos.characterId, character.id), inArray(characterPhotos.status, [...REFERENCE_STATUSES])))
-    .limit(1);
-  if (!ref) {
-    throw new ApiError(409, "NOT_ENOUGH_PHOTOS", "Add a photo first", "This character needs at least one uploaded photo before generating.");
-  }
+  // Methods that copy a reference face need an accepted photo (409 PHOTOS_STILL_ANALYZING / NOT_ENOUGH_PHOTOS).
+  await assertReadyForMethod(character.id, body.faceMethod);
 
   // M4: a LoRA method uses the character's latest ready LoRA; without one it cannot run.
   let loraId: string | null = null;

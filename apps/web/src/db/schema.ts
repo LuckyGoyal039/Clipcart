@@ -125,6 +125,28 @@ export const characters = pgTable(
 
 export const PHOTO_STATUSES = ["pending_upload", "uploaded", "analyzing", "accepted", "rejected"] as const;
 export const PHOTO_ROLES = ["unassigned", "train", "holdout"] as const;
+/** snake_case reject reasons (D15); the worker writes exactly these (clipcart_core.photo_analysis.REJECT_REASONS). */
+export const REJECT_REASONS = [
+  "no_face",
+  "multiple_faces",
+  "face_too_small",
+  "too_blurry",
+  "duplicate",
+  "different_person",
+  "unreadable",
+] as const;
+
+/** character_photos.analysis (written by the analyze_photos worker). */
+export type PhotoAnalysisJson = {
+  v?: string;
+  detScore?: number | null;
+  faceShortSide?: number | null;
+  sharpness?: number | null;
+  qualityReject?: string | null;
+  consistency?: number | null;
+  thumbKey?: string | null;
+  error?: string | null;
+};
 
 export const characterPhotos = pgTable(
   "character_photos",
@@ -147,6 +169,9 @@ export const characterPhotos = pgTable(
     facePose: jsonb("face_pose"),
     arcfaceEmbedding: vector("arcface_embedding", { dimensions: 512 }),
     facenetEmbedding: vector("facenet_embedding", { dimensions: 512 }),
+    quality: real("quality"),
+    analysis: jsonb("analysis").$type<PhotoAnalysisJson>(),
+    analyzedAt: tz("analyzed_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -162,6 +187,10 @@ export const characterPhotos = pgTable(
       sql`${t.status} IN ('pending_upload','uploaded','analyzing','accepted','rejected')`,
     ),
     check("character_photos_role_check", sql`${t.role} IN ('unassigned','train','holdout')`),
+    check(
+      "character_photos_reject_reason_check",
+      sql`${t.rejectReason} IS NULL OR ${t.rejectReason} IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable')`,
+    ),
   ],
 );
 

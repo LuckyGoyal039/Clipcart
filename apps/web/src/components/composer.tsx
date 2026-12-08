@@ -157,7 +157,7 @@ export function Composer({
     if (usesLora && !loraReady) onDraftChange({ ...draft, faceMethod: "instantid" });
   }, [usesLora, loraReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const countRadio = useRadioGroup(IMAGE_COUNTS, n, (v) => set({ numImages: v }));
-  const notReady = !character ? "Pick a character" : !character.readiness.canUseInstantId ? "This character needs a photo first" : null;
+  const notReady = !character ? "Pick a character" : character.readiness.canUseInstantId ? null : character.readiness.state === "analyzing" ? "Photos are still being checked" : "This character needs an accepted photo first";
   const blocked = disabledReason ?? notReady;
   const canSubmit = !blocked && draft.prompt.trim().length > 0 && !seedInvalid && !submitting;
 

@@ -1,6 +1,6 @@
 {
-  "id": "f001abd4-ab47-4fb8-9ac7-89a7580f7e7c",
-  "prevId": "07fd8364-de40-4df7-a708-5101fdd101d5",
+  "id": "e131c888-bea4-4846-be10-2d4be767fd03",
+  "prevId": "0630bdf7-c486-47e4-8141-8d8718721953",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -230,6 +230,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "quality": {
+          "name": "quality",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "analysis": {
+          "name": "analysis",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "analyzed_at": {
+          "name": "analyzed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -310,6 +328,10 @@
         "character_photos_role_check": {
           "name": "character_photos_role_check",
           "value": "\"character_photos\".\"role\" IN ('unassigned','train','holdout')"
+        },
+        "character_photos_reject_reason_check": {
+          "name": "character_photos_reject_reason_check",
+          "value": "\"character_photos\".\"reject_reason\" IS NULL OR \"character_photos\".\"reject_reason\" IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable')"
         }
       },
       "isRLSEnabled": false

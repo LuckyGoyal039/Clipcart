@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorPanel } from "@/components/error-panel";
 import { CharacterPhotos } from "@/components/character-photos";
+import { CharacterReadiness } from "@/components/character-readiness";
 import { CharacterStudio } from "@/components/character-studio";
 import { LoraPanel } from "@/components/lora-panel";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export default function CharacterDetailPage() {
   const router = useRouter();
   const { data: c, error, reload } = useApi<Character>(`/api/v1/characters/${characterId}`);
   const [deleting, setDeleting] = useState(false);
+  const [photosKey, setPhotosKey] = useState(0);
 
   async function onDelete() {
     if (!c) return;
@@ -62,7 +64,13 @@ export default function CharacterDetailPage() {
             </h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Badge>{c.photos.total} photo{c.photos.total === 1 ? "" : "s"}</Badge>
-              {c.readiness.canUseInstantId ? <Badge tone="ok">Ready to generate</Badge> : <Badge tone="warn">Add a photo to generate</Badge>}
+              <CharacterReadiness
+                character={c}
+                onReanalyzed={() => {
+                  setPhotosKey((k) => k + 1);
+                  void reload();
+                }}
+              />
               <Badge>Consent {c.consent.version}</Badge>
             </div>
           </div>
@@ -75,7 +83,7 @@ export default function CharacterDetailPage() {
       <div className="grid gap-8 xl:grid-cols-[1fr_360px]">
         <CharacterStudio character={c} />
         <div className="space-y-6">
-          <CharacterPhotos character={c} onChanged={reload} />
+          <CharacterPhotos character={c} onChanged={reload} refreshKey={photosKey} />
           <LoraPanel character={c} onChanged={reload} />
         </div>
       </div>
