@@ -1,0 +1,30 @@
+{
+  "version": "v1",
+  "negativePrompt": "blurry, low quality, deformed face, distorted eyes, extra fingers, watermark, text, logo",
+  "prompts": [
+    {"id": "closeup-1", "category": "closeup", "scene": "close-up portrait, soft window light, plain grey background"},
+    {"id": "closeup-2", "category": "closeup", "scene": "close-up portrait outdoors at golden hour, shallow depth of field"},
+    {"id": "closeup-3", "category": "closeup", "scene": "close-up portrait in a cozy cafe, warm evening light"},
+    {"id": "upper_body-1", "category": "upper_body", "scene": "upper body photo wearing a denim jacket on a city street"},
+    {"id": "upper_body-2", "category": "upper_body", "scene": "upper body photo sitting at a desk in a bright office"},
+    {"id": "upper_body-3", "category": "upper_body", "scene": "upper body photo in a park wearing a knit sweater"},
+    {"id": "full_body-1", "category": "full_body", "scene": "full body photo walking on a beach at sunset"},
+    {"id": "full_body-2", "category": "full_body", "scene": "full body photo standing in a library aisle"},
+    {"id": "full_body-3", "category": "full_body", "scene": "full body photo on a mountain trail carrying a backpack"},
+    {"id": "profile-1", "category": "profile", "scene": "side profile portrait, head turned to the left, studio lighting"},
+    {"id": "profile-2", "category": "profile", "scene": "side profile looking out of a train window"},
+    {"id": "profile-3", "category": "profile", "scene": "looking back over the right shoulder, city street at night"},
+    {"id": "expression-1", "category": "expression", "scene": "laughing out loud, candid photo"},
+    {"id": "expression-2", "category": "expression", "scene": "surprised expression with raised eyebrows, indoor photo"},
+    {"id": "expression-3", "category": "expression", "scene": "serious thoughtful expression, black background"},
+    {"id": "style-1", "category": "style", "scene": "oil painting portrait, visible brush strokes"},
+    {"id": "style-2", "category": "style", "scene": "watercolor illustration, soft pastel colors"},
+    {"id": "style-3", "category": "style", "scene": "comic book illustration, bold ink lines"},
+    {"id": "lighting-1", "category": "lighting", "scene": "dramatic rim lighting in a dark studio"},
+    {"id": "lighting-2", "category": "lighting", "scene": "neon lights at night, blue and pink glow"},
+    {"id": "lighting-3", "category": "lighting", "scene": "overcast daylight outdoors, soft shadows"},
+    {"id": "accessories-1", "category": "accessories", "scene": "wearing round glasses and a wool scarf"},
+    {"id": "accessories-2", "category": "accessories", "scene": "wearing a wide-brimmed sun hat at the seaside"},
+    {"id": "accessories-3", "category": "accessories", "scene": "wearing headphones and a hoodie, urban background"}
+  ]
+}

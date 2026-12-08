@@ -710,7 +710,7 @@ paths:
   /api/v1/benchmarks/runs/{runId}:
     get:
       tags: [benchmarks]
-      summary: Leaderboard for one run (numbers only, no subject faces)
+      summary: Leaderboard for one run (synthetic or publicly consented subjects only)
       security: []
       parameters:
         - { name: runId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1233,39 +1233,135 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        name: { type: string, example: v1-full-2026-12-20 }
-        mode: { type: string, enum: [quick, full] }
+        name: { type: string, example: quick-2026-12-20 }
+        mode: { type: string, enum: [quick, full], description: Smoke runs are never published. }
         baseModels: { type: array, items: { $ref: '#/components/schemas/BaseModel' } }
-        subjectCount: { type: integer }
-        imageCount: { type: integer }
+        subjectCount: { type: integer, description: Public subjects in this run (synthetic or publicly consented). }
+        imageCount: { type: integer, description: 'Images in complete cells (every method ran on the same subject, prompt and seed).' }
         totalCostUsd: { $ref: '#/components/schemas/Money' }
         gitCommit: { type: string }
-        finishedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        promptSetVersion: { type: string, example: v1 }
+        subjectSet: { type: string, example: subjects-v1 }
+        subjectMode: { type: string, enum: [synthetic, F2, F1], description: 'synthetic: 4+ synthetic subjects; F2: synthetic + consented pools reported separately; F1: consented only.' }
+        costBasis: { type: string, example: local_gpu (RTX 4050 Laptop), description: 'Where the images ran; "local_gpu" means not billed.' }
+        gpuType: { type: string }
+        ciWarning: { type: [string, 'null'], enum: [few_subjects, too_few_subjects, null], description: 'few_subjects (< 8): CIs are optimistic; too_few_subjects (< 3): no CIs.' }
+        draftSettings: { type: boolean, description: 'True for quick mode (768 px, 16 steps).' }
+
+    BenchmarkCi95:
+      type: [array, 'null']
+      items: { type: number }
+      minItems: 2
+      maxItems: 2
+      description: 95 % percentile interval from a paired bootstrap that resamples whole subjects and whole prompts. Null with fewer than 3 subjects.
+
+    BenchmarkMethodRow:
+      type: object
+      properties:
+        baseModel: { $ref: '#/components/schemas/BaseModel' }
+        faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+        n: { type: integer }
+        failedCount: { type: integer }
+        failureRate: { type: [number, 'null'] }
+        identityPassRate: { type: [number, 'null'], example: 0.82, description: 'Share of ALL images whose ArcFace score against the held-out photos is >= tau (no face and failed images count as fails).' }
+        identityPassRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        identityPassRateNoCopy: { type: [number, 'null'], description: Pass rate over images that did not copy the reference pose. }
+        identityPassRateNoCopyCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        arcfaceMean: { type: [number, 'null'], description: Mean over images with a detected face only. }
+        arcfaceMeanCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        sfaceMean: { type: [number, 'null'], description: 'Second identity metric (OpenCV SFace), replaces FaceNet.' }
+        sfaceMeanCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        sfacePassRate: { type: [number, 'null'] }
+        sfacePassRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        clipMean: { type: [number, 'null'], description: '100 x max(0, cos(image, scene text)), CLIP ViT-B/32.' }
+        clipMeanCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        faceDetectRate: { type: [number, 'null'] }
+        faceDetectRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        poseCopyRate: { type: [number, 'null'], description: Share of images whose face sits on the reference keypoints with the same head angles. }
+        poseCopyRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        poseCopyRateProfile: { type: [number, 'null'], description: 'Pose-copy rate on profile prompts, where copying is a failure.' }
+        diversity: { type: [number, 'null'], description: 1 - mean pairwise CLIP image cosine across seeds; null with one seed. }
+        secondsPerImage: { type: [number, 'null'], description: Median run time (warm-up excluded). }
+        secondsPerImageP90: { type: [number, 'null'] }
+        costPerImageUsd: { $ref: '#/components/schemas/Money' }
+        copiesReference: { type: boolean, description: Pose-copy rate above prompt_only's by more than 0.30. }
+        refGap: { type: [number, 'null'], description: Mean (score vs the conditioning reference - score vs the held-out photos). }
+        floor: { type: [number, 'null'], description: Mean ArcFace of the outputs against OTHER subjects. }
+        floorFar: { type: [number, 'null'], description: 'Share of (output, other subject) pairs at or above tau.' }
+        identityLift: { type: [number, 'null'], description: arcfaceMean - floor. }
 
     BenchmarkRun:
       allOf:
         - $ref: '#/components/schemas/BenchmarkRunSummary'
         - type: object
           properties:
-            config: { type: object, description: Full run config (prompt set version, seeds, settings). }
+            variant: { type: string, enum: [public] }
+            config: { type: object, description: 'Full run config (prompt set version, seeds, settings, public subject codes).' }
+            threshold:
+              type: object
+              properties:
+                arcface: { type: number, description: 'tau, the 1 % false-match point on an out-of-pool calibration set.' }
+                arcfaceCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                sface: { type: [number, 'null'] }
+                sfaceCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                far: { type: number, example: 0.01 }
+                farObserved: { type: [number, 'null'] }
+                farObservedCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                tarCeiling: { type: [number, 'null'], description: Optimistic (genuine tiles share a render). }
+                tarCeilingCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                nImpostor: { type: integer }
+                nGenuine: { type: integer }
+                nIdentities: { type: integer }
+                provisional: { type: boolean }
+                warning: { type: boolean, description: tau may be lenient on generated images (subjectFar or floorFar above 3 %). }
+                subjectFar: { type: [number, 'null'] }
+                floorFar: { type: object, additionalProperties: { type: [number, 'null'] } }
             leaderboard:
+              type: array
+              items: { $ref: '#/components/schemas/BenchmarkMethodRow' }
+            ceiling: { type: [number, 'null'], description: 'Mean cos(reference photo, held-out centroid): what a real photo of the person scores.' }
+            pairedDiff:
               type: array
               items:
                 type: object
                 properties:
-                  baseModel: { $ref: '#/components/schemas/BaseModel' }
-                  faceMethod: { $ref: '#/components/schemas/FaceMethod' }
-                  identityPassRate: { type: number, example: 0.82, description: Share of images above the ArcFace threshold. }
-                  identityPassRateCi95: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
-                  arcfaceMean: { type: number }
-                  facenetMean: { type: number }
-                  clipMean: { type: number }
-                  faceDetectRate: { type: number }
-                  poseCopyRate: { type: number, description: Share of images whose head pose matches the input photo. }
-                  diversity: { type: number }
-                  secondsPerImage: { type: number }
-                  costPerImageUsd: { $ref: '#/components/schemas/Money' }
+                  a: { $ref: '#/components/schemas/FaceMethod' }
+                  b: { $ref: '#/components/schemas/FaceMethod' }
+                  metric: { type: string, enum: [identityPassRate, identityPassRateNoCopy, arcfaceMean, clipMean] }
+                  value: { type: [number, 'null'] }
+                  ci95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                  flags: { type: array, items: { type: string } }
+            headline: { type: [string, 'null'] }
+            rankingFlipsWithoutCopies: { type: boolean }
             byCategory:
               type: array
-              description: Same metrics split by prompt category (close-up, full body, profile, style...).
-              items: { type: object }
+              description: Same metrics split by prompt category (closeup, upper_body, full_body, profile, expression, style, lighting, accessories).
+              items:
+                type: object
+                properties:
+                  category: { type: string }
+                  ciBasis: { type: string, enum: [subjects_and_prompts, subjects_only] }
+                  leaderboard: { type: array, items: { $ref: '#/components/schemas/BenchmarkMethodRow' } }
+            pools:
+              type: array
+              items:
+                type: object
+                properties:
+                  pool: { type: string, enum: [synthetic, consented] }
+                  subjectCount: { type: integer }
+                  leaderboard: { type: array, items: { $ref: '#/components/schemas/BenchmarkMethodRow' } }
+            samples:
+              type: array
+              items:
+                type: object
+                properties:
+                  faceMethod: { type: string, description: 'A face method, or "reference" for the input photo.' }
+                  subjectCode: { type: string, example: S01 }
+                  promptId: { type: string }
+                  category: { type: string }
+                  seed: { type: integer }
+                  thumbUrl: { type: string, example: /bench/quick-2026-12-20/S01__closeup-1__sdxl__instantid__1001.webp }
+                  arcface: { type: [number, 'null'] }
+                  pass: { type: [boolean, 'null'] }
+            flags: { type: array, items: { type: string } }

@@ -3,7 +3,8 @@
  *
  * The Python GPU worker reads and writes generations, generation_images, jobs and
  * character_photos with raw SQL, so column names and CHECK constraints are part of a contract.
- * loras / eval_* tables are not created yet; generations.lora_id has no FK until loras exists.
+ * loras is not created yet; generations.lora_id has no FK until loras exists.
+ * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
  */
 import { sql } from "drizzle-orm";
 import {
@@ -332,6 +333,98 @@ export const usageEvents = pgTable(
       "usage_events_kind_check",
       sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench')`,
     ),
+  ],
+);
+
+// ------------------------------------------------------------------ test bench (M5)
+// Written only by `clipcart-bench sync` (python/bench). Local-scope subjects never get rows.
+
+export const EVAL_MODES = ["smoke", "quick", "full"] as const;
+export const EVAL_RUN_STATUSES = ["running", "paused", "done", "failed"] as const;
+
+export const evalRuns = pgTable(
+  "eval_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull().unique(),
+    mode: text("mode", { enum: EVAL_MODES }).notNull(),
+    status: text("status", { enum: EVAL_RUN_STATUSES }).notNull(),
+    gitCommit: text("git_commit").notNull(),
+    gitDirty: boolean("git_dirty").notNull().default(false),
+    promptSetVersion: text("prompt_set_version").notNull(),
+    subjectSet: text("subject_set").notNull(),
+    calibration: jsonb("calibration").notNull(),
+    config: jsonb("config").notNull(),
+    configSha256: text("config_sha256").notNull(),
+    gpuType: text("gpu_type").notNull(),
+    costBasis: text("cost_basis").notNull(),
+    imageCount: integer("image_count").notNull().default(0),
+    failedCount: integer("failed_count").notNull().default(0),
+    totalCostUsd: numeric("total_cost_usd", { precision: 10, scale: 4 }).notNull().default("0"),
+    summary: jsonb("summary"),
+    published: boolean("published").notNull().default(false),
+    publishedAt: tz("published_at"),
+    notes: text("notes"),
+    startedAt: tz("started_at").notNull().defaultNow(),
+    finishedAt: tz("finished_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("eval_runs_published_idx").on(t.finishedAt.desc()).where(sql`published`),
+    check("eval_runs_mode_check", sql`${t.mode} IN ('smoke','quick','full')`),
+    check("eval_runs_status_check", sql`${t.status} IN ('running','paused','done','failed')`),
+    check(
+      "eval_runs_publish_check",
+      sql`NOT ${t.published} OR (${t.mode} <> 'smoke' AND ${t.status} = 'done' AND ${t.summary} IS NOT NULL AND NOT ${t.gitDirty})`,
+    ),
+  ],
+);
+
+export const evalResults = pgTable(
+  "eval_results",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => evalRuns.id, { onDelete: "cascade" }),
+    subjectCode: text("subject_code").notNull(),
+    subjectKind: text("subject_kind").notNull(),
+    promptId: text("prompt_id").notNull(),
+    promptCategory: text("prompt_category").notNull(),
+    baseModel: text("base_model").notNull(),
+    faceMethod: text("face_method").notNull(),
+    seed: bigint("seed", { mode: "number" }).notNull(),
+    status: text("status").notNull(),
+    errorCode: text("error_code"),
+    storageKey: text("storage_key"), // null for failed rows and public-numbers-only subjects
+    thumbKey: text("thumb_key"),
+    faceDetected: boolean("face_detected").notNull().default(false),
+    identityPass: boolean("identity_pass").notNull().default(false),
+    arcfaceScore: real("arcface_score"),
+    arcfaceRefScore: real("arcface_ref_score"),
+    sfaceScore: real("sface_score"),
+    clipScore: real("clip_score"),
+    facePose: jsonb("face_pose"),
+    kpsDist: real("kps_dist"),
+    poseCopy: boolean("pose_copy"),
+    runMs: integer("run_ms").notNull(),
+    costUsd: numeric("cost_usd", { precision: 10, scale: 6 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("eval_results_run_cell_key").on(
+      t.runId,
+      t.subjectCode,
+      t.promptId,
+      t.baseModel,
+      t.faceMethod,
+      t.seed,
+    ),
+    index("eval_results_run_idx").on(t.runId, t.faceMethod),
+    check("eval_results_subject_code_check", sql`${t.subjectCode} ~ '^S[0-9]{2,3}$'`),
+    check("eval_results_subject_kind_check", sql`${t.subjectKind} IN ('synthetic','consented')`),
+    check("eval_results_status_check", sql`${t.status} IN ('succeeded','failed')`),
   ],
 );
 
