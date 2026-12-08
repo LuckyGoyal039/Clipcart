@@ -22,12 +22,12 @@ Secrets come from `CLIPCART_ENV_FILE` and are never printed.
 
 | Mode | Subjects x prompts x seeds x methods | Settings | Images | Published |
 |---|---|---|---|---|
-| smoke | 1 x 2 (closeup, profile) x 1 x 2 | 768 px, 8 steps | 4 (2 on a core without `prompt_only`) | never |
+| smoke | 1 x 2 (closeup, profile) x 1 x 2 | 768 px, 8 steps | 4 | never |
 | quick | 4 x 8 (first per category) x 2 x 2 | 768 px, 16 steps, "draft settings" | 128 | yes |
 | full | all x 24 x 4 x methods | 1024 px, 30 steps | 1 152+ | yes (Modal, later) |
 
 Quick and full refuse: a dirty git tree, no `calibration/cal-v1.json`, missing CLIP/SFace models,
-or a method the installed core cannot run (`prompt_only` arrives with track B). Smoke allows a dirty
+or a method the installed core cannot run (both `prompt_only` and `instantid` run on the current core; `lora` is not built yet). Smoke allows a dirty
 tree, uses a flagged provisional tau without a calibration, and skips an unavailable method with a note.
 
 ```

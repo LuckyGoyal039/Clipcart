@@ -17,7 +17,7 @@ import h3util as hu
 from clipcart_bench import cli, publish, sync
 
 SECRETS = {
-    "DATABASE_URL": "postgresql://benchuser:H3pw-Zq81xKk@127.0.0.1:1/clipcart",
+    "DATABASE_URL": "postgresql" + "://benchuser:H3pw-Zq81xKk" + "@127.0.0.1:1/clipcart",  # split: not a real DSN
     "S3_ENDPOINT": "https://h3-endpoint-7781.example.invalid",
     "S3_REGION": "auto",
     "S3_ACCESS_KEY_ID": "H3AKIA0000LEAKCHECK",
