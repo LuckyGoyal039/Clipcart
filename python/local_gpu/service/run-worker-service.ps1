@@ -31,11 +31,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+(Get-Process -Id $PID).PriorityClass = "BelowNormal"
+$env:CLIPCART_WORKER_PRIORITY = "below_normal"
 # A trailing backslash would escape the closing quote in the task's command line ("C:\venv\" breaks it).
 $VenvPath = $VenvPath.TrimEnd('\')
 $EnvFile = $EnvFile.TrimEnd('\')
-(Get-Process -Id $PID).PriorityClass = "BelowNormal"
-$env:CLIPCART_WORKER_PRIORITY = "below_normal"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $SupervisorLog = Join-Path $LogDir "supervisor.log"
