@@ -1,0 +1,199 @@
+/*
+ * ClipCart scales: type, spacing, radius, shadow, easing, animation (Tailwind @theme namespaces),
+ * plus z-index and durations, which Tailwind v4 has no @theme namespace for. Those two live as
+ * plain custom properties on :root with one explicit @utility each (`z-modal`, `duration-base`);
+ * the arbitrary form `z-(--z-modal)` works too.
+ *
+ * Everything here is ADDED next to Tailwind's defaults (no default is overridden), so importing
+ * this file into the app later cannot change how existing pages look.
+ */
+@theme {
+  /* type: text-display / h1 / h2 / h3 / body / caption / label */
+  --text-display: 3rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 650;
+  --text-h1: 2rem;
+  --text-h1--line-height: 1.15;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h1--font-weight: 600;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.25;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h2--font-weight: 600;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.35;
+  --text-h3--font-weight: 600;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.6;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.45;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0.06em;
+  --text-label--font-weight: 500;
+  --font-weight-display: 650;
+
+  /* spacing: Tailwind's 4px base (--spacing: 0.25rem) plus two layout names */
+  --spacing-page-x: 1.5rem;
+  --spacing-section: 4rem;
+
+  /* radius by role (Tailwind's rounded-sm … rounded-3xl stay as they are) */
+  --radius-chip: 0.5rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+  --radius-panel: 1.5rem;
+  --radius-pill: 9999px;
+
+  /* elevation */
+  --shadow-card: 0 1px 2px rgb(21 20 26 / 0.04), 0 1px 1px rgb(21 20 26 / 0.03);
+  --shadow-raised: 0 4px 12px -4px rgb(21 20 26 / 0.12), 0 2px 4px -2px rgb(21 20 26 / 0.08);
+  --shadow-overlay: 0 16px 40px -12px rgb(0 0 0 / 0.28), 0 4px 12px -4px rgb(0 0 0 / 0.12);
+
+  /* easing */
+  --ease-standard: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-emphasized: cubic-bezier(0.3, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* animation (the first four match globals.css) */
+  --animate-shimmer: shimmer 2.2s linear infinite;
+  --animate-fade-up: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-reveal: reveal 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-glow: glow 3s ease-in-out infinite;
+  --animate-fade-in: fade-in 160ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-pop-in: pop-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-slide-in-right: slide-in-right 240ms cubic-bezier(0.3, 0, 0, 1) both;
+  --animate-slide-in-left: slide-in-left 240ms cubic-bezier(0.3, 0, 0, 1) both;
+  --animate-slide-in-bottom: slide-in-bottom 240ms cubic-bezier(0.3, 0, 0, 1) both;
+  --animate-indeterminate: indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes reveal {
+    from { opacity: 0.2; filter: blur(24px) saturate(0.6); transform: scale(1.02); }
+    to { opacity: 1; filter: blur(0) saturate(1); transform: scale(1); }
+  }
+  @keyframes glow {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.9; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes slide-in-right {
+    from { transform: translateX(100%); }
+    to { transform: none; }
+  }
+  @keyframes slide-in-left {
+    from { transform: translateX(-100%); }
+    to { transform: none; }
+  }
+  @keyframes slide-in-bottom {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+  }
+  @keyframes indeterminate {
+    0% { transform: translateX(-100%) scaleX(0.4); }
+    100% { transform: translateX(250%) scaleX(0.4); }
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --shadow-accent: var(--accent-shadow);
+}
+
+:root {
+  /* stacking order, low to high */
+  --z-base: 0;
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-header: 30;
+  --z-dropdown: 40;
+  --z-overlay: 50;
+  --z-modal: 60;
+  --z-popover: 70;
+  --z-toast: 80;
+  --z-tooltip: 90;
+
+  /* durations */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 400ms;
+}
+
+@utility z-base { z-index: var(--z-base); }
+@utility z-raised { z-index: var(--z-raised); }
+@utility z-sticky { z-index: var(--z-sticky); }
+@utility z-header { z-index: var(--z-header); }
+@utility z-dropdown { z-index: var(--z-dropdown); }
+@utility z-overlay { z-index: var(--z-overlay); }
+@utility z-modal { z-index: var(--z-modal); }
+@utility z-popover { z-index: var(--z-popover); }
+@utility z-toast { z-index: var(--z-toast); }
+@utility z-tooltip { z-index: var(--z-tooltip); }
+@utility duration-fast { transition-duration: var(--duration-fast); }
+@utility duration-base { transition-duration: var(--duration-base); }
+@utility duration-slow { transition-duration: var(--duration-slow); }
+
+/* A 2px outline (not a box-shadow ring) so it survives Windows forced-colours mode. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Same ring, drawn when a child has focus (for wrappers around a native control). */
+@utility focus-ring-within {
+  &:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Loading placeholder sweep (the design-system twin of globals.css `.shimmer`). */
+@utility shimmer-surface {
+  background: linear-gradient(100deg, var(--shimmer-base) 20%, var(--shimmer-hi) 40%, var(--shimmer-base) 60%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+
+/*
+ * Reduced motion. Deliberately NOT inside a cascade layer: the :root values above are unlayered,
+ * and an unlayered rule always beats a layered one, so a layered override would never apply.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+  .animate-shimmer,
+  .animate-reveal,
+  .animate-glow,
+  .animate-indeterminate,
+  .shimmer-surface {
+    animation: none !important;
+  }
+  .animate-fade-in,
+  .animate-pop-in,
+  .animate-slide-in-right,
+  .animate-slide-in-left,
+  .animate-slide-in-bottom,
+  .animate-fade-up {
+    animation-duration: 1ms !important;
+  }
+}

@@ -23,7 +23,9 @@ export default function config(phase: string): NextConfig {
   loadEnvFile();
   // Refuse to start (dev / next start) when a secret is missing. Not during `next build`:
   // build machines such as Vercel have no runtime secrets; env() still throws on first use.
-  if (phase !== PHASE_PRODUCTION_BUILD) assertEnv();
+  // Storybook and its Vitest runner load this config too; they render components only and set
+  // CLIPCART_STORYBOOK=1 (with a missing env file) so no secret is needed or read.
+  if (phase !== PHASE_PRODUCTION_BUILD && process.env.CLIPCART_STORYBOOK !== "1") assertEnv();
   // Google sign-in is optional, but half of it set is a mistake: fail the build early (names only, no values).
   if (phase === PHASE_PRODUCTION_BUILD) {
     const bad = parseGoogleEnv(process.env);
