@@ -117,10 +117,16 @@ def test_ledger_sum_equals_generation_cost_and_job_result(scratch):
     # attempt 2: success
     job2 = repo.claim()
     gen = repo.load_generation(gid)
-    image = {"position": 0, "seed": 1, "storage_key": "k", "thumb_key": "t", "width": 8, "height": 8,
-             "face_detected": True, "arcface_score": 0.5}
+    # multi-image interface: each image is saved under the lock (heartbeat), then one finish for the job
+    before = _job(conn, jid)["locked_at"]
+    for pos in range(2):
+        repo.save_image(job2, gid, {"position": pos, "seed": 1 + pos, "storage_key": f"k{pos}", "thumb_key": f"t{pos}",
+                                    "width": 8, "height": 8, "face_detected": True, "arcface_score": 0.5})
+    assert _job(conn, jid)["locked_at"] >= before
+    assert conn.execute("SELECT count(*) AS n FROM usage_events WHERE job_id = %s", (jid,)).fetchone()["n"] == 1
     stats = {"runMs": 5, "coldStartMs": 0, "gpuType": "A10", "jobResult": {"generationId": gid}}
-    repo.finish_success(job2, gen, image, stats)
+    repo.finish_success(job2, gen, stats)
+    assert conn.execute("SELECT count(*) AS n FROM generation_images WHERE generation_id = %s", (gid,)).fetchone()["n"] == 2
     rows = conn.execute("SELECT * FROM usage_events WHERE job_id = %s ORDER BY id", (jid,)).fetchall()
     assert len(rows) == 2 and all(r["kind"] == "generate" and r["user_id"] == uid and r["gpu_type"] == "A10" for r in rows)
     assert rows[0]["gpu_seconds"] >= Decimal("12")  # load seconds on the first attempt only
@@ -202,4 +208,39 @@ def test_requeue_modal_releases_and_never_fails(scratch):
     assert _gen(conn, g1)["status"] == "queued"
     assert _job(conn, lap)["status"] == "running"
     assert re.search(r"requeued 1 job", out.getvalue())
+    conn.close()
+
+
+def test_partial_finish_and_lost_lock_on_save_image(scratch):
+    """B's partial rule (succeeded with an error, job done) is a terminal state: cost set from the ledger.
+    A save_image that finds the lock gone (job canceled meanwhile) charges the attempt once and re-raises."""
+    from clipcart_local.db import LostLock
+    from clipcart_local.policy import Failure
+
+    from clipcart_worker.cloud.ledger_repo import CloudRepo
+
+    conn = scratch["connect"]()
+    _clear_queue(conn)
+    _, gid, jid = _seed(conn)
+    repo = CloudRepo(conn, worker_id="modal:it:4")
+    job = repo.claim()
+    repo.save_image(job, gid, {"position": 0, "seed": 1, "storage_key": "pk0", "thumb_key": "pt0", "width": 8,
+                               "height": 8, "face_detected": True, "arcface_score": None})
+    partial = Failure("INTERNAL", "unexpected_local", "Made 1 of 2 images.", False)
+    repo.finish_success(job, repo.load_generation(gid), {"runMs": 1, "coldStartMs": 0, "gpuType": "A10",
+                                                         "jobResult": {"generationId": gid}}, partial)
+    g, j = _gen(conn, gid), _job(conn, jid)
+    assert j["status"] == "done" and g["status"] == "succeeded" and g["error_code"] == "INTERNAL"
+    ledger = conn.execute("SELECT sum(cost_usd) AS s, count(*) AS n FROM usage_events WHERE job_id = %s", (jid,)).fetchone()
+    assert ledger["n"] == 1 and g["cost_usd"] == ledger["s"] and Decimal(j["result"]["costUsd"]) == ledger["s"]
+
+    _, gid2, jid2 = _seed(conn)
+    job2 = repo.claim()
+    assert str(job2["id"]) == jid2
+    conn.execute("UPDATE jobs SET status = 'failed', locked_by = NULL WHERE id = %s", (jid2,))  # canceled meanwhile
+    with pytest.raises(LostLock):
+        repo.save_image(job2, gid2, {"position": 0, "seed": 1, "storage_key": "lk0", "thumb_key": "lt0", "width": 8,
+                                     "height": 8, "face_detected": True, "arcface_score": None})
+    n = conn.execute("SELECT count(*) AS n FROM usage_events WHERE job_id = %s", (jid2,)).fetchone()["n"]
+    assert n == 1
     conn.close()

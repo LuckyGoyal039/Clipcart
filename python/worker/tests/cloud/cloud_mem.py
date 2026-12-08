@@ -193,14 +193,28 @@ class MemPg(QueueOps):
             raise LostLock(job["id"])
         return j
 
-    def finish_success(self, job, gen, image, stats) -> bool:
+    def saved_images(self, gid: Any) -> dict[int, dict[str, Any]]:
+        return {pos: dict(row) for (g, pos), row in sorted(self.db.images.items()) if g == str(gid)}
+
+    def save_image(self, job, generation_id, image) -> None:
+        """Same rules as PgRepo.save_image: lock check + heartbeat (locked_at) + upsert, in one transaction."""
         with self.conn.transaction():
             j = self._own(job)
-            j.update(status="done", result=copy.deepcopy(stats["jobResult"]), last_error=None)
-            self.db.images[(str(gen["id"]), image["position"])] = dict(image)
+            j["locked_at"] = self._now()
+            j["heartbeats"] = j.get("heartbeats", 0) + 1
+            if str(generation_id) not in self.db.generations:
+                raise LostLock(job["id"])  # the generation was deleted while it ran (FK violation in SQL)
+            self.db.images[(str(generation_id), image["position"])] = dict(image)
+
+    def finish_success(self, job, gen, stats, partial: Failure | None = None) -> bool:
+        with self.conn.transaction():
+            j = self._own(job)
+            j.update(status="done", result=copy.deepcopy(stats["jobResult"]),
+                     last_error=partial.last_error if partial else None)
             self.db.generations[str(gen["id"])].update(
                 status="succeeded", stage="done", progress=100, run_ms=stats["runMs"],
-                cold_start_ms=stats["coldStartMs"], gpu_type=stats["gpuType"], cost_usd=Decimal(0))
+                cold_start_ms=stats["coldStartMs"], gpu_type=stats["gpuType"], cost_usd=Decimal(0),
+                error_code=partial.code if partial else None, error_message=partial.message if partial else None)
         return True
 
     def finish_failure(self, job, generation_id, failure: Failure, retry_delay: timedelta | None) -> str:

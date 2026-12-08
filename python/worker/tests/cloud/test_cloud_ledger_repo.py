@@ -49,12 +49,15 @@ def _inserts(conn):
     return [e for e in conn.log if e["sql"] is ledger_repo.INSERT_USAGE_SQL]
 
 
+IMAGE = {"position": 0, "seed": 1, "storage_key": "k", "thumb_key": "t", "width": 1, "height": 1,
+         "face_detected": True, "arcface_score": 0.5}
+
+
 def _gen_args():
+    """PgRepo.finish_success(job, gen, stats, partial=None): images are saved before, one by one (save_image)."""
     gen = {"id": GID, "user_id": "u1"}
-    image = {"position": 0, "seed": 1, "storage_key": "k", "thumb_key": "t", "width": 1, "height": 1,
-             "face_detected": True, "arcface_score": 0.5}
     stats = {"runMs": 1, "coldStartMs": 0, "gpuType": GPU, "jobResult": {"generationId": GID}}
-    return gen, image, stats
+    return gen, stats
 
 
 def test_worker_id_prefix(monkeypatch):
@@ -217,9 +220,9 @@ def test_empty_claim_sets_last_claim_empty():
 
 
 def test_overrides_pass_through_and_exist_on_pgrepo():
-    for name in ("claim", "finish_success", "finish_failure", "finish_skipped", "release"):
+    for name in ("claim", "finish_success", "finish_failure", "finish_skipped", "release", "save_image"):
         assert callable(getattr(PgRepo, name)), name
-    for name in ("finish_success", "finish_failure", "finish_skipped", "release"):
+    for name in ("finish_success", "finish_failure", "finish_skipped", "release", "save_image"):
         params = list(inspect.signature(getattr(PgRepo, name)).parameters)
         assert params[:2] == ["self", "job"], name
         sig = inspect.signature(getattr(CloudRepo, name))
@@ -262,3 +265,72 @@ def test_queue_ops_sql_shapes():
     stale = conn.matching("UPDATE jobs SET")[-1]
     assert stale["params"]["prefix"] == "modal:%" and stale["params"]["age"] == timedelta(seconds=STALE_AFTER_S)
     assert "type = 'generate'" in stale["sql"]
+
+
+# ------------------------------------------------------------------ multi-image (track B interface)
+@pytest.fixture
+def fake_psycopg(monkeypatch):
+    """PgRepo.save_image imports psycopg for its FK error class; the workspace venv has no psycopg."""
+    import sys
+    from types import ModuleType
+
+    mod = ModuleType("psycopg")
+    errors = ModuleType("psycopg.errors")
+
+    class ForeignKeyViolation(Exception):
+        pass
+
+    errors.ForeignKeyViolation = ForeignKeyViolation
+    mod.errors = errors
+    monkeypatch.setitem(sys.modules, "psycopg", mod)
+    monkeypatch.setitem(sys.modules, "psycopg.errors", errors)
+    return mod
+
+
+def test_save_image_is_a_heartbeat_not_a_charge(fake_psycopg):
+    repo, conn, clock = make()
+    repo.pending_load_s = 9.0
+    job = repo.claim()
+    for pos in range(4):
+        clock.advance(10)
+        repo.save_image(job, GID, {**IMAGE, "position": pos})
+    assert _inserts(conn) == [] and repo.current_job is not None and repo.pending_load_s == 9.0
+    assert len(conn.matching("UPDATE jobs SET locked_at = now()")) == 4
+    repo.finish_success(job, *_gen_args())
+    ins = _inserts(conn)
+    assert len(ins) == 1 and ins[0]["params"]["secs"] == Decimal("49.000")  # 4 images x 10 s + load, once
+
+
+def test_save_image_lost_lock_charges_alone_once_and_reraises(fake_psycopg):
+    def script(sql, params):
+        if sql is local_db.CLAIM_SQL:
+            return FakeCursor([_job()])
+        if sql.startswith("UPDATE jobs SET locked_at = now()"):
+            return FakeCursor([], rowcount=0)
+        return None
+
+    conn = FakeConn(script)
+    clock = FakeClock(0)
+    repo = CloudRepo(conn, clock=clock)
+    job = repo.claim()
+    clock.advance(12)
+    with pytest.raises(LostLock):
+        repo.save_image(job, GID, IMAGE)
+    ins = _inserts(conn)
+    assert len(ins) == 1 and ins[0]["params"]["secs"] == Decimal("12.000") and ins[0]["tx"] != 0
+    with pytest.raises(LostLock):
+        repo.save_image(job, GID, IMAGE)  # the same attempt is never charged twice
+    assert len(_inserts(conn)) == 1
+
+
+def test_partial_success_is_terminal_and_sets_the_cost():
+    repo, conn, clock = make()
+    job = repo.claim()
+    clock.advance(30)
+    partial = Failure("GPU_OUT_OF_MEMORY", "cuda_oom", "Made 2 of 4 images.", False)
+    assert repo.finish_success(job, *_gen_args(), partial) is True
+    done = conn.matching("UPDATE jobs SET status = 'done'")[0]
+    assert done["params"][1] == partial.last_error  # B's partial rule is passed through untouched
+    costs_ = [e for e in conn.log if e["sql"] in (ledger_repo.SET_GENERATION_COST_SQL, ledger_repo.SET_JOB_RESULT_COST_SQL)]
+    assert len(costs_) == 2 and all(e["tx"] == done["tx"] for e in costs_)
+
