@@ -1,0 +1,19 @@
+import type { Preview } from "@storybook/nextjs-vite";
+import { withThemeByClassName } from "@storybook/addon-themes";
+import "./preview.css";
+
+const preview: Preview = {
+  // Same mechanism as production: the theme is the `dark` class on <html>.
+  decorators: [withThemeByClassName({ themes: { light: "", dark: "dark" }, defaultTheme: "light", parentSelector: "html" })],
+  parameters: {
+    // Every story is an axe check; a violation fails `pnpm test:sb` (and `sb-dark`).
+    a11y: { test: "error" },
+    nextjs: { appDirectory: true },
+    layout: "padded",
+    controls: { matchers: { color: /(background|color)$/i, date: /Date$/i } },
+    options: { storySort: { order: ["Tokens", "Actions", "Inputs", "Overlays", "Display", "Data", "Feedback", "Layout"] } },
+  },
+  tags: ["autodocs"],
+};
+
+export default preview;
