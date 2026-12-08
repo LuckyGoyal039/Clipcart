@@ -42,9 +42,13 @@ export class FakeAnalyzer {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const claimed = await this.sql.begin(async (tx) => {
+        // Same serialization and per-character rule as the worker's claim (clipcart_local/db.py).
+        await tx`select pg_advisory_xact_lock(hashtext('analyze-claim'))`;
         const [job] = await tx<{ id: string }[]>`
-          select id from jobs
+          select id from jobs j
            where type = 'analyze_photos' and status = 'waiting' and payload->>'characterId' = ${characterId}
+             and not exists (select 1 from jobs r where r.type = 'analyze_photos' and r.status = 'running'
+                              and r.payload->>'characterId' = ${characterId})
            order by created_at for update skip locked limit 1`;
         if (!job) return null;
         await tx`update jobs set status = 'running', locked_by = ${FAKE_WORKER}, locked_at = now(), attempts = attempts + 1
@@ -95,6 +99,14 @@ export class FakeAnalyzer {
       await tx`update jobs set status = 'done', finished_at = now(), result = ${tx.json({ fake: true })}
                where id = ${claim.jobId} and locked_by = ${FAKE_WORKER}`;
     });
+  }
+
+  /** What the worker leaves after a FINAL failure: job failed, photo back to `uploaded` with analysis.error. */
+  async failCheck(characterId: string, photoId: string, code: string) {
+    await this.sql`update jobs set status = 'failed', last_error = ${code}, finished_at = now()
+                   where type = 'analyze_photos' and status in ('waiting', 'running') and payload->>'characterId' = ${characterId}`;
+    await this.sql`update character_photos set status = 'uploaded', reject_reason = null,
+                   analysis = ${this.sql.json({ v: "a1", error: code })} where id = ${photoId}`;
   }
 
   async jobsFor(characterId: string): Promise<{ id: string; status: string }[]> {

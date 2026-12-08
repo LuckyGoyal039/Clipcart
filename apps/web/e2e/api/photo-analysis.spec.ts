@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import postgres from "postgres";
+import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers, testEmail } from "../support/cleanup";
 import { FakeAnalyzer, noFacePng, waitForCharacterChecks, type Claim, type Outcome, type PhotoRow } from "../support/fake-analyzer";
 import { FIXTURE } from "../support/flow";
@@ -19,6 +21,7 @@ const emailB = testEmail("pa-api-b-");
 let a: APIRequestContext;
 let b: APIRequestContext;
 let fake: FakeAnalyzer;
+let db: postgres.Sql;
 const webp = fs.readFileSync(FIXTURE);
 const png = fs.readFileSync(noFacePng());
 
@@ -94,9 +97,12 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   await signUp(a, emailA);
   await signUp(b, emailB);
   fake = new FakeAnalyzer();
+  loadEnvFile();
+  db = postgres(process.env.DATABASE_URL!, { prepare: false, max: 3, onnotice: () => {} });
 });
 
 test.afterAll(async () => {
+  await db?.end();
   await fake?.close();
   await a?.dispose();
   await b?.dispose();
@@ -236,5 +242,121 @@ test("another user's photos are a 404", async () => {
   }
   const mine = await photos(a, charId);
   expect(mine.map((p) => p.id)).toEqual(ids);
+  await settle(charId, await fake.claim(charId));
+});
+
+// ---------------------------------------------------------------- regressions (hostile round 1)
+const waitingJobs = async (charId: string) => (await fake.jobsFor(charId)).filter((j) => j.status === "waiting");
+
+test("re-check of a photo whose check failed clears analysisError; failed photos are not 'analyzing'", async () => {
+  const charId = await newCharacter(a, "PA failed check");
+  const { ids } = await upload(a, charId, [{ data: webp, type: "image/webp" }]);
+  // What the worker leaves after a final failure (reset_analyzing): uploaded + analysis.error, job failed.
+  await db`update jobs set status = 'failed', finished_at = now() where type = 'analyze_photos' and payload->>'characterId' = ${charId}`;
+  await db`update character_photos set status = 'uploaded', analysis = ${db.json({ v: "a1", error: "STORAGE_ERROR" })} where id = ${ids[0]}`;
+  expect((await photos(a, charId))[0]).toMatchObject({ status: "uploaded" });
+  const c = await (await a.get(`/api/v1/characters/${charId}`)).json();
+  expect(c.photos).toMatchObject({ analyzing: 0, failed: 1 });
+  expect(c.readiness.state).toBe("needs_photos");
+  const gen = await generate(a, charId);
+  expect(gen.status()).toBe(409);
+  expect((await gen.json()).code).toBe("NOT_ENOUGH_PHOTOS");
+
+  const res = await a.post(`/api/v1/characters/${charId}/photos/analyze`, { data: { photoIds: [ids[0]] } });
+  expect(res.status()).toBe(202);
+  const p = (await res.json()).photos[0];
+  expect(p.analysisError).toBeNull();
+  expect(p.status).toMatch(/^(uploaded|analyzing)$/);
+  expect((await (await a.get(`/api/v1/characters/${charId}`)).json()).photos.failed).toBe(0);
+  await settle(charId, await fake.claim(charId));
+});
+
+test("a new upload while a worker claims the waiting job is queued again, never left without a check", async () => {
+  const charId = await newCharacter(a, "PA claim race");
+  const first = await upload(a, charId, [{ data: png, type: "image/png" }]);
+  const tickets = await a.post(`/api/v1/characters/${charId}/photos/uploads`, {
+    data: { files: [{ fileName: "second", contentType: "image/png", sizeBytes: png.length }] },
+  });
+  const [ticket] = (await tickets.json()).uploads as { photoId: string; uploadUrl: string; headers: Record<string, string> }[];
+  expect((await a.fetch(ticket.uploadUrl, { method: "PUT", data: png, headers: ticket.headers })).ok()).toBeTruthy();
+
+  const worker = await db.reserve();
+  try {
+    await worker`begin`;
+    // The worker's claim of the waiting job: row locked, not committed yet.
+    await worker`update jobs set status = 'running', locked_by = 'e2e-claim-race', locked_at = now() where id = ${first.body.jobId}`;
+    const pending = a.post(`/api/v1/characters/${charId}/photos/complete`, { data: { photoIds: [ticket.photoId] } });
+    let blocked = false;
+    for (let i = 0; i < 60 && !blocked; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      const [w] = await db<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+        where wait_event_type = 'Lock' and query ilike 'update "jobs"%' and query ilike '%run_after%'`;
+      blocked = w.n > 0;
+    }
+    expect(blocked, "the web's job update never waited on the claimed row").toBe(true);
+    await worker`update character_photos set status = 'analyzing' where character_id = ${charId} and status in ('uploaded', 'analyzing')`;
+    await worker`commit`;
+    const res = await pending;
+    expect(res.status()).toBe(202);
+    expect((await res.json()).jobId).not.toBe(first.body.jobId);
+  } finally {
+    await worker`rollback`.catch(() => {});
+    worker.release();
+  }
+  const [second] = await db<{ status: string }[]>`select status from character_photos where id = ${ticket.photoId}`;
+  expect(second.status).toBe("uploaded");
+  const waiting = await waitingJobs(charId);
+  expect(waiting).toHaveLength(1);
+  // Let the "worker" finish its job, then the new one.
+  await db`update character_photos set status = 'rejected', reject_reason = 'no_face', analysis = ${db.json({ v: "e2e", qualityReject: "no_face" })}
+           where character_id = ${charId} and status = 'analyzing'`;
+  await db`update jobs set status = 'done', finished_at = now() where id = ${first.body.jobId}`;
+  await settle(charId, await fake.claim(charId));
+});
+
+test("parallel re-analyze requests on many characters respect the per-user cap of 3", async ({ playwright, baseURL }) => {
+  const email = testEmail("pa-api-cap-");
+  const ctx = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } });
+  try {
+    await signUp(ctx, email);
+    const chars: string[] = [];
+    for (let i = 0; i < 8; i++) chars.push(await newCharacter(ctx, `Cap ${i}`));
+    const res = await Promise.all(chars.map((c) => ctx.post(`/api/v1/characters/${c}/photos/analyze`)));
+    const ok = res.filter((r) => r.status() === 202).length;
+    const limited = res.filter((r) => r.status() === 429).length;
+    expect(ok + limited).toBe(8);
+    expect(ok).toBeLessThanOrEqual(3);
+    const [w] = await db<{ n: number }[]>`select count(*)::int as n from jobs where type = 'analyze_photos' and status = 'waiting'
+      and payload->>'characterId' in ${db(chars)}`;
+    expect(w.n).toBeLessThanOrEqual(3);
+  } finally {
+    await ctx.dispose();
+    await deleteTestUsers([email]);
+  }
+});
+
+test("a merged job keeps only live photo ids and at most 100 of them", async () => {
+  const charId = await newCharacter(a, "PA merged ids");
+  const { ids, body } = await upload(a, charId, [{ data: webp, type: "image/webp" }]);
+  // An old payload full of ids (deleted photos, earlier merges).
+  const junk = Array.from({ length: 150 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  await db`update jobs set payload = ${db.json({ characterId: charId, reason: "upload", photoIds: junk })} where id = ${body.jobId}`;
+  const res = await a.post(`/api/v1/characters/${charId}/photos/analyze`, { data: { photoIds: [ids[0]] } });
+  expect(res.status()).toBe(202);
+  const jobId = (await res.json()).jobId;
+  const [job] = await db<{ payload: { photoIds?: string[] } }[]>`select payload from jobs where id = ${jobId}`;
+  expect(job.payload.photoIds).toEqual([ids[0]]);
+  await settle(charId, await fake.claim(charId));
+});
+
+test("photo ids are case-insensitive on complete and analyze", async () => {
+  const charId = await newCharacter(a, "PA id case");
+  const { ids } = await upload(a, charId, [{ data: webp, type: "image/webp" }]);
+  const both = [ids[0], ids[0].toUpperCase()];
+  const done = await a.post(`/api/v1/characters/${charId}/photos/complete`, { data: { photoIds: both } });
+  expect(done.status()).toBe(202);
+  expect((await done.json()).photos).toHaveLength(1);
+  const again = await a.post(`/api/v1/characters/${charId}/photos/analyze`, { data: { photoIds: both } });
+  expect(again.status()).toBe(202);
   await settle(charId, await fake.claim(charId));
 });

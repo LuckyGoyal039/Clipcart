@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { deleteTestUsers, testEmail } from "./support/cleanup";
 import { FIXTURE, signUp } from "./support/flow";
@@ -148,3 +149,78 @@ for (const theme of ["light", "dark"] as const) {
     });
   });
 }
+
+// ---------------------------------------------------------------- regressions (hostile round 1)
+test.describe("photo analysis regressions", () => {
+  const email = testEmail("pa-reg-");
+  let fake: FakeAnalyzer;
+  test.beforeAll(() => {
+    fake = new FakeAnalyzer();
+  });
+  test.afterAll(async () => {
+    await fake?.close();
+    await deleteTestUsers([email]);
+  });
+
+  /** A character with fixture A uploaded through the API (its check is queued, not settled). */
+  async function characterWithA(page: Page, name: string) {
+    const res = await page.request.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } });
+    expect(res.status()).toBe(201);
+    const id = (await res.json()).id as string;
+    const data = fs.readFileSync(FIXTURE);
+    const t = await page.request.post(`/api/v1/characters/${id}/photos/uploads`, {
+      data: { files: [{ fileName: "a.webp", contentType: "image/webp", sizeBytes: data.length }] },
+    });
+    const [u] = (await t.json()).uploads as { photoId: string; uploadUrl: string; headers: Record<string, string> }[];
+    expect((await page.request.fetch(u.uploadUrl, { method: "PUT", data, headers: u.headers })).ok()).toBeTruthy();
+    expect((await page.request.post(`/api/v1/characters/${id}/photos/complete`, { data: { photoIds: [u.photoId] } })).status()).toBe(202);
+    return { id, photoId: u.photoId };
+  }
+
+  test("the header refreshes when the verdict lands between the character load and the photo-list load", async ({ page }) => {
+    test.setTimeout(180_000);
+    await signUp(page, email);
+    const c = await characterWithA(page, "Race header");
+    const claim = await fake.claim(c.id);
+    let held = false;
+    await page.route(/\/api\/v1\/characters\/[0-9a-f-]{36}\/photos$/, async (route) => {
+      if (route.request().method() === "GET" && !held) {
+        held = true;
+        await fake.release(claim); // the header already said "analyzing"; the verdict lands now
+      }
+      return route.continue();
+    });
+    await page.goto(`/characters/${c.id}`);
+    await expect(page.getByTestId("photo-status")).toHaveText("OK");
+    await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    await page.getByTestId("prompt-input").fill("studio portrait");
+    await expect(page.getByTestId("generate-button")).toBeEnabled();
+  });
+
+  test("re-check of a failed check goes back to Queued and polls to the verdict; the header never spins for it", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto("/sign-in");
+    await page.getByTestId("auth-email").fill(email);
+    await page.getByTestId("auth-password").fill("password123");
+    await page.getByTestId("auth-submit").click();
+    await page.waitForURL("**/create", { timeout: 30_000 });
+    const c = await characterWithA(page, "Failed check");
+    await fake.failCheck(c.id, c.photoId, "STORAGE_ERROR");
+    await page.goto(`/characters/${c.id}`);
+    const badge = page.getByTestId("photo-status");
+    await expect(badge).toHaveText("Check failed");
+    await expect(page.getByTestId("readiness-state").locator("svg.animate-spin")).toHaveCount(0);
+    await expect(page.getByTestId("readiness-state")).not.toHaveText(/Checking/);
+
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/photos/analyze") && r.request().method() === "POST"),
+      page.getByTestId("photo-recheck").click(),
+    ]);
+    const claim = await fake.claim(c.id);
+    if (!claim.realWorker) await expect(badge).toHaveText(/Queued|Checking/);
+    await expect(badge).not.toHaveAttribute("data-error", /.+/);
+    await fake.release(claim);
+    await expect(badge).toHaveText("OK", { timeout: 30_000 });
+    await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "ready");
+  });
+});
