@@ -34,14 +34,21 @@ CONTAINER_ENV: Final[dict[str, str]] = {
 }
 
 # ------------------------------------------------------------------ worker timing (seconds)
-RUN_WORKER_TIMEOUT_S: Final[int] = 1800  # Modal kills the input after this
+# One job makes up to MAX_IMAGES images (numImages 1-4), one run_job call each, with the soft deadline per image.
+# PgRepo.save_image refreshes jobs.locked_at after every image, so a healthy job never goes longer than
+# HEARTBEAT_GAP_MAX_S without a heartbeat, while the whole job may take JOB_MAX_S.
+MAX_IMAGES: Final[int] = 4  # = generations.num_images CHECK upper bound (T1 parses it from the schema)
+SOFT_DEADLINE_S: Final[int] = 270  # per image, inside run_job
+IMAGE_MAX_S: Final[int] = 300  # one image: soft deadline + upload + thumbnail + save_image
+JOB_SETUP_S: Final[int] = 60  # claim, generation + reference photo download, finish transaction
+JOB_MAX_S: Final[int] = JOB_SETUP_S + MAX_IMAGES * IMAGE_MAX_S  # 1260: a 4-image job end to end
+HEARTBEAT_GAP_MAX_S: Final[int] = JOB_SETUP_S + IMAGE_MAX_S  # 360: claim -> first save, or save -> next save
+DRAIN_STOP_S: Final[int] = 1200  # no new claim after this many seconds of one call
+RUN_WORKER_TIMEOUT_S: Final[int] = DRAIN_STOP_S + JOB_MAX_S + 60  # 2520: a 4-image job claimed at DRAIN_STOP_S ends
 RUN_WORKER_MAX_CONTAINERS: Final[int] = 1  # never two GPU containers; extra wakes queue as inputs
 SCALEDOWN_WINDOW_S: Final[int] = 120
 RETRIES: Final[int] = 0
-SOFT_DEADLINE_S: Final[int] = 270  # per image, inside run_job
-JOB_MAX_S: Final[int] = 420  # one job end to end (deadline + reference download + upload + DB)
-DRAIN_STOP_S: Final[int] = 1320  # no new claim after this many seconds of one call
-STALE_AFTER_S: Final[int] = 900  # a `modal:` job running longer than this is dead
+STALE_AFTER_S: Final[int] = 900  # a `modal:` job with no heartbeat for this long is dead (> HEARTBEAT_GAP_MAX_S)
 LINGER_S: Final[int] = 130  # wait for a retry due within this window (>= the 120 s max backoff)
 
 # ------------------------------------------------------------------ sweep and wake

@@ -1,7 +1,10 @@
 """The body of the Modal function `run_worker`: drain the Postgres `jobs` queue on one A10.
 
 It reuses the laptop worker as is: `clipcart_local.worker.run_loop` / `process_job` / `load_models` run every
-job, so whatever the local worker learns (job types, multi-image loops) reaches the cloud after a merge.
+job, so whatever the local worker learns reaches the cloud after a merge. Multi-image jobs (numImages 1-4): the
+local worker saves each image as it is made (save_image, which also heartbeats jobs.locked_at), resumes after the
+saved positions on a retry and may finish with a partial result; for the ledger a job attempt is one attempt
+however many images it makes, and the Modal timeout is sized for a 4-image job (constants.JOB_MAX_S).
 The only cloud parts are the repo (CloudRepo: `modal:` lock prefix + usage ledger), the lazy model load
 with a breaker, the budget check before every claim and the stop rules below.
 

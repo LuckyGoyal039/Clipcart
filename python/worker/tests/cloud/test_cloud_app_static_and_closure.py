@@ -122,6 +122,8 @@ def test_function_kwargs_come_from_the_constants():
     assert rw["image"] == "gpu_image" and rw["gpu"] == "c.GPU"
     assert rw["max_containers"] == "c.RUN_WORKER_MAX_CONTAINERS" and c.RUN_WORKER_MAX_CONTAINERS == 1
     assert rw["timeout"] == "c.RUN_WORKER_TIMEOUT_S" and rw["scaledown_window"] == "c.SCALEDOWN_WINDOW_S"
+    # the timeout covers a 4-image job (numImages 1-4) claimed just before the drain stops claiming
+    assert c.RUN_WORKER_TIMEOUT_S >= c.DRAIN_STOP_S + c.JOB_MAX_S + 60 and c.MAX_IMAGES == 4
     assert rw["cpu"] == "(c.CPU_REQUEST, c.CPU_LIMIT)" and rw["memory"] == "c.MEMORY_MIB" and rw["retries"] == "c.RETRIES"
     assert rw["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
     assert "CLIPCART_MODELS_DIR" in rw["env"] and "c.CONTAINER_ENV" in rw["env"]

@@ -31,11 +31,29 @@ def test_shared_values_equal_m0_config():
 
 def test_timing_relations():
     assert c.DRAIN_STOP_S + c.JOB_MAX_S + 60 <= c.RUN_WORKER_TIMEOUT_S
-    assert c.STALE_AFTER_S > c.JOB_MAX_S > c.SOFT_DEADLINE_S
+    assert c.IMAGE_MAX_S > c.SOFT_DEADLINE_S
+    assert c.JOB_MAX_S >= c.JOB_SETUP_S + c.MAX_IMAGES * c.IMAGE_MAX_S
+    # a healthy multi-image job heartbeats (save_image) at least every HEARTBEAT_GAP_MAX_S, so the stale rule
+    # never resets it even though the whole job may run longer than STALE_AFTER_S
+    assert c.STALE_AFTER_S > c.HEARTBEAT_GAP_MAX_S >= c.JOB_SETUP_S + c.IMAGE_MAX_S
+    assert c.RUN_WORKER_TIMEOUT_S <= 24 * 3600  # Modal's function timeout limit
     assert c.QUEUE_TIMEOUT_MIN == c.SWEEP_PERIOD_MIN == 30
     assert c.RUN_WORKER_MAX_CONTAINERS == 1
     assert c.BREAKER_WEIGHTS_S > c.BREAKER_S > 0
     assert c.SWEEP_TIMEOUT_S <= 120 and c.WAKE_TIMEOUT_S <= 30
+
+
+def test_timeout_covers_the_largest_generation():
+    """numImages is 1-4 (schema CHECK and core validation): a 4-image job claimed just before DRAIN_STOP_S, each
+    image at its soft deadline, still ends inside the Modal timeout."""
+    m = re.search(r'"generations_num_images_check" CHECK \("generations"\."num_images" BETWEEN 1 AND (\d+)\)', _schema())
+    assert m, "num_images CHECK not found in 0001_init_schema.sql"
+    assert int(m.group(1)) == c.MAX_IMAGES
+    from clipcart_core import request
+
+    assert request.LIMITS["numImages"]["maximum"] == c.MAX_IMAGES
+    worst_job = c.JOB_SETUP_S + c.MAX_IMAGES * (c.SOFT_DEADLINE_S + 30)
+    assert c.DRAIN_STOP_S + worst_job <= c.RUN_WORKER_TIMEOUT_S
 
 
 def test_linger_covers_the_longest_retry_backoff():
@@ -91,10 +109,10 @@ def test_cost_functions_by_hand():
     worst = Decimal("0.000275") + Decimal("4.0") * Decimal("0.0000131") + mem * 2 * Decimal("0.00000222")
     assert costs.rate() == expected == Decimal("0.00033672")
     assert costs.worst_rate() == worst == Decimal("0.00039844")
-    assert costs.worst_call_usd() == worst * (1800 + 120)
-    assert costs.worst_budget_overshoot_usd() == worst * (420 + 120)
-    assert Decimal("0.76") < costs.worst_call_usd() < Decimal("0.78")
-    assert Decimal("0.21") < costs.worst_budget_overshoot_usd() < Decimal("0.22")
+    assert costs.worst_call_usd() == worst * (2520 + 120)
+    assert costs.worst_budget_overshoot_usd() == worst * (1260 + 120)
+    assert Decimal("1.05") < costs.worst_call_usd() < Decimal("1.06")
+    assert Decimal("0.54") < costs.worst_budget_overshoot_usd() < Decimal("0.56")
 
 
 def test_cost_of_rounds_up_and_never_negative():
