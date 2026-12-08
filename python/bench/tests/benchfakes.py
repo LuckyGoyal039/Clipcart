@@ -106,7 +106,8 @@ class BenchFakeEngine(fakes.FakeEngine):
         for i in range(int(s.steps)):
             if on_step is not None:
                 on_step(i + 1, int(s.steps))
-        rgb = fake_rgb(900 + int(seed) % 7, int(seed), yaw=25.0, size=int(s.width))
+        small = fake_rgb(900 + int(seed) % 7, int(seed), yaw=25.0)
+        rgb = np.asarray(Image.fromarray(small).resize((int(s.width), int(s.height)), Image.Resampling.NEAREST))
         return rgb.astype(np.float32) / 255.0
 
 
