@@ -334,3 +334,17 @@ def test_partial_success_is_terminal_and_sets_the_cost():
     costs_ = [e for e in conn.log if e["sql"] in (ledger_repo.SET_GENERATION_COST_SQL, ledger_repo.SET_JOB_RESULT_COST_SQL)]
     assert len(costs_) == 2 and all(e["tx"] == done["tx"] for e in costs_)
 
+
+
+def test_cloud_claim_is_generate_only():
+    """The cloud worker only claims generate jobs (its ledger kind, runnable count and sweep are generate-only).
+    Tripwire for track A (analyze_photos + a job-type filter on the claim): whatever the claim looks like after
+    that merge, the SQL the cloud repo sends must still select type 'generate' only."""
+    repo, conn, _ = make()
+    repo.claim()
+    claim = conn.log[-1]
+    types = (claim["params"] or {}).get("types") if isinstance(claim["params"], dict) else None
+    if types is not None:
+        assert list(types) == ["generate"], types
+    else:
+        assert "type = 'generate'" in claim["sql"] and "analyze_photos" not in claim["sql"]
