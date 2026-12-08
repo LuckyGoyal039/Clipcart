@@ -101,7 +101,7 @@ def main() -> None:
     out = BenchmarkRun.model_validate(out).model_dump(by_alias=True, mode="json")
     dest = HERE.parents[1] / "src" / "lib" / "leaderboard" / "fixture-run.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    dest.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     print(dest, len(json.dumps(out)))
 
 

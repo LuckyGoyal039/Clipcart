@@ -76,6 +76,7 @@ export const MethodologyWithoutRun: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByTestId("method-threshold")).toHaveTextContent("τ with its 95% interval");
+    await expect(within(canvasElement).queryByTestId("method-metrics")).toBeNull();
   },
 };
 

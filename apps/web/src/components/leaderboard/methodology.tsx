@@ -114,16 +114,19 @@ export function Methodology({ run }: { run: BenchmarkRun | null }) {
           <li>InstantID and insightface models are for non-commercial research; this is a non-commercial engineering project.</li>
         </ul>
       </Section>
-      <Section icon={BookOpen} title="What each column means" id="metrics" wide>
-        <dl className="grid gap-x-8 gap-y-2.5 md:grid-cols-2">
-          {MEASURED.map((m) => (
-            <div key={m.id}>
-              <dt className="font-medium text-fg">{m.name}</dt>
-              <dd>{m.what}</dd>
-            </div>
-          ))}
-        </dl>
-      </Section>
+      {/* Without a run the empty state already lists what will be measured. */}
+      {run && (
+        <Section icon={BookOpen} title="What each column means" id="metrics" wide>
+          <dl className="grid gap-x-8 gap-y-2.5 md:grid-cols-2">
+            {MEASURED.map((m) => (
+              <div key={m.id}>
+                <dt className="font-medium text-fg">{m.name}</dt>
+                <dd>{m.what}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      )}
     </div>
   );
 }
