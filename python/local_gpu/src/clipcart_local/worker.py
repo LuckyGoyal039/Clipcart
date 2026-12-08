@@ -28,7 +28,10 @@ from clipcart_local import policy
 from clipcart_local.db import LostLock
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
+from clipcart_local.heartbeat import Heartbeat
+from clipcart_local.service import GpuLock, WorkerHooks, add_service_args, apply_priority, wait_for_gpu
 from clipcart_local.storage import Storage, StorageError, make_thumbnail
+from clipcart_local.sweeper import IdleSweeper, default_state_path
 
 EXIT_OK = 0
 EXIT_CONFIG = 3
@@ -295,8 +298,11 @@ class StopFlag:
 
 
 def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = False, max_jobs: int | None = None,
-             sleep: Callable[[float], None] = time.sleep, reconnect: Callable[[], Any] | None = None) -> int:
-    """Claim and run jobs until stopped. `once`: return after the first job (or immediately when the queue is empty)."""
+             sleep: Callable[[float], None] = time.sleep, reconnect: Callable[[], Any] | None = None,
+             hooks: Any = None) -> int:
+    """Claim and run jobs until stopped. `once`: return after the first job (or immediately when the queue is empty).
+
+    `hooks` (service.WorkerHooks): busy(job) before a job, done(job, stop) after it, idle(stop) on an empty queue."""
     done = 0
     while not stop.requested:
         try:
@@ -314,9 +320,13 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
         if job is None:
             if once:
                 return EXIT_OK
+            if hooks is not None:
+                hooks.idle(stop)
             _interruptible_sleep(stop, poll_s, sleep)
             continue
         gid = (job.get("payload") or {}).get("generationId")
+        if hooks is not None:
+            hooks.busy(job)
         try:
             res = process_job(rt, job)
         except KeyboardInterrupt:
@@ -337,6 +347,8 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
             except Exception as exc2:  # noqa: BLE001
                 log.error("fail_write_failed", error=type(exc2).__name__)
             res = JobResult("failed")
+        if hooks is not None:
+            hooks.done(job, stop)
         done += 1
         if res.retire:
             log.error("worker_retiring", reason="cuda_error", hint="restart the worker")
@@ -402,6 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
                    default=_env_disabled_face_methods(), dest="disabled_face_methods",
                    help="fail jobs of this face method at once, before any GPU work (repeatable; "
                         "default: env CLIPCART_DISABLED_FACE_METHODS, a comma list)")
+    add_service_args(p)
     return p
 
 
@@ -423,8 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     from pathlib import Path
 
     from clipcart_local import db
-    from clipcart_local.config import Settings, host_prefix
-    from clipcart_local.storage import S3Storage
+    from clipcart_local.config import Settings
 
     stop = StopFlag()
     stop.install()
@@ -440,9 +452,39 @@ def main(argv: list[str] | None = None) -> int:
         log.error("no_cuda", torch=torch.__version__)
         return EXIT_NO_GPU
 
+    import socket
+
+    schema = None if args.schema == "public" else args.schema
+
+    def connect() -> Any:
+        return db.connect(settings.database_url, schema)
+
+    apply_priority()
+    job_types = tuple(getattr(args, "types", None) or ("generate",))
+    hb = Heartbeat(connect, settings.worker_id, socket.gethostname(), job_types, info={"offload": args.offload})
+    hb.disabled = args.job_id is not None  # a test run of one job never shows up as an online worker
+    hb.start()
+    lock = GpuLock()
+    stop_file = Path(args.stop_file) if args.stop_file else None
+    try:
+        if "generate" in job_types and not args.no_gpu_lock:
+            if not wait_for_gpu(lock, hb, stop, stop_file):
+                return EXIT_OK
+            hb.set("starting")
+        return _serve(args, settings, stop, hb, stop_file, connect)
+    finally:
+        hb.stop()
+        lock.release()
+
+
+def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: Any, connect: Callable[[], Any]) -> int:
+    """Startup checks, the startup sweep, model load, then the job loop."""
+    from clipcart_local import db
+    from clipcart_local.config import host_prefix
+    from clipcart_local.storage import S3Storage
+
     def new_repo() -> db.PgRepo:
-        return db.PgRepo(db.connect(settings.database_url, None if args.schema == "public" else args.schema),
-                         settings.worker_id, args.schema, only_job=args.job_id)
+        return db.PgRepo(connect(), settings.worker_id, args.schema, only_job=args.job_id)
 
     repo = new_repo()
     log.info("worker_starting", workerId=settings.worker_id, offload=args.offload, pollS=args.poll_seconds)
@@ -456,14 +498,21 @@ def main(argv: list[str] | None = None) -> int:
     reset = repo.reset_stale(host_prefix(), STALE_AFTER)
     if reset:
         log.warning("stale_jobs_reset", count=len(reset), jobIds=[str(r["id"]) for r in reset])
+    storage = S3Storage.from_settings(settings)
+    sweeper = None
+    if args.sweep_every_minutes > 0 and args.job_id is None:  # never during a one-job test run
+        sweeper = IdleSweeper(connect, storage, me=settings.worker_id, every_s=args.sweep_every_minutes * 60,
+                              state_path=default_state_path())
+        sweeper.startup()  # fails overdue jobs before the first claim
 
     engine, faces, load_ms = load_models(args.offload)
-    rt = Runtime(repo=repo, storage=S3Storage.from_settings(settings), engine=engine, faces=faces,
+    rt = Runtime(repo=repo, storage=storage, engine=engine, faces=faces,
                  cold_start_ms=load_ms, deadline_s=args.deadline_seconds,
                  disabled_face_methods=frozenset(args.disabled_face_methods or ()))
     log.info("worker_ready", workerId=settings.worker_id, disabledFaceMethods=sorted(rt.disabled_face_methods))
     try:
-        code = run_loop(rt, stop, poll_s=args.poll_seconds, once=args.once, max_jobs=args.max_jobs, reconnect=new_repo)
+        code = run_loop(rt, stop, poll_s=args.poll_seconds, once=args.once, max_jobs=args.max_jobs, reconnect=new_repo,
+                        hooks=WorkerHooks(hb, sweeper, stop_file))
     except KeyboardInterrupt:
         code = EXIT_INTERRUPTED
     log.info("worker_stopped", exitCode=code, **rt.stats)
