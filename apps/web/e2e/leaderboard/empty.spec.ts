@@ -13,7 +13,8 @@ test("no published run: an honest empty state, the method still explained, no lo
   await expect(page).toHaveURL(/\/leaderboard$/);
   await expect(page.getByRole("heading", { level: 1, name: "Face-lock leaderboard" })).toBeVisible();
   const empty = page.getByTestId("leaderboard-empty");
-  await expect(empty.getByRole("heading", { name: "First results coming soon" })).toBeVisible();
+  await expect(empty.getByRole("heading", { name: "No published run yet" })).toBeVisible();
+  await expect(empty.getByText(/^First results coming soon/)).toBeVisible();
   await expect(empty.getByRole("heading", { name: "What will be measured" })).toBeVisible();
   for (const m of ["Identity pass rate", "ArcFace mean", "SFace mean", "Face-detect rate", "CLIP score", "Pose-copy rate", "Diversity"]) {
     await expect(empty.getByText(m, { exact: true })).toBeVisible();
@@ -36,7 +37,7 @@ test("no published run: an honest empty state, the method still explained, no lo
 test("empty state on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/leaderboard");
-  await expect(page.getByText("First results coming soon")).toBeVisible();
+  await expect(page.getByText("No published run yet")).toBeVisible();
   expect(await noHorizontalScroll(page)).toBe(true);
   await shot(page, "empty-light-mobile");
 });

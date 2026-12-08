@@ -9,8 +9,8 @@ export function LeaderboardEmpty() {
     <div className="space-y-6" data-testid="leaderboard-empty">
       <EmptyState
         icon={FlaskConical}
-        title="First results coming soon"
-        body="The first test-bench run is on its way. Once it is published, this page compares the face-lock methods on the same people, prompts and seeds, with 95% intervals."
+        title="No published run yet"
+        body="First results coming soon. Once a test-bench run is published, this page compares the face-lock methods on the same people, prompts and seeds, with 95% intervals."
       />
       <section aria-labelledby="will-measure" className="space-y-3">
         <h2 id="will-measure" className="text-h3">
