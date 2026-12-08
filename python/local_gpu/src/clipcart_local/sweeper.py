@@ -403,18 +403,22 @@ class IdleSweeper:
 
     tick() runs the DB steps every `every_s` (10 min) and the orphan timer pass (user_gone only) at most once
     per `orphan_every_s` (24 h; the last run time is kept in a small state file so restarts do not repeat it).
-    It never raises.
+    The 10-minute cadence uses `clock` (monotonic: a wall-clock jump never stops or floods it); only the persisted
+    orphan stamp uses `wall` (time.time). A stamp in the future (clock set back, copied file) counts as due, so
+    it can never block the deleted-users backstop. It never raises.
     """
 
     def __init__(self, connect: Callable[[], Any], storage: Any, *, me: str, every_s: float = 600.0,
-                 orphan_every_s: float = 86_400.0, clock: Callable[[], float] = time.time,
-                 state_path: Path | None = None, run: Callable[..., SweepResult] = sweep) -> None:
+                 orphan_every_s: float = 86_400.0, clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], float] = time.time, state_path: Path | None = None,
+                 run: Callable[..., SweepResult] = sweep) -> None:
         self.connect = connect
         self.storage = storage
         self.me = me
         self.every_s = every_s
         self.orphan_every_s = orphan_every_s
         self.clock = clock
+        self.wall = wall
         self.state_path = state_path
         self._run = run
         self._last = clock()
@@ -434,7 +438,7 @@ class IdleSweeper:
 
     def _orphans_due(self, now: float) -> bool:
         last = self._read_state()
-        return last is None or now - last >= self.orphan_every_s
+        return last is None or last > now or now - last >= self.orphan_every_s
 
     def _read_state(self) -> float | None:
         if self.state_path is None:
@@ -461,10 +465,10 @@ class IdleSweeper:
                 return None
             self._last = now
             steps: tuple[str, ...] = DB_STEPS
-            orphans = self._orphans_due(now)
-            if orphans:
+            wall_now = self.wall()
+            if self._orphans_due(wall_now):
                 steps = steps + ("orphans",)
-                self._write_state(now)  # before running: a crash in it must not retry every 10 minutes
+                self._write_state(wall_now)  # before running: a crash in it must not retry every 10 minutes
             return self._safe(steps=steps, orphan_delete=True, orphan_mode="timer", event="sweep_idle")
         except Exception as exc:  # noqa: BLE001
             log.warning("sweeper_failed", error=type(exc).__name__)

@@ -318,7 +318,7 @@ def test_idle_sweeper_timer_and_orphan_cadence(tmp_path):
 
     clock = Clock()
     state = tmp_path / "state.json"
-    sw = S.IdleSweeper(lambda: None, None, me="h:1", every_s=600, orphan_every_s=86_400, clock=clock,
+    sw = S.IdleSweeper(lambda: None, None, me="h:1", every_s=600, orphan_every_s=86_400, clock=clock, wall=clock,
                        state_path=state, run=fake_run)
     sw.startup()
     assert calls[-1]["steps"] == S.DB_STEPS and calls[-1]["apply"] is True
@@ -331,7 +331,8 @@ def test_idle_sweeper_timer_and_orphan_cadence(tmp_path):
     sw.tick()
     assert calls[-1]["steps"] == S.DB_STEPS  # orphans at most once a day
     # a restarted worker reads the state file and does not repeat the orphan pass
-    sw2 = S.IdleSweeper(lambda: None, None, me="h:2", every_s=600, clock=clock, state_path=state, run=fake_run)
+    sw2 = S.IdleSweeper(lambda: None, None, me="h:2", every_s=600, clock=clock, wall=clock, state_path=state,
+                        run=fake_run)
     clock.t += 601
     sw2.tick()
     assert calls[-1]["steps"] == S.DB_STEPS
@@ -359,3 +360,41 @@ def test_cli_parser_defaults_to_dry_run():
 
 def test_cli_refuses_a_prefix_outside_u(monkeypatch):
     assert S.main(["orphans", "--prefix", "bench/"]) == S.EXIT_CONFIG
+
+
+def test_a_future_orphan_stamp_does_not_block_the_backstop(tmp_path):
+    """A stamp ahead of the wall clock (clock set back, copied file) counts as due instead of blocking for days."""
+    calls: list[tuple[str, ...]] = []
+    clock, wall = Clock(), Clock()
+    state = tmp_path / "state.json"
+    state.write_text('{"lastOrphanSweep": %f}' % (wall.t + 30 * 86_400), encoding="utf-8")
+    sw = S.IdleSweeper(lambda: None, None, me="h:1", every_s=600, clock=clock, wall=wall, state_path=state,
+                       run=lambda c, st, **kw: calls.append(kw["steps"]) or S.SweepResult())
+    clock.t += 601
+    sw.tick()
+    assert calls[-1][-1] == "orphans"
+    assert abs(float(__import__("json").loads(state.read_text())["lastOrphanSweep"]) - wall.t) < 1  # stamp repaired
+
+
+def test_cadence_uses_the_monotonic_clock_not_wall_time(tmp_path):
+    """A wall-clock jump (back or forward) neither stops nor floods the 10-minute cadence."""
+    calls: list[tuple[str, ...]] = []
+    clock, wall = Clock(), Clock()
+    sw = S.IdleSweeper(lambda: None, None, me="h:1", every_s=600, clock=clock, wall=wall, state_path=None,
+                       run=lambda c, st, **kw: calls.append(kw["steps"]) or S.SweepResult())
+    wall.t -= 7 * 86_400  # wall clock set back a week
+    clock.t += 601
+    assert sw.tick() is not None and len(calls) == 1
+    wall.t += 30 * 86_400  # and jumped forward a month
+    assert sw.tick() is None and len(calls) == 1  # monotonic time has not moved: no extra run
+    clock.t += 601
+    sw.tick()
+    assert len(calls) == 2
+
+
+def test_default_clocks():
+    import inspect
+    import time as _time
+
+    sig = inspect.signature(S.IdleSweeper)
+    assert sig.parameters["clock"].default is _time.monotonic and sig.parameters["wall"].default is _time.time
