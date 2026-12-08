@@ -8,6 +8,9 @@
  *   right to re-wake (at most once per 60 s per generation, decided in SQL before the response), then POST
  *   the wake endpoint after the response.
  * - postWake: Bearer MODAL_WAKE_TOKEN, 8 s timeout, never throws, never logs the token.
+ * - scheduleTrainWake (M4): after a LoRA training is queued, POST the same endpoint after the response. It does
+ *   NOT touch generations (no last_wake_at). The endpoint never parses the body and starts the training worker
+ *   itself when a training is waiting.
  */
 import { after } from "next/server";
 import { sql } from "drizzle-orm";
@@ -28,6 +31,10 @@ export function workerMode(): "local" | "modal" {
 
 /** POST the wake endpoint. Resolves in all cases (logs the outcome); the token never leaves this function. */
 export async function postWake(generationId: string, requestId: string, reason: WakeReason): Promise<void> {
+  await postWakeBody({ generationId, reason }, requestId, { generationId, reason });
+}
+
+async function postWakeBody(body: Record<string, string>, requestId: string, fields: Record<string, string>): Promise<void> {
   const e = env();
   const started = Date.now();
   if (!e.MODAL_WAKE_URL || !e.MODAL_WAKE_TOKEN) return;
@@ -39,24 +46,29 @@ export async function postWake(generationId: string, requestId: string, reason: 
         "Content-Type": "application/json",
         "X-Request-Id": requestId,
       },
-      body: JSON.stringify({ generationId, reason }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(WAKE_TIMEOUT_MS),
       cache: "no-store",
     });
     // The body is small and not needed; drain it so the socket is released.
     await res.text().catch(() => "");
-    const fields = { requestId, generationId, reason, status: res.status, durationMs: Date.now() - started };
-    if (res.ok) log.info("worker_wake", fields);
-    else log.warn("worker_wake", fields);
+    const out = { requestId, ...fields, status: res.status, durationMs: Date.now() - started };
+    if (res.ok) log.info("worker_wake", out);
+    else log.warn("worker_wake", out);
   } catch (err) {
     log.warn("worker_wake", {
       requestId,
-      generationId,
-      reason,
+      ...fields,
       error: err instanceof Error ? err.name : "unknown",
       durationMs: Date.now() - started,
     });
   }
+}
+
+/** M4: a LoRA training was queued. In modal mode, wake the worker after the response (no DB write). */
+export function scheduleTrainWake(loraId: string, requestId: string): void {
+  if (workerMode() !== "modal") return;
+  after(() => postWakeBody({ loraId, reason: "train_created" }, requestId, { loraId, reason: "train_created" }));
 }
 
 /** POST path: in modal mode, stamp last_wake_at and wake the worker after the response. */

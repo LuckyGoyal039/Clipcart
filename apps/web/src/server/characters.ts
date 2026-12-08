@@ -2,7 +2,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Character, Photo } from "@/lib/api-types";
 import { characterPhotos, characters } from "@/db/schema";
 import { db } from "./db";
+import { env } from "./env";
 import { notFound } from "./http";
+import { loraReadiness, readyLoraIds } from "./loras";
 import { presignGet } from "./storage";
 
 type CharacterRow = typeof characters.$inferSelect;
@@ -26,6 +28,7 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
     .select({
       characterId: characterPhotos.characterId,
       status: characterPhotos.status,
+      role: characterPhotos.role,
       storageKey: characterPhotos.storageKey,
       createdAt: characterPhotos.createdAt,
     })
@@ -37,6 +40,9 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
       ),
     )
     .orderBy(asc(characterPhotos.createdAt), asc(characterPhotos.id));
+  // M4: the latest ready LoRA per character (only read while LoRA is switched on).
+  const loraOn = env().LORA_ENABLED;
+  const ready = loraOn ? await readyLoraIds(db, rows.map((r) => r.id)) : new Map<string, string>();
 
   return Promise.all(
     rows.map(async (c) => {
@@ -44,6 +50,13 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
       const count = (s: string) => mine.filter((p) => p.status === s).length;
       const cover = mine.find((p) => (REFERENCE_STATUSES as readonly string[]).includes(p.status));
       const usable = count("uploaded") + count("accepted");
+      // Track A adapter: same rule as server/loras.ts loraPhotoCounts (accepted, not held out; uploaded/analyzing
+      // still waiting for the photo check).
+      const loraCounts = {
+        accepted: count("accepted"),
+        acceptedTrain: mine.filter((p) => p.status === "accepted" && p.role !== "holdout").length,
+        analyzing: count("uploaded") + count("analyzing"),
+      };
       return {
         id: c.id,
         name: c.name,
@@ -56,7 +69,7 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
           analyzing: count("analyzing"),
           pending: count("pending_upload"),
         },
-        readiness: { canUseInstantId: usable > 0, canTrainLora: false, readyLoraId: null },
+        readiness: { canUseInstantId: usable > 0, ...loraReadiness(loraOn, loraCounts, ready.get(c.id) ?? null) },
         consent: { version: c.consentVersion, acceptedAt: c.consentAcceptedAt.toISOString() },
         createdAt: c.createdAt.toISOString(),
         updatedAt: c.updatedAt.toISOString(),
