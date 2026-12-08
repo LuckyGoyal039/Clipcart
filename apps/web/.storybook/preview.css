@@ -2,6 +2,7 @@
 @import "../src/styles/tokens/index.css";
 @source "../src/components/ds";
 @source "../src/lib/ui-config";
+@source "../src/components/leaderboard";
 
 /* Geist is loaded by next/font in the app; Storybook uses the same stacks with system fallbacks. */
 :root {
