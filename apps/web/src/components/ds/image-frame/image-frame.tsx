@@ -32,6 +32,8 @@ export type ImageFrameProps = Omit<ComponentProps<"div">, "children"> &
     bottomLeft?: ReactNode;
     bottomRight?: ReactNode;
     errorLabel?: string;
+    /** Extra props for the <img> (onLoad, loading="lazy", data-* hooks). */
+    imgProps?: Omit<ComponentProps<"img">, "src" | "alt" | "className">;
   };
 
 /** A photo with a fixed aspect, loading/error states and corner overlays (score badge, status). */
@@ -51,6 +53,7 @@ export function ImageFrame({
   className,
   style,
   slotProps,
+  imgProps,
   testId,
   ...rest
 }: ImageFrameProps) {
@@ -70,6 +73,7 @@ export function ImageFrame({
           alt={alt}
           className={cn("h-full w-full object-cover", reveal && "animate-reveal", slotProps?.img?.className)}
           data-testid={slotProps?.img?.["data-testid"]}
+          {...imgProps}
         />
       )}
       {state === "loading" && <span aria-hidden className="shimmer-surface absolute inset-0" />}

@@ -32,11 +32,14 @@ export function ImageScoreBadge({
   className,
   size = "md",
   overlay = true,
+  compact,
 }: {
   image: GeneratedImage;
   className?: string;
   size?: "sm" | "md";
   overlay?: boolean;
+  /** Small cells: show only the number (the band stays in the tooltip and for screen readers). */
+  compact?: boolean;
 }) {
   const band = scoreBand(image);
   const s = image.scores.arcface;
@@ -47,6 +50,7 @@ export function ImageScoreBadge({
       tone={band.tone}
       overlay={overlay}
       size={size}
+      hideLabel={compact && s != null}
       className={className}
       title={`Face match (ArcFace): ${s == null ? "n/a" : s.toFixed(2)}. ${band.meaning}`}
       testId="score-badge"

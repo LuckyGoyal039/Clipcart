@@ -277,16 +277,20 @@ test("pickers follow the WAI-ARIA radio group pattern (one Tab stop, arrows move
 test("delete confirmation names the number of images", async ({ page }) => {
   await page.goto(`/characters/${charId}`);
   await expect(card(page, gens.grid.id)).toBeVisible({ timeout: PAGE_LOAD });
+  // Delete asks in a confirm dialog (role=alertdialog); Cancel leaves everything in place.
   const asked: string[] = [];
-  page.on("dialog", (d) => {
-    asked.push(d.message());
-    void d.dismiss(); // nothing is deleted
-  });
+  const ask = async () => {
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    asked.push((await dialog.getByRole("heading").textContent()) ?? "");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
   for (const id of [gens.grid.id, gens.partial.id, gens.single.id]) {
     await card(page, id).getByRole("button", { name: "Delete", exact: true }).click();
-    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    await ask();
   }
-  await expect.poll(() => asked).toEqual([
+  expect(asked).toEqual([
     "Delete this generation and its 4 images?",
     "Delete this generation and its 3 images?",
     "Delete this generation and its image?",
@@ -296,7 +300,8 @@ test("delete confirmation names the number of images", async ({ page }) => {
   await page.goto(`/generations/${gens.grid.id}`);
   await expect(page.getByTestId("detail-thumb").first()).toBeVisible({ timeout: PAGE_LOAD });
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect.poll(() => asked.at(-1)).toBe("Delete this generation and its 4 images?");
+  await ask();
+  expect(asked.at(-1)).toBe("Delete this generation and its 4 images?");
 });
 
 test("Studio keeps Generate off until /me answers, and reloads /me after a 429", async ({ page }) => {
