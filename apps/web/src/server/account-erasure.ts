@@ -4,18 +4,20 @@
  * Order (docs/02-system-design.md, "Account deletion"):
  *  1. reauth(): the password is checked with Better Auth's own verifier ($context.password.verify, the same
  *     hasher the sign-in route uses). Nothing is deleted on a wrong password.
- *  2. Storage pass 1: every object under u/{userId}/ (retried a few times inside the request).
+ *  2. Storage pass 1: every object under u/{userId}/ (retried a few times inside the request). If storage still
+ *     fails: 503 STORAGE_UNAVAILABLE and the database is not touched, so the account stays and a retry is safe.
  *  3. One transaction: the user's jobs (every type and status: generate jobs by generationId, analyze_photos jobs
  *     by characterId), verification rows, then the user row, which cascades to sessions, accounts, characters,
  *     photos (with face embeddings), generations and images. usage_events rows stay for cost totals but lose
  *     their user (ON DELETE SET NULL).
- *  4. Storage pass 2: catches a file a worker uploaded while step 3 ran. Anything still left (storage down) is
- *     removed automatically by the laptop sweeper's daily pass for users that no longer exist, so the request
- *     never fails just because storage is slow; the response says filesPending.
+ *  4. Storage pass 2 (best effort): catches a file a worker uploaded while step 3 ran. Anything still left is
+ *     removed automatically by the laptop sweeper's daily pass for users that no longer exist; the response says
+ *     filesPending.
  * A worker running one of the user's jobs loses its row; its next guarded write raises LostLock and it moves on.
  */
 import { sql } from "drizzle-orm";
 import { db } from "./db";
+import { ApiError } from "./http";
 import { log } from "./log";
 import { countPrefix, deletePrefix, keys } from "./storage";
 import { auth } from "./auth";
@@ -51,23 +53,39 @@ export async function reauth(userId: string, password: string): Promise<boolean>
   }
 }
 
-async function deleteFiles(prefix: string, requestId: string): Promise<{ deleted: number; ok: boolean }> {
+/** Storage calls, injectable so a test can make storage fail. */
+export type ErasureStorage = { deletePrefix: (prefix: string) => Promise<number>; countPrefix: (prefix: string) => Promise<number> };
+const realStorage: ErasureStorage = { deletePrefix, countPrefix };
+
+export const STORAGE_UNAVAILABLE_DETAIL = "Could not delete your files. Nothing was removed; try again.";
+
+async function deleteFiles(st: ErasureStorage, prefix: string, requestId: string, retryDelayMs: number): Promise<{ deleted: number; ok: boolean }> {
   let deleted = 0;
   for (let i = 0; i < STORAGE_TRIES; i++) {
     try {
-      deleted += await deletePrefix(prefix);
+      deleted += await st.deletePrefix(prefix);
       return { deleted, ok: true };
     } catch (e) {
       log.warn("account_files_delete_retry", { requestId, attempt: i + 1, err: String(e) });
-      if (i < STORAGE_TRIES - 1) await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+      if (i < STORAGE_TRIES - 1) await new Promise((r) => setTimeout(r, retryDelayMs * (i + 1)));
     }
   }
   return { deleted, ok: false };
 }
 
-export async function eraseUser(user: { id: string; email: string }, requestId: string): Promise<ErasureResult> {
+export async function eraseUser(
+  user: { id: string; email: string },
+  requestId: string,
+  st: ErasureStorage = realStorage,
+  retryDelayMs = 500,
+): Promise<ErasureResult> {
   const prefix = keys.userPrefix(user.id);
-  const pass1 = await deleteFiles(prefix, requestId);
+  const pass1 = await deleteFiles(st, prefix, requestId, retryDelayMs);
+  if (!pass1.ok) {
+    // Storage is down: stop before the database, so the account is untouched and a retry is safe.
+    log.error("account_files_delete_failed", { requestId, userId: user.id, deleted: pass1.deleted });
+    throw new ApiError(503, "STORAGE_UNAVAILABLE", "Storage unavailable", STORAGE_UNAVAILABLE_DETAIL, {}, { "Retry-After": "60" });
+  }
 
   const counts = await db.transaction(async (tx) => {
     // Lock the user's characters first: the photo analyzer locks a character before its photos and its job,
@@ -94,10 +112,10 @@ export async function eraseUser(user: { id: string; email: string }, requestId: 
   });
 
   // Pass 2 (best effort): a worker may have uploaded an image while the transaction ran.
-  const pass2 = await deleteFiles(prefix, requestId);
+  const pass2 = await deleteFiles(st, prefix, requestId, retryDelayMs);
   let left = 0;
   try {
-    left = await countPrefix(prefix);
+    left = await st.countPrefix(prefix);
   } catch {
     left = pass2.ok ? 0 : 1;
   }

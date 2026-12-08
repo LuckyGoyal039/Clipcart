@@ -37,6 +37,7 @@ export const DELETE = authed(async ({ req, user, requestId }) => {
   try {
     result = await eraseUser(user, requestId);
   } catch (e) {
+    if (e instanceof ApiError) throw e; // 503 STORAGE_UNAVAILABLE: nothing was deleted from the database
     log.error("account_delete_failed", { requestId, userId: user.id, err: String(e) });
     throw new ApiError(
       500,

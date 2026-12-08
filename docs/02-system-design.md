@@ -470,13 +470,13 @@ GPU. The worker and the bench share one lock file (`%LOCALAPPDATA%\clipcart\gpu.
 
 **Account deletion** (`DELETE /api/v1/account`, `apps/web/src/server/account-erasure.ts`). Email typed again + password
 (Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). Order:
-storage pass 1 (`u/{userId}/`, retried 3 times in the request) → one transaction (the user's jobs of every type by
+storage pass 1 (`u/{userId}/`, retried 3 times in the request; if it still fails: 503 `STORAGE_UNAVAILABLE`, database untouched, a retry is safe) → one transaction (the user's jobs of every type by
 `generationId` / `characterId`, verification rows, then the user row, which cascades to sessions, accounts, characters,
 photos with face embeddings, generations and images) → storage pass 2 (catches an image a worker uploaded meanwhile) →
 expire every Better Auth cookie. Kept on purpose: `usage_events` rows for cost totals, with `user_id` set to NULL.
-Never blocked by a running job: the worker loses its row and its next guarded write raises `LostLock`. Files storage
-could not delete are left for the sweeper's daily `user_gone` pass (the response says `filesPending`), so no manual
-step is needed. Cookie cache: every write request (non-GET) re-reads the session row (`disableCookieCache`), so a
+Never blocked by a running job: the worker loses its row and its next guarded write raises `LostLock`. Files the best-effort
+second pass could not delete are left for the sweeper's daily `user_gone` pass (the response says `filesPending`), so
+no manual step is needed. Cookie cache: every write request (non-GET) re-reads the session row (`disableCookieCache`), so a
 replayed cookie of a deleted account gets 401; the cost is one session read per write. GETs keep the 5-minute cache, so
 for up to 5 minutes a replayed cookie can read the (now empty) user-scoped lists. Known gap: Neon object deletes are
 soft deletes with undocumented retention (§10).
