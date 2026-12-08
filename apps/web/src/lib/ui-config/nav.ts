@@ -1,4 +1,4 @@
-import { Images, Sparkles, Trophy, Users, type LucideIcon } from "lucide-react";
+import { Images, Sparkles, Trophy, UserRound, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   id: string;
@@ -25,6 +25,7 @@ export const APP_NAV: NavConfig = {
       // A generation's detail page belongs to the gallery.
       match: (p) => isUnder(p, "/generations"),
     },
+    { id: "account", label: "Account", href: "/account", icon: UserRound },
   ],
   // Public pages that signed-in people also use.
   secondary: [{ id: "leaderboard", label: "Leaderboard", href: "/leaderboard", icon: Trophy, testId: "nav-leaderboard" }],

@@ -4,9 +4,13 @@ import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
 import { db } from "./db";
 import { env } from "./env";
+import { accountOptions, authErrorURL, googleRedirectUri, isGoogleEnabled, socialProviders, userOptions } from "./google-auth";
 import * as schema from "@/db/schema";
 
 function createAuth() {
+  if (process.env.NODE_ENV !== "production" && isGoogleEnabled(env())) {
+    console.info(`[auth] Google sign-in is on. Redirect URI to register in Google Cloud: ${googleRedirectUri(env().BETTER_AUTH_URL)}`);
+  }
   return betterAuth({
   appName: "ClipCart",
   secret: env().BETTER_AUTH_SECRET,
@@ -26,6 +30,11 @@ function createAuth() {
     maxPasswordLength: 128,
     autoSignIn: true,
   },
+  // Google sign-in only when both GOOGLE_* values are set; the linking rule lives in google-auth.ts.
+  socialProviders: socialProviders(env()),
+  account: accountOptions,
+  user: userOptions,
+  onAPIError: { errorURL: authErrorURL(env().BETTER_AUTH_URL) },
   session: {
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,
@@ -56,7 +65,14 @@ export const auth: Auth = new Proxy({} as Auth, {
 
 export type SessionUser = Auth["$Infer"]["Session"]["user"];
 
-/** Session for server components and route handlers, or null when signed out. */
-export async function getSession(reqHeaders?: Headers) {
-  return auth.api.getSession({ headers: reqHeaders ?? (await headers()) });
+/**
+ * Session for server components and route handlers, or null when signed out.
+ * `fresh`: skip the 5-minute signed cookie cache and read the session row (used for writes, so a session that was
+ * just deleted, e.g. by account deletion, is refused at once).
+ */
+export async function getSession(reqHeaders?: Headers, opts: { fresh?: boolean } = {}) {
+  return auth.api.getSession({
+    headers: reqHeaders ?? (await headers()),
+    ...(opts.fresh ? { query: { disableCookieCache: true } } : {}),
+  });
 }

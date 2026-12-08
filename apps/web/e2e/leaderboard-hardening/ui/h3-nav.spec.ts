@@ -115,9 +115,9 @@ test("signed-in app sidebar (desktop) has a Leaderboard link; the page stays pub
   await expect(page.getByRole("heading", { level: 1, name: "Face-lock leaderboard" })).toBeVisible();
 });
 
-// Below 400 px the mobile bar has no room for the secondary link (the sidebar menu and the landing page
-// still have it), so only 414 px is checked.
-for (const width of [414] as const) {
+// Below 640 px the mobile bar has no room for the secondary link next to the worker badge and Account
+// (the landing page still has it), so only a 700 px mobile bar is checked.
+for (const width of [700] as const) {
   test(`signed-in app mobile bar at ${width}px offers a visible Leaderboard link (§6 'Add a … link in app-shell.tsx')`, async ({ browser }) => {
     const page = await signedIn(browser, { width, height: 812 });
     await page.goto("/create");

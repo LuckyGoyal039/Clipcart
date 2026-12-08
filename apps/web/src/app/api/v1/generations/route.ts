@@ -6,6 +6,7 @@ import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
+import { expireOverdueForUser } from "@/server/housekeeping";
 import {
   DAILY_IMAGE_LIMIT_PER_USER,
   MAX_ACTIVE_GENERATIONS,
@@ -28,8 +29,9 @@ import { newestFirst, olderThan } from "@/server/pagination";
 import { assertReadyForMethod } from "@/server/photo-analysis";
 import { scheduleWake } from "@/server/wake";
 
-export const GET = authed(async ({ req, user }) => {
+export const GET = authed(async ({ req, user, requestId }) => {
   const q = parseQuery(req, listGenerationsQuerySchema);
+  await expireOverdueForUser(user.id, requestId); // no worker running: fail what timed out (one EXISTS query normally)
   const cur = decodeCursor(q.cursor);
   const rows = await db
     .select()
@@ -91,6 +93,9 @@ export const POST = authed(async ({ req, user, requestId }) => {
 
   // Methods that copy a reference face need an accepted photo (409 PHOTOS_STILL_ANALYZING / NOT_ENOUGH_PHOTOS).
   await assertReadyForMethod(character.id, body.faceMethod);
+
+  // Frees queue slots held by generations no worker picked up in 30 minutes (before the queue limit check).
+  await expireOverdueForUser(user.id, requestId);
 
   // Server-drawn seeds are < 2^52, so seed + numImages - 1 (image i uses seed + i) stays exact in JS.
   const seed = body.seed ?? Number(randomBytes(8).readBigUInt64BE() >> BigInt(12));

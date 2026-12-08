@@ -95,6 +95,30 @@ what it has and queues a follow-up job.
 Do not leave the GPU worker and a CPU analyzer polling idle 24/7: each poll keeps the Neon compute
 awake (free plan: 100 CU-hours/month).
 
+## Auto-start on Windows, pause, status
+
+`service\install-worker-task.ps1` registers a scheduled task that starts the worker 60 s after you log on (below-normal
+priority, no admin, a supervisor that restarts it by exit code), `service\worker-control.ps1 pause|resume|status|logs`
+controls it, and `service\uninstall-worker-task.ps1` removes it. Full steps:
+[docs/runbooks/local-worker-ops.md](../../docs/runbooks/local-worker-ops.md).
+
+Worker flags for this: `--stop-file` (default `%LOCALAPPDATA%\clipcart\worker.stop`: exit after the current job while
+it exists), `--sweep-every-minutes` (default 10; 0 = off), `--no-gpu-lock` (testing only). The worker takes the GPU
+lock shared with the bench (`%LOCALAPPDATA%\clipcart\gpu.lock`) and waits, heartbeat `paused`, while a bench run
+holds it. It writes a heartbeat row every 30 s (`worker_heartbeats`) for the app's "GPU worker online" badge.
+
+## Sweeper
+
+The worker cleans up by itself: at startup (before the first claim) and every 10 minutes while idle it resets stuck
+`generate` jobs of dead workers (never Modal's, never its own; never a job still making progress), fails jobs waiting
+30 minutes past `run_after` (Modal's exact rule), removes photo uploads that never finished after a day and old
+heartbeat rows; once a day it deletes stored files of users that no longer exist (24 h grace, breaker on). By hand:
+`.\sweep.ps1` (a dry run until `--apply`; see the runbook). Other job types (`analyze_photos`) are never touched.
+
+A CPU-only analyzer (`--types analyze_photos`) takes no GPU lock and never sweeps; its heartbeat (job types
+without `generate`) never makes the badge say "online". Test runs (`--job-id`, `--user-email-like`) write no heartbeat
+and never sweep.
+
 ## Low-VRAM placement (measured)
 
 SDXL UNet (5.1 GB fp16) + InstantID ControlNet (2.5 GB) do not fit in 6 GB, so the engine takes
@@ -117,7 +141,8 @@ prompt_only 20 s, peak 1.6-1.9 GB allocated; the IP processors are restored afte
 ## Tests
 
 ```powershell
-uv run --frozen pytest                    # fakes only: no GPU, no DB, no network
+uv run --frozen pytest                    # fakes only: no GPU, no DB, no network (+ the .ps1 scripts on Windows)
+uv run --frozen pytest -m integration -k "sweeper_integration or cloud_sql"  # real SQL in a throwaway schema, no GPU
 uv run --frozen pytest -m integration -s  # ONE real job: dev DB + storage + GPU; cleans up after itself
 uv run --frozen pytest -m gpu -s          # GPU only: instantid -> prompt_only -> instantid, no leak (~5 min)
 uv run --frozen pytest -m integration tests/test_analyze_integration.py -s  # photo analysis only: CPU, no GPU
@@ -131,4 +156,4 @@ photo (fixture A, uploaded to storage), generation and job, runs `clipcart-local
 
 - LoRA methods: rejected by core validation (available now: prompt_only, instantid).
 - Polling every 2 s keeps the Neon compute awake while the worker runs; stop it when not demoing.
-- No sweeper for other hosts' stuck jobs (only this host's, at startup).
+- Files of users who still exist whose rows are gone (`orphan`) are only deleted by a person (`sweep.ps1 orphans --apply --delete`).

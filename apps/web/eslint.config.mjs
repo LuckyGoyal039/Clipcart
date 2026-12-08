@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build dir of the Google-on test server (playwright.google.config.ts).
+    ".next-e2e-google/**",
     "storybook-static/**",
   ]),
   // The design system (src/components/ds) stays app-agnostic: no server, db, routes, hooks or

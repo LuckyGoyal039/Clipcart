@@ -62,6 +62,9 @@ export default defineConfig({
       expect: { timeout: 20_000 },
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
+    // Google sign-in with no Google keys: nothing Google-shaped works or shows (adopted from the hostile round).
+    // The server must have GOOGLE_CLIENT_ID/SECRET unset. Run: pnpm --filter web test:e2e:google-off
+    { name: "google-off", testMatch: /google-off[\/].*\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Real CPU analyzer, one job at a time: the tests start `clipcart-local-worker --once --job-id` themselves.
     // Do not run it while a long-running analyzer takes e2e-* jobs.
     { name: "analysis-once", testMatch: /photos[\/]contract-real\.spec\.ts$/, timeout: 240_000 },

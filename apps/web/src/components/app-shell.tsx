@@ -1,22 +1,33 @@
 "use client";
-import { LogOut } from "lucide-react";
+import { KeyRound, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { WorkerStatusBadge } from "@/components/worker-status";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/cn";
-import { activeNavId, APP_NAV } from "@/lib/ui-config/nav";
+import { activeNavId, APP_NAV, isUnder } from "@/lib/ui-config/nav";
 
 // The items come from the nav config (the design-system AppShell reads the same config).
 const NAV = APP_NAV.primary;
 const SECONDARY = APP_NAV.secondary ?? [];
 
-export function AppShell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {
+export function AppShell({
+  user,
+  googleEnabled = false,
+  children,
+}: {
+  user: { name: string; email: string };
+  /** Shows the "Google sign-in" link (to /connect-google) only when Google keys are set. */
+  googleEnabled?: boolean;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const activeId = activeNavId(APP_NAV, pathname);
   const active = (id: string) => id === activeId;
+  const onGoogle = isUnder(pathname, "/connect-google");
 
   async function onSignOut() {
     await signOut();
@@ -52,6 +63,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
           ))}
         </nav>
         <div className="mt-auto rounded-2xl border border-line bg-surface p-3">
+          <WorkerStatusBadge className="mb-3" />
           <div className="flex items-center gap-3">
             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent/80 to-accent-2/70 text-sm font-semibold text-accent-fg">
               {(user.name || user.email).slice(0, 1).toUpperCase()}
@@ -61,6 +73,21 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
               <p className="truncate text-xs text-subtle">{user.email}</p>
             </div>
           </div>
+          {googleEnabled && (
+            <Link
+              href="/connect-google"
+              data-testid="nav-connect-google"
+              aria-current={onGoogle ? "page" : undefined}
+              className={cn(
+                "mt-3 flex h-8 items-center justify-center gap-2 rounded-lg text-xs transition",
+                onGoogle
+                  ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                  : "text-muted hover:bg-surface-2 hover:text-fg",
+              )}
+            >
+              <KeyRound className={cn("h-3.5 w-3.5", onGoogle && "text-accent")} /> Google sign-in
+            </Link>
+          )}
           <div className="mt-3 flex items-center gap-1">
             <button
               onClick={onSignOut}
@@ -76,6 +103,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-bg/85 px-4 py-3 backdrop-blur md:hidden">
           <Logo />
+          <WorkerStatusBadge testId="worker-status-mobile" compact className="max-sm:px-1.5" />
           <nav className="flex items-center gap-1">
             {[...NAV, ...SECONDARY].map((n, i) => (
               <Link
@@ -86,13 +114,23 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
                 className={cn(
                   "h-9 w-9 place-items-center rounded-lg",
                   // Secondary links only when the bar has room (the sidebar always has them).
-                  i < NAV.length ? "grid" : "hidden min-[400px]:grid",
+                  i < NAV.length ? "grid" : "hidden sm:grid",
                   active(n.id) ? "bg-surface-2 text-accent" : "text-muted",
                 )}
               >
                 <n.icon className="h-4 w-4" />
               </Link>
             ))}
+            {googleEnabled && (
+              <Link
+                href="/connect-google"
+                aria-label="Google sign-in"
+                aria-current={onGoogle ? "page" : undefined}
+                className={cn("grid h-9 w-9 place-items-center rounded-lg", onGoogle ? "bg-surface-2 text-accent" : "text-muted")}
+              >
+                <KeyRound className="h-4 w-4" />
+              </Link>
+            )}
             <ThemeToggle testId="theme-toggle-mobile" />
             <button aria-label="Sign out" onClick={onSignOut} className="grid h-9 w-9 place-items-center rounded-lg text-muted">
               <LogOut className="h-4 w-4" />
