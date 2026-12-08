@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Clock, Copy, ExternalLink, Loader2, RotateCcw, Tr
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ScoreBadge } from "@/components/score";
+import { ImageScoreBadge } from "@/components/score";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
 import { fmtDuration, isActive, useElapsed, useGeneration } from "@/hooks/use-generation";
@@ -153,7 +153,7 @@ function ResultsGrid({ gen }: { gen: Generation }) {
                 <img src={img.thumbnailUrl} alt={`${gen.prompt} (${p + 1})`} className="h-full w-full animate-reveal object-cover" />
               </a>
               <div className="pointer-events-none absolute left-2 top-2">
-                <ScoreBadge image={img} size="sm" className="whitespace-nowrap" />
+                <ImageScoreBadge image={img} size="sm" className="whitespace-nowrap" />
               </div>
             </ImageFrame>
           );
@@ -256,7 +256,7 @@ export function GenerationCard({
                 />
                 {loaded && (
                   <div className="absolute left-3 top-3 animate-fade-up" style={{ animationDelay: "400ms" }}>
-                    <ScoreBadge image={image} />
+                    <ImageScoreBadge image={image} />
                   </div>
                 )}
               </>

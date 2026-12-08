@@ -32,7 +32,7 @@ export function ScoreBadge({ value, label, tone, overlay, size = "md", digits = 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border font-medium",
         size === "md" ? "px-2.5 py-1 text-xs [&_svg]:size-3.5" : "px-2 py-0.5 text-[11px] [&_svg]:size-3",
         overlay ? "dark border-white/15 bg-black/65 text-fg backdrop-blur-md" : toneSoft[toneOf[tone]],
         className,

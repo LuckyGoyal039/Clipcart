@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ErrorPanel } from "@/components/error-panel";
 import { StatusBadge, bestScore } from "@/components/generation-card";
-import { ScoreBadge } from "@/components/score";
+import { ImageScoreBadge } from "@/components/score";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge, EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
@@ -109,7 +109,7 @@ function GalleryTile({ g }: { g: Generation }) {
         <div className="grid h-full w-full place-items-center text-subtle">{g.status === "failed" ? <AlertTriangle className="h-5 w-5 text-bad/70" /> : null}</div>
       )}
       <div className="absolute left-2 top-2 flex gap-1">
-        {badgeImg ? <ScoreBadge image={badgeImg} size="sm" /> : <StatusBadge gen={g} />}
+        {badgeImg ? <ImageScoreBadge image={badgeImg} size="sm" /> : <StatusBadge gen={g} />}
       </div>
       {(g.images.length > 1 || g.faceMethod === "prompt_only") && (
         <div className="absolute right-2 top-2 flex gap-1">

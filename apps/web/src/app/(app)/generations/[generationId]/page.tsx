@@ -6,7 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorPanel } from "@/components/error-panel";
 import { LiveProgress, PartialNotice, StatusBadge, deleteQuestion } from "@/components/generation-card";
-import { ScoreBadge, ScoreExplainer } from "@/components/score";
+import { ImageScoreBadge, ScoreExplainer } from "@/components/score";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge, Card, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
@@ -81,7 +81,7 @@ function Detail({ initial }: { initial: Generation }) {
               <img key={img.id} src={img.url} alt={gen.prompt} onLoad={() => setLoadedId(img.id)} className={cn("h-full w-full object-cover", loaded ? "animate-reveal" : "opacity-0")} data-testid="generated-image" data-position={img.position} />
               {loaded && (
                 <div className="absolute left-4 top-4 animate-fade-up">
-                  <ScoreBadge image={img} />
+                  <ImageScoreBadge image={img} />
                 </div>
               )}
             </>
