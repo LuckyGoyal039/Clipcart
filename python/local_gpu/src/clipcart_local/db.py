@@ -20,6 +20,8 @@ _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 # analyze_photos first (seconds of CPU, it unblocks the user); never a second analyze job for a
 # character while one is running (photos_db.finalize also takes the per-character advisory lock).
+# A claim of a character's job holds a per-character try-lock until it commits, so a claim that
+# runs meanwhile (and cannot see the uncommitted `running` row) skips that character instead.
 CLAIM_SQL = """
 UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
        attempts = attempts + 1, updated_at = now()
@@ -30,6 +32,9 @@ UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
                          SELECT 1 FROM jobs r
                           WHERE r.type = 'analyze_photos' AND r.status = 'running'
                             AND r.payload->>'characterId' = j.payload->>'characterId'))
+                AND CASE WHEN j.type = 'analyze_photos'
+                         THEN pg_try_advisory_xact_lock(hashtext('analyze-run:' || (j.payload->>'characterId')))
+                         ELSE true END
                 AND (%(email)s::text IS NULL OR EXISTS (
                          SELECT 1 FROM "user" u
                           WHERE u.email LIKE %(email)s::text
