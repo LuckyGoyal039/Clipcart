@@ -308,9 +308,10 @@ paths:
       summary: Step 2 of upload - confirm uploads and start the face check
       description: |
         Server checks each object really exists in storage (HEAD request, size and type
-        match), marks the photos `uploaded`, and queues one `analyze_photos` job.
-        The worker then finds the face, rejects bad photos, stores face embeddings
-        and picks 3 photos as held-out scoring photos.
+        match), marks the photos `uploaded`, and queues one `analyze_photos` job for the
+        character (a job that is still waiting is reused, so a repeated call returns the
+        same `jobId` and adds no job). The worker then finds the face, rejects bad photos,
+        stores face embeddings and holds out up to 5 accepted photos (`n // 4`) for scoring.
       requestBody:
         required: true
         content:
@@ -333,7 +334,7 @@ paths:
                 type: object
                 required: [jobId, photos]
                 properties:
-                  jobId: { type: string, format: uuid }
+                  jobId: { type: [string, 'null'], format: uuid }
                   photos:
                     type: array
                     items: { $ref: '#/components/schemas/Photo' }
@@ -345,14 +346,61 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/characters/{characterId}/photos/analyze:
+    parameters:
+      - $ref: '#/components/parameters/CharacterId'
+    post:
+      tags: [photos]
+      summary: Re-check photos (face check again)
+      description: |
+        The listed photos (or every photo of the character when `photoIds` is omitted) go back
+        to `uploaded` (clearing the reject reason and any failed-check error) and one
+        `analyze_photos` job is queued (a waiting one is reused). Photo ids are case-insensitive. Photos
+        whose face facts are already stored are only re-decided (no download).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                photoIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Check queued. Poll the photo list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, photos]
+                properties:
+                  jobId: { type: string, format: uuid }
+                  photos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Photo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429':
+          description: 3 photo checks already waiting for the user's other characters (`USER_QUEUE_LIMIT`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   /api/v1/characters/{characterId}/photos/{photoId}:
     parameters:
       - $ref: '#/components/parameters/CharacterId'
       - { name: photoId, in: path, required: true, schema: { type: string, format: uuid } }
     delete:
       tags: [photos]
-      summary: Delete one photo (DB row and stored file)
-      description: Existing LoRAs are not retrained automatically.
+      summary: Delete one photo (DB row, stored file and thumbnail)
+      description: |
+        Deleting an accepted photo queues a re-decision of the set (roles, reference photo,
+        arcface_ref; no downloads). Existing LoRAs are not retrained automatically.
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -588,7 +636,7 @@ paths:
   /api/v1/benchmarks/runs/{runId}:
     get:
       tags: [benchmarks]
-      summary: Leaderboard for one run (numbers only, no subject faces)
+      summary: Leaderboard for one run (synthetic or publicly consented subjects only)
       security: []
       parameters:
         - { name: runId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -828,16 +876,24 @@ components:
           type: object
           properties:
             total: { type: integer }
+            uploaded: { type: integer }
             accepted: { type: integer }
             rejected: { type: integer }
-            analyzing: { type: integer }
+            analyzing: { type: integer, description: Waiting for or in the face check (uploaded + analyzing; a photo whose check failed for good is not counted). }
+            pending: { type: integer }
+            holdout: { type: integer, description: Accepted photos kept for scoring only. }
         readiness:
           type: object
           description: What this character can do right now. Drives which dropdown options are enabled.
           properties:
-            canUseInstantId: { type: boolean }
+            canUseInstantId: { type: boolean, description: At least one accepted, non-holdout photo. }
             canTrainLora: { type: boolean }
             readyLoraId: { type: [string, 'null'], format: uuid }
+            referencePhotoId:
+              type: [string, 'null']
+              format: uuid
+              description: The face InstantID copies (accepted, not holdout, best quality, then oldest).
+            state: { type: string, enum: [analyzing, ready, needs_photos] }
         consent:
           type: object
           properties:
@@ -895,8 +951,26 @@ components:
           description: holdout photos are never used for training or as InstantID input; only for scoring.
         rejectReason:
           type: [string, 'null']
-          enum: [NO_FACE, MULTIPLE_FACES, FACE_TOO_SMALL, TOO_BLURRY, DUPLICATE, UNREADABLE_FILE, null]
-        thumbnailUrl: { type: [string, 'null'], format: uri }
+          description: snake_case like every other enum (D15).
+          enum: [no_face, multiple_faces, face_too_small, too_blurry, duplicate, different_person, unreadable, null]
+        thumbnailUrl: { type: [string, 'null'], format: uri, description: 256 px WebP once analysed, else the original. }
+        analysis:
+          type: [object, 'null']
+          description: Face-check facts; null until analysed.
+          properties:
+            detScore: { type: [number, 'null'] }
+            faceSize: { type: [number, 'null'], description: Face short side in working-image pixels. }
+            sharpness: { type: [number, 'null'] }
+            pose:
+              type: [object, 'null']
+              description: Rough head pose in degrees (never used to reject).
+              properties:
+                yaw: { type: number }
+                pitch: { type: number }
+                roll: { type: number }
+            quality: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        analysisError: { type: [string, 'null'], description: Error code when the face check failed for good. }
+        isReference: { type: boolean, description: The face the generator copies. }
         width: { type: [integer, 'null'] }
         height: { type: [integer, 'null'] }
         createdAt: { type: string, format: date-time }
@@ -1062,39 +1136,135 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        name: { type: string, example: v1-full-2026-12-20 }
-        mode: { type: string, enum: [quick, full] }
+        name: { type: string, example: quick-2026-12-20 }
+        mode: { type: string, enum: [quick, full], description: Smoke runs are never published. }
         baseModels: { type: array, items: { $ref: '#/components/schemas/BaseModel' } }
-        subjectCount: { type: integer }
-        imageCount: { type: integer }
+        subjectCount: { type: integer, description: Public subjects in this run (synthetic or publicly consented). }
+        imageCount: { type: integer, description: 'Images in complete cells (every method ran on the same subject, prompt and seed).' }
         totalCostUsd: { $ref: '#/components/schemas/Money' }
         gitCommit: { type: string }
-        finishedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        promptSetVersion: { type: string, example: v1 }
+        subjectSet: { type: string, example: subjects-v1 }
+        subjectMode: { type: string, enum: [synthetic, F2, F1], description: 'synthetic: 4+ synthetic subjects; F2: synthetic + consented pools reported separately; F1: consented only.' }
+        costBasis: { type: string, example: local_gpu (RTX 4050 Laptop), description: 'Where the images ran; "local_gpu" means not billed.' }
+        gpuType: { type: string }
+        ciWarning: { type: [string, 'null'], enum: [few_subjects, too_few_subjects, null], description: 'few_subjects (< 8): CIs are optimistic; too_few_subjects (< 3): no CIs.' }
+        draftSettings: { type: boolean, description: 'True for quick mode (768 px, 16 steps).' }
+
+    BenchmarkCi95:
+      type: [array, 'null']
+      items: { type: number }
+      minItems: 2
+      maxItems: 2
+      description: 95 % percentile interval from a paired bootstrap that resamples whole subjects and whole prompts. Null with fewer than 3 subjects.
+
+    BenchmarkMethodRow:
+      type: object
+      properties:
+        baseModel: { $ref: '#/components/schemas/BaseModel' }
+        faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+        n: { type: integer }
+        failedCount: { type: integer }
+        failureRate: { type: [number, 'null'] }
+        identityPassRate: { type: [number, 'null'], example: 0.82, description: 'Share of ALL images whose ArcFace score against the held-out photos is >= tau (no face and failed images count as fails).' }
+        identityPassRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        identityPassRateNoCopy: { type: [number, 'null'], description: Pass rate over images that did not copy the reference pose. }
+        identityPassRateNoCopyCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        arcfaceMean: { type: [number, 'null'], description: Mean over images with a detected face only. }
+        arcfaceMeanCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        sfaceMean: { type: [number, 'null'], description: 'Second identity metric (OpenCV SFace), replaces FaceNet.' }
+        sfaceMeanCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        sfacePassRate: { type: [number, 'null'] }
+        sfacePassRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        clipMean: { type: [number, 'null'], description: '100 x max(0, cos(image, scene text)), CLIP ViT-B/32.' }
+        clipMeanCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        faceDetectRate: { type: [number, 'null'] }
+        faceDetectRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        poseCopyRate: { type: [number, 'null'], description: Share of images whose face sits on the reference keypoints with the same head angles. }
+        poseCopyRateCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+        poseCopyRateProfile: { type: [number, 'null'], description: 'Pose-copy rate on profile prompts, where copying is a failure.' }
+        diversity: { type: [number, 'null'], description: 1 - mean pairwise CLIP image cosine across seeds; null with one seed. }
+        secondsPerImage: { type: [number, 'null'], description: Median run time (warm-up excluded). }
+        secondsPerImageP90: { type: [number, 'null'] }
+        costPerImageUsd: { $ref: '#/components/schemas/Money' }
+        copiesReference: { type: boolean, description: Pose-copy rate above prompt_only's by more than 0.30. }
+        refGap: { type: [number, 'null'], description: Mean (score vs the conditioning reference - score vs the held-out photos). }
+        floor: { type: [number, 'null'], description: Mean ArcFace of the outputs against OTHER subjects. }
+        floorFar: { type: [number, 'null'], description: 'Share of (output, other subject) pairs at or above tau.' }
+        identityLift: { type: [number, 'null'], description: arcfaceMean - floor. }
 
     BenchmarkRun:
       allOf:
         - $ref: '#/components/schemas/BenchmarkRunSummary'
         - type: object
           properties:
-            config: { type: object, description: Full run config (prompt set version, seeds, settings). }
+            variant: { type: string, enum: [public] }
+            config: { type: object, description: 'Full run config (prompt set version, seeds, settings, public subject codes).' }
+            threshold:
+              type: object
+              properties:
+                arcface: { type: number, description: 'tau, the 1 % false-match point on an out-of-pool calibration set.' }
+                arcfaceCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                sface: { type: [number, 'null'] }
+                sfaceCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                far: { type: number, example: 0.01 }
+                farObserved: { type: [number, 'null'] }
+                farObservedCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                tarCeiling: { type: [number, 'null'], description: Optimistic (genuine tiles share a render). }
+                tarCeilingCi95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                nImpostor: { type: integer }
+                nGenuine: { type: integer }
+                nIdentities: { type: integer }
+                provisional: { type: boolean }
+                warning: { type: boolean, description: tau may be lenient on generated images (subjectFar or floorFar above 3 %). }
+                subjectFar: { type: [number, 'null'] }
+                floorFar: { type: object, additionalProperties: { type: [number, 'null'] } }
             leaderboard:
+              type: array
+              items: { $ref: '#/components/schemas/BenchmarkMethodRow' }
+            ceiling: { type: [number, 'null'], description: 'Mean cos(reference photo, held-out centroid): what a real photo of the person scores.' }
+            pairedDiff:
               type: array
               items:
                 type: object
                 properties:
-                  baseModel: { $ref: '#/components/schemas/BaseModel' }
-                  faceMethod: { $ref: '#/components/schemas/FaceMethod' }
-                  identityPassRate: { type: number, example: 0.82, description: Share of images above the ArcFace threshold. }
-                  identityPassRateCi95: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
-                  arcfaceMean: { type: number }
-                  facenetMean: { type: number }
-                  clipMean: { type: number }
-                  faceDetectRate: { type: number }
-                  poseCopyRate: { type: number, description: Share of images whose head pose matches the input photo. }
-                  diversity: { type: number }
-                  secondsPerImage: { type: number }
-                  costPerImageUsd: { $ref: '#/components/schemas/Money' }
+                  a: { $ref: '#/components/schemas/FaceMethod' }
+                  b: { $ref: '#/components/schemas/FaceMethod' }
+                  metric: { type: string, enum: [identityPassRate, identityPassRateNoCopy, arcfaceMean, clipMean] }
+                  value: { type: [number, 'null'] }
+                  ci95: { $ref: '#/components/schemas/BenchmarkCi95' }
+                  flags: { type: array, items: { type: string } }
+            headline: { type: [string, 'null'] }
+            rankingFlipsWithoutCopies: { type: boolean }
             byCategory:
               type: array
-              description: Same metrics split by prompt category (close-up, full body, profile, style...).
-              items: { type: object }
+              description: Same metrics split by prompt category (closeup, upper_body, full_body, profile, expression, style, lighting, accessories).
+              items:
+                type: object
+                properties:
+                  category: { type: string }
+                  ciBasis: { type: string, enum: [subjects_and_prompts, subjects_only] }
+                  leaderboard: { type: array, items: { $ref: '#/components/schemas/BenchmarkMethodRow' } }
+            pools:
+              type: array
+              items:
+                type: object
+                properties:
+                  pool: { type: string, enum: [synthetic, consented] }
+                  subjectCount: { type: integer }
+                  leaderboard: { type: array, items: { $ref: '#/components/schemas/BenchmarkMethodRow' } }
+            samples:
+              type: array
+              items:
+                type: object
+                properties:
+                  faceMethod: { type: string, description: 'A face method, or "reference" for the input photo.' }
+                  subjectCode: { type: string, example: S01 }
+                  promptId: { type: string }
+                  category: { type: string }
+                  seed: { type: integer }
+                  thumbUrl: { type: string, example: /bench/quick-2026-12-20/S01__closeup-1__sdxl__instantid__1001.webp }
+                  arcface: { type: [number, 'null'] }
+                  pass: { type: [boolean, 'null'] }
+            flags: { type: array, items: { type: string } }

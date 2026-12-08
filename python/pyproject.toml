@@ -1,5 +1,6 @@
 # ClipCart Python workspace (M0 "Trial Run").
-# Virtual root: it has no package of its own. Members: core (clipcart-core), worker (clipcart-worker).
+# Virtual root: it has no package of its own. Members: core (clipcart-core), worker (clipcart-worker),
+# bench (clipcart-bench, the M5 test bench).
 # Setup (OneDrive-safe): see README "M0" section. Always set UV_LINK_MODE=copy and
 # UV_PROJECT_ENVIRONMENT=%LOCALAPPDATA%\clipcart\venv before running uv here.
 
@@ -20,16 +21,18 @@ environments = [
 override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [tool.uv.workspace]
-members = ["core", "worker"]
+members = ["core", "worker", "bench"]
 
 [tool.uv.sources]
 clipcart-core = { workspace = true }
 clipcart-worker = { workspace = true }
+clipcart-bench = { workspace = true }
 
 [dependency-groups]
 dev = [
     "clipcart-core",
     "clipcart-worker",
+    "clipcart-bench",
     "pytest>=8.3",
     "pytest-timeout>=2.3",
     "pyyaml>=6.0.2",
@@ -37,16 +40,18 @@ dev = [
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-testpaths = ["core/tests", "worker/tests"]
-pythonpath = ["core/tests", "worker/tests"]
+testpaths = ["core/tests", "worker/tests", "bench/tests"]
+pythonpath = ["core/tests", "worker/tests", "bench/tests"]
 timeout = 60
 timeout_method = "thread"
-addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report\""
+addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report and not benchgpu and not neon\""
 markers = [
     "cli: T1 subprocess tests of the CLI (free paths only; default selection)",
     "tiny: T0 tests that run the tiny-random InstantID pipeline on CPU (default selection)",
     "localmodels: T2 tests that need `clipcart-m0 fetch-local --with-diffusion` and committed fixtures (opt-in)",
     "smoke_report: T3 assertions over a smoke report.json given with --smoke-report PATH (opt-in, free)",
+    "benchgpu: real bench smoke on the laptop GPU (opt-in: -m benchgpu; stop the local worker first)",
+    "neon: bench sync into a throwaway schema of the dev database (opt-in: -m neon; needs psycopg)",
     "expects_network_attempt: the test deliberately triggers the socket guard (guard self-test)",
 ]
 filterwarnings = [

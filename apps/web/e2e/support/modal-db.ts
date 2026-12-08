@@ -28,12 +28,12 @@ export async function userIdOf(email: string): Promise<string> {
   return u.id;
 }
 
-/** A reference photo row (status uploaded) with a fake key: POST /generations accepts the character. */
+/** An accepted reference photo row with a fake key: POST /generations accepts the character. */
 export async function seedPhoto(userId: string, characterId: string): Promise<void> {
   const key = `u/${userId}/c/${characterId}/photos/e2e-modal-${randomUUID()}.png`;
   await sql()`
-    insert into character_photos (character_id, storage_key, content_type, size_bytes, status)
-    values (${characterId}, ${key}, 'image/png', 1000, 'uploaded')`;
+    insert into character_photos (character_id, storage_key, content_type, size_bytes, status, role)
+    values (${characterId}, ${key}, 'image/png', 1000, 'accepted', 'train')`;
 }
 
 /** A queued generation and its waiting job, parked an hour ahead (never claimable during the test). */

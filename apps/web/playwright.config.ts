@@ -22,7 +22,25 @@ export default defineConfig({
   },
   projects: [
     { name: "api", testMatch: /api\/.*\.spec\.ts/ },
-    { name: "e2e", testMatch: /(quick-flow|theme|options-ui)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "e2e", testMatch: /e2e[\/](quick-flow|theme|options-ui|photo-analysis)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Needs the CPU analyzer running for test users:
+    //   clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local" (python/local_gpu/README.md)
+    {
+      name: "analysis",
+      testMatch: /(analysis-real|photos[\/]ui-real)\.spec\.ts$/,
+      timeout: 240_000,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
+    // Photo-analysis API contract in depth (edge cases from the hostile test round). No worker needed.
+    { name: "photos-contract", testMatch: /photos[\/]contract(-more)?\.spec\.ts$/, timeout: 240_000 },
+    // Photo-analysis UI states, flows and polling in both themes. No worker needed (fake analyzer).
+    {
+      name: "photos-ui",
+      testMatch: /photos[\/]ui-(states|flows|polling)\.spec\.ts$/,
+      timeout: 120_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
     // Extra UI tests for generation options (adopted from the hostile round; ~20 min, no worker needed).
     {
       name: "e2e-extra",
@@ -33,7 +51,10 @@ export default defineConfig({
     },
     // Google sign-in with no Google keys: nothing Google-shaped works or shows (adopted from the hostile round).
     // The server must have GOOGLE_CLIENT_ID/SECRET unset. Run: pnpm --filter web test:e2e:google-off
-    { name: "google-off", testMatch: /google-off\/.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "google-off", testMatch: /google-off[\/].*\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Real CPU analyzer, one job at a time: the tests start `clipcart-local-worker --once --job-id` themselves.
+    // Do not run it while a long-running analyzer takes e2e-* jobs.
+    { name: "analysis-once", testMatch: /photos[\/]contract-real\.spec\.ts$/, timeout: 240_000 },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

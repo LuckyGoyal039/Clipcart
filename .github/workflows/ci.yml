@@ -1,0 +1,175 @@
+name: CI
+
+# Free checks on every pull request and push to dev/main. No secrets, no Neon, no Modal, no GPU.
+# Branch protection needs exactly one required check: `ci-ok` (it fails unless every job succeeded).
+# What stays local and how to read a red check: docs/runbooks/ci.md
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read          # `pull_request` (never _target): fork PRs get a read-only token, nothing else
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  STORYBOOK_DISABLE_TELEMETRY: "1"
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"   # Playwright suites stay local (Neon, slow)
+
+jobs:
+  web:
+    name: web (lint, typecheck, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLIPCART_ENV_FILE: ${{ github.workspace }}/.ci-no-such.env   # never exists: proves the build needs no secrets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (reads pnpm@10.27.0 from packageManager)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - id: install
+        name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      # After a good install, Lint, Typecheck and Build all run, so one run shows every kind of error.
+      # After a failed install none of them runs (no confusing follow-on errors).
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter web lint
+      - name: Typecheck (typegen writes next-env.d.ts + .next/types; loads the config as a build, no env)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter web exec next typegen && pnpm --filter web typecheck
+      - name: Restore Next.js build cache
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/web/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/web/next.config.ts') }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Build (no secrets)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter web build
+
+  storybook:
+    name: storybook (build, when present)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # The job always runs and succeeds when there is nothing to build: ci-ok counts `skipped` as red.
+      - id: sb
+        name: Detect a build-storybook script
+        run: |
+          if node -e "process.exit(require('./apps/web/package.json').scripts?.['build-storybook'] ? 0 : 1)"; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No build-storybook script in apps/web yet: nothing to build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.sb.outputs.present == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.sb.outputs.present == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - if: steps.sb.outputs.present == 'true'
+        id: install
+        name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - if: steps.sb.outputs.present == 'true' && steps.install.outcome == 'success'
+        name: Build Storybook
+        run: pnpm --filter web build-storybook
+
+  python:
+    name: python (${{ matrix.suite }})
+    # Windows, not Linux: python/uv.lock resolves torch to the CUDA build on Linux (15 nvidia-*
+    # wheels, several GB) and to the ~250 MB CPU wheel on win32. Windows is also the owner's platform.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [workspace, local_gpu]
+    defaults:
+      run: { shell: bash, working-directory: python }
+    env:
+      UV_PYTHON_DOWNLOADS: never   # use setup-python's 3.11
+      UV_LINK_MODE: copy
+      PYTHONUTF8: "1"              # subprocess and console output stay UTF-8 (the runner console is cp1252)
+      PYTHONIOENCODING: utf-8
+      # Hosted runners are slower than the laptop. --timeout=180 (below) raises the per-test default
+      # (ini: 60 s workspace, 120 s local_gpu); this scale also stretches each test's own
+      # @pytest.mark.timeout (120-240 s), which would otherwise win over --timeout. The slowest
+      # marked item took 104 s of its 240 s on a busy laptop.
+      CLIPCART_TIMEOUT_SCALE: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: python/.python-version }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.5"          # test_packaging compares `uv export` output with requirements.modal.txt
+          enable-cache: true
+          cache-suffix: ${{ matrix.suite }}
+          cache-dependency-glob: |
+            python/uv.lock
+            python/local_gpu/uv.lock
+      - name: Keep the venv outside the source tree (as on the owner's laptop)
+        # test_secret_hygiene_in_python_tree rglobs python/; an in-tree .venv gets walked (WinError 3 seen)
+        run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}\\venv" >> "$GITHUB_ENV"
+      - name: Sync workspace venv (frozen lock, CPU torch)
+        run: uv sync --frozen
+      - name: Tests, workspace (offline tier T0 + T1)
+        if: matrix.suite == 'workspace'
+        run: uv run --frozen --no-sync pytest --timeout=180 --durations=15 --junitxml=../test-reports/workspace.xml
+      - name: Overlay local_gpu packages (exact pins, --no-deps, drift check)
+        if: matrix.suite == 'local_gpu'
+        run: |
+          python ../scripts/ci/local_gpu_extras.py "$RUNNER_TEMP/local-gpu-extras.txt"
+          uv pip install --python "$UV_PROJECT_ENVIRONMENT" --no-deps -r "$RUNNER_TEMP/local-gpu-extras.txt"
+          uv pip install --python "$UV_PROJECT_ENVIRONMENT" --no-deps -e ./local_gpu
+      - name: Tests, local_gpu (fast tier, socket guard on)
+        if: matrix.suite == 'local_gpu'
+        working-directory: python/local_gpu
+        # Never `uv run` here: it would sync local_gpu's own cu130 project into this venv and undo the overlay.
+        run: |
+          PY="$(cygpath -u "$UV_PROJECT_ENVIRONMENT")/Scripts/python.exe"
+          "$PY" -m pytest --timeout=180 --durations=15 --junitxml=../../test-reports/local_gpu.xml
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-${{ matrix.suite }}
+          path: test-reports/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [web, storybook, python]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS_JSON"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "::error::a required job ended as '$r' (failure, cancelled and skipped all count as red)"
+              exit 1
+            fi
+          done
+          echo "all jobs succeeded"
