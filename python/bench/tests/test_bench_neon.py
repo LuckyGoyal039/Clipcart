@@ -54,6 +54,13 @@ def test_sync_into_a_throwaway_schema_is_idempotent(bench_set, tmp_path):
             row = conn.execute(f"SELECT mode, status, image_count, summary IS NOT NULL, created_at <= updated_at "
                                f"FROM {schema}.eval_runs").fetchone()
             assert row == ("smoke", "done", 8, True, True)
+            # consent withdrawn for S02 after the sync: the next sync removes its rows, counts stay true
+            r3 = sync.sync_run(conn, None, run_dir, schema=schema, scopes_now={"S01": "public-images"})
+            assert r3["rows"] == 4
+            left = conn.execute(f"SELECT count(*) FROM {schema}.eval_results WHERE subject_code = 'S02'").fetchone()[0]
+            n_img = conn.execute(f"SELECT image_count FROM {schema}.eval_runs").fetchone()[0]
+            n_all = conn.execute(f"SELECT count(*) FROM {schema}.eval_results").fetchone()[0]
+            assert left == 0 and n_img == n_all == 4
             # the database itself refuses to publish a smoke run
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(f"UPDATE {schema}.eval_runs SET published = true")

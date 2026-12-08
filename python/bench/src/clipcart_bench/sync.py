@@ -6,7 +6,10 @@ Never during a run: only this command touches the network. Rules:
   - `public-numbers` subjects get rows without image keys; only `public-images` subjects' images
     and thumbnails are uploaded (PUT only: ingress is free, nothing is ever read back, so no egress);
   - the database part is ONE transaction: upsert the run (its id is a uuid5 of name + config hash,
-    so a re-sync hits the same row), insert results in batches of 200 with ON CONFLICT DO NOTHING;
+    so a re-sync hits the same row), then REPLACE its results (delete, insert in batches of 200), so a
+    consent withdrawn or narrowed since the last sync removes those rows and image_count always
+    equals the stored rows; afterwards objects that are no longer allowed are deleted from storage;
+  - a published run is never rewritten (unpublish first);
   - a run name that already exists with ANOTHER config hash is refused.
 A failed sync never changes the local run; run it again.
 """
@@ -66,6 +69,11 @@ class SyncError(Exception):
 
 class Storage(Protocol):
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
+
+    def delete(self, key: str) -> None: ...
+
+
+DELETE_RESULTS_SQL: Final[str] = "DELETE FROM eval_results WHERE run_id = %s::uuid"
 
 
 def run_uuid(name: str, config_sha256: str) -> str:
@@ -170,10 +178,22 @@ def sync_run(conn: Any, storage: Storage | None, run_dir: Path, *, schema: str =
         got = cur.fetchone()
         if got is None:
             raise SyncError(f"run {p['run']['name']} exists with another config, or is already published")
+        # Replace the run's rows: a subject whose consent was withdrawn or narrowed since the last
+        # sync loses its rows (or its image keys), and image_count always equals the stored rows.
+        cur.execute(DELETE_RESULTS_SQL, (p["run"]["id"],))
         for i in range(0, len(p["rows"]), batch):
             cur.executemany(RESULT_SQL, p["rows"][i : i + batch])
-    return {"runId": p["run"]["id"], "rows": len(p["rows"]), "uploaded": put, "objects": len(p["uploads"]),
-            "status": p["run"]["status"]}
+    removed = 0
+    if storage is not None:
+        # objects uploaded earlier that are no longer allowed (consent withdrawn or narrowed)
+        keep = {key for _rel, key in p["uploads"]}
+        for key in sorted(done - keep):
+            storage.delete(key)
+            done.discard(key)
+            removed += 1
+        write_json_atomic(done_path, sorted(done))
+    return {"runId": p["run"]["id"], "rows": len(p["rows"]), "uploaded": put, "removed": removed,
+            "objects": len(p["uploads"]), "status": p["run"]["status"]}
 
 
 def connect_from_env(schema: str | None = None) -> tuple[Any, Any]:  # pragma: no cover - network

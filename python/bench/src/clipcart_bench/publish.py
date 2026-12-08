@@ -24,6 +24,7 @@ from clipcart_bench.config import RunConfig
 from clipcart_bench.ledger import Ledger, read_state, write_json_atomic
 from clipcart_bench.prompts import CATEGORIES
 from clipcart_bench.subjects import MIN_PUBLIC_SUBJECTS, allows_images, allows_rows
+from clipcart_bench.summary import BenchmarkRun
 
 MAX_FILES: Final[int] = 48
 MAX_FILE_BYTES: Final[int] = 40_000
@@ -91,10 +92,16 @@ def stage(run_dir: Path, repo: Path, *, slug: str | None = None, scopes_now: Map
         raise PublishError(f"no run in {run_dir}")
     conf = RunConfig.model_validate(state["config"])
     meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
-    check_publishable(state, conf, meta)
     slug = slug or conf.name
     if not _SLUG.match(slug):
         raise PublishError("bad slug")
+    try:
+        check_publishable(state, conf, meta)
+    except PublishError:
+        # A refused stage leaves nothing staged: an earlier stage's thumbs (perhaps of a person whose
+        # consent is now withdrawn) are removed from the web app folder.
+        shutil.rmtree(Path(repo) / WEB_PUBLIC / slug, ignore_errors=True)
+        raise
     samples = pick_samples(Ledger(run_dir).load(), conf, meta)
     files: dict[str, Path] = {}
     for s in samples:
@@ -124,6 +131,8 @@ def stage(run_dir: Path, repo: Path, *, slug: str | None = None, scopes_now: Map
          "arcface": s["arcface"], "pass": s["pass"]}
         for s in samples
     ]
+    # What is written is exactly what the contract model accepts (and dumps back the same).
+    summary = BenchmarkRun.model_validate(summary).model_dump(by_alias=True, mode="json")
     write_json_atomic(run_dir / "summary.json", summary)
     return {"runId": rid, "slug": slug, "files": len(files), "bytes": sum(sizes.values()), "dir": str(dest),
             "summary": summary}

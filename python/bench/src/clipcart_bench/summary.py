@@ -129,7 +129,7 @@ class Sample(_M):
     seed: int
     thumb_url: str
     arcface: float | None
-    pass_: bool
+    pass_: bool | None  # null for the reference sample (openapi: [boolean, 'null'])
 
     model_config = ConfigDict(alias_generator=lambda n: "pass" if n == "pass_" else to_camel(n), populate_by_name=True,
                               extra="forbid")
@@ -265,12 +265,20 @@ def build_summary(
     state: Mapping[str, Any],
     variant: Literal["public", "local"] = "public",
     subject_far: float | None = None,
+    subject_far_pairs: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
     subject_mode: str = "synthetic",
     run_id: str | None = None,
     b: int = stats.B_DEFAULT,
 ) -> BenchmarkRun:
-    """`subjects[code]` = {kind, scope, ceiling}. `threshold` = the calibration fields + provisional."""
-    allowed = {c for c, s in subjects.items() if variant == "local" or allows_rows(s["scope"])}
+    """`subjects[code]` = {kind, scope, ceiling}. `threshold` = the calibration fields + provisional.
+    Every number of the public variant, threshold.subjectFar and threshold.warning included, is
+    computed from the subjects that variant allows only."""
+    from clipcart_bench.store import subject_far_from_pairs
+
+    allowed = {c for c, s in subjects.items()
+               if variant == "local" or (allows_rows(s["scope"]) and not s.get("devOnly"))}
+    if subject_far_pairs is not None:  # per variant, from the stored pair counts (the CLI path)
+        subject_far = subject_far_from_pairs(subject_far_pairs, allowed)[0]
     recs = [r for r in records.values() if r["subject"] in allowed and r["subject"] in config.subject_codes]
     rows = to_rows(recs)
     for r in rows:  # floor only over subjects of this variant
@@ -312,8 +320,11 @@ def build_summary(
         pools.append(PoolRow(pool=pool, subject_count=len({r.subject for r in prow}), leaderboard=lb))
 
     floor_fars = {m.face_method: m.floor_far for m in board}
+    fns = mx.make_metrics(tau)
+    raw_floor_fars = [mx.ratio([r for r in rows if r.method == m], fns["floorFar"]) for m in methods]
+    # decided on the UNROUNDED rates; the rounded ones are for display only
     warning = bool(threshold.get("warning")) or any(
-        v is not None and v > mx.THRESHOLD_WARN_FAR for v in [subject_far, *floor_fars.values()])
+        v is not None and v > mx.THRESHOLD_WARN_FAR for v in [subject_far, *raw_floor_fars])
     used = sorted({r.subject for r in rows})
     flags = list(head.flags) if head is not None else []
     if threshold.get("provisional"):

@@ -12,7 +12,7 @@ consented subject the consent record (sha and scope). Facts are cached per ANALY
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -191,6 +191,36 @@ def load_subjects(
     return out
 
 
+STUB_KEYS: Final[frozenset[str]] = frozenset({"subjectCode", "scope", "date", "sha256"})
+
+
+def write_consent_stub(consent_dir: Path, rec: sj.ConsentRecord) -> Path:
+    """Keep only what the bench needs from a signed consent record: code, scope, date and the record's
+    sha256. The statement itself (which may name the person) is never stored by the bench."""
+    p = Path(consent_dir) / f"{rec.code}.json"
+    write_json_atomic(p, {"subjectCode": rec.code, "scope": rec.scope, "date": rec.date, "sha256": rec.sha256})
+    return p
+
+
+def read_consent_stub(p: Path) -> sj.ConsentRecord:
+    """A consent stub, or (older layout) a full signed record."""
+    try:
+        data = json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise sj.SubjectError(f"consent file unreadable: {exc}") from None
+    if not isinstance(data, dict):
+        raise sj.SubjectError("consent file must be a JSON object")
+    if "statement" in data:
+        return sj.read_consent(p)
+    if set(data) != STUB_KEYS:
+        raise sj.SubjectError("consent stub must have exactly subjectCode, scope, date, sha256")
+    code, scope, date, sha = (data[k] for k in ("subjectCode", "scope", "date", "sha256"))
+    if not (isinstance(code, str) and sj.CONSENTED_CODE.match(code) and scope in sj.SCOPES
+            and isinstance(date, str) and isinstance(sha, str) and len(sha) == 64):
+        raise sj.SubjectError("malformed consent stub")
+    return sj.ConsentRecord(code, scope, date, sha)
+
+
 def _consent_for(code: str, entry: dict[str, Any], consent_dir: Path | None) -> sj.ConsentRecord | None:
     if consent_dir is None:
         return None
@@ -198,7 +228,7 @@ def _consent_for(code: str, entry: dict[str, Any], consent_dir: Path | None) -> 
     if not p.is_file():
         return None
     try:
-        rec = sj.read_consent(p)
+        rec = read_consent_stub(p)
     except sj.SubjectError:
         return None
     if rec.sha256 != entry.get("consentSha256"):
@@ -281,6 +311,34 @@ def current_scopes(committed: Path | None, private: Path | None, consent_dir: Pa
                 out[s["code"]] = sj.effective_scope("consented", s.get("consentScope", "local"), consent=consent,
                                                     code=s["code"])
     return out
+
+
+def subject_far_pairs(subjects: Sequence[BenchSubject], tau: float) -> dict[str, dict[str, list[int]]]:
+    """{probe code: {other code: [hits, pairs]}}: train photos of `probe` against `other`'s arcface_ref.
+    Stored per pair so every summary variant can compute subjectFar over ITS subjects only (a
+    private subject must not move a public number)."""
+    out: dict[str, dict[str, list[int]]] = {}
+    for s in subjects:
+        row = out.setdefault(s.code, {})
+        for o in subjects:
+            if o.code == s.code:
+                continue
+            hits = sum(int(cos(e, o.target.arcface_ref) >= tau) for e in s.train_embs)
+            row[o.code] = [hits, len(s.train_embs)]
+    return out
+
+
+def subject_far_from_pairs(pairs: Mapping[str, Mapping[str, Sequence[int]]], allowed: set[str]
+                           ) -> tuple[float | None, int]:
+    hits = n = 0
+    for probe, row in pairs.items():
+        if probe not in allowed:
+            continue
+        for other, (h, k) in row.items():
+            if other in allowed:
+                hits += int(h)
+                n += int(k)
+    return (None if n == 0 else hits / n), n
 
 
 def subject_far(subjects: Sequence[BenchSubject], tau: float) -> tuple[float | None, int]:

@@ -12,8 +12,9 @@ call. Plan: `docs/02-system-design.md` section 11.
 | anything that loads SDXL (run, resume, subjects pilot/build/dev, calibrate --make-sheets) | local GPU | `cd python; uv run --project local_gpu` |
 | sync, publish (psycopg, boto3) | local GPU | same |
 
-GPU commands take `%LOCALAPPDATA%\clipcart\gpu.lock` and need 5 GiB of free VRAM: **stop the local
-worker first**. Bench outputs live in `%LOCALAPPDATA%\clipcart\bench` (override: `CLIPCART_BENCH_HOME`),
+GPU commands take `%LOCALAPPDATA%\clipcart\gpu.lock` and need 3.5 GiB of free VRAM (the pipeline
+peaks near 3 GiB; Windows keeps about 0.5 GiB of the 6 GB): **stop the local worker first**. A held
+lock or too little VRAM is a clean refusal (exit 2, "stop the local worker first"). Bench outputs live in `%LOCALAPPDATA%\clipcart\bench` (override: `CLIPCART_BENCH_HOME`),
 bench models in `<models>\bench` with their own `READY.json` (core's manifest is never touched).
 Secrets come from `CLIPCART_ENV_FILE` and are never printed.
 
@@ -34,7 +35,8 @@ clipcart-bench run --mode smoke --name smoke-1 [--dev-subject]
 clipcart-bench run --mode quick --name quick-2026-12-20 --max-minutes 150
 clipcart-bench resume quick-2026-12-20            # after Ctrl-C, a guard, a crash or exit 75
 clipcart-bench status|report quick-2026-12-20
-clipcart-bench sync quick-2026-12-20              # Neon (one transaction) + storage, public subjects only
+clipcart-bench sync quick-2026-12-20              # Neon (one transaction, replaces the run's rows) + storage
+clipcart-bench subjects withdraw --code S101      # consent withdrawn: then sync each run again
 clipcart-bench publish quick-2026-12-20 --stage   # thumbs -> apps/web/public/bench/<slug>/, then commit + deploy
 clipcart-bench publish quick-2026-12-20 --go-live
 ```
@@ -106,6 +108,16 @@ subjects and whole prompts in every replicate and keeps all cells of their produ
 each draw, so the instantid - prompt_only difference is paired. A test runs 200 random-effects
 datasets: this bootstrap covers the true mean about 93 % of the time, resampling single images about
 48 %. Fewer than 8 subjects sets `ciWarning: few_subjects`; fewer than 3 gives no CIs.
+
+## Consented people
+
+`subjects add --code S101 --dir <photos> --consent <signed record.json>` reads the scope from the
+signed record. The bench keeps the photos (outside the repo and OneDrive), the photo hashes, and a
+consent stub `{subjectCode, scope, date, sha256}`; the signed statement itself is never stored.
+Every sync and publish re-checks today's scope from the manifest and the stub and can only narrow
+it: a withdrawn (`subjects withdraw`), missing or edited stub means `local`, and the next sync
+deletes that person's rows and uploaded images. Every public number (including
+`threshold.subjectFar` and `threshold.warning`) is computed from public subjects only.
 
 ## Tests
 

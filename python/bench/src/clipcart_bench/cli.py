@@ -2,7 +2,7 @@
 
 GPU commands (run, resume, calibrate --make-sheets, subjects pilot/build/dev) need the local GPU
 venv:  uv run --project local_gpu clipcart-bench ...   and the local worker STOPPED (they take the
-GPU lock and check that 5 GiB of VRAM is free). Everything else also runs in the workspace venv.
+GPU lock and check that 3.5 GiB of VRAM is free; otherwise exit 2 "stop the local worker first"). Everything else also runs in the workspace venv.
 
 stderr: one progress line per image. stdout: one final ASCII JSON line. Exit codes: 0 ok, 2 refused
 (bad input or a failed check), 3 paused (a guard stopped the run; resume continues it).
@@ -22,6 +22,7 @@ from clipcart_bench import config as cfg
 from clipcart_bench import store
 from clipcart_bench import subjects as sj
 from clipcart_bench.ledger import Ledger, LedgerError, read_state, write_json_atomic
+from clipcart_bench.gpu import GpuBusy, GpuLockHeld
 from clipcart_bench.runner import ConfigMismatch
 from clipcart_bench.plan import mode_prompt_ids
 from clipcart_bench.prompts import BENCH_DIR, PromptSetError, canonical_sha256, load_prompt_set
@@ -295,7 +296,7 @@ def cmd_run(args: argparse.Namespace, factory: RuntimeFactory, *, resume: bool =
         meta = {"threshold": th, "subjectMode": src.mode, "notes": notes,
                 "subjects": {s.code: {"kind": s.kind, "scope": s.scope, "ceiling": s.ceiling, "devOnly": s.dev_only}
                              for s in src.subjects},
-                "subjectFar": store.subject_far(src.subjects, th["arcface"])[0]}
+                "subjectFarPairs": store.subject_far_pairs(src.subjects, th["arcface"])}
         run_dir.mkdir(parents=True, exist_ok=True)
         write_json_atomic(run_dir / "meta.json", meta)
         write_reference_thumbs(run_dir, src.subjects)
@@ -336,7 +337,8 @@ def write_summaries(run_dir: Path, *, b: int | None = None, run_id: str | None =
     out = {}
     for variant in ("public", "local"):
         s = build_summary(recs, conf, subjects=meta["subjects"], threshold=meta["threshold"], state=state,
-                          variant=variant, subject_far=meta.get("subjectFar"), subject_mode=meta.get("subjectMode", ""),
+                          variant=variant, subject_far_pairs=meta.get("subjectFarPairs"),
+                          subject_mode=meta.get("subjectMode", ""),
                           run_id=run_id, b=b or B_DEFAULT)
         d = s.model_dump(by_alias=True, mode="json")
         write_json_atomic(run_dir / ("summary.json" if variant == "public" else "summary-local.json"), d)
@@ -421,6 +423,8 @@ def cmd_subjects(args: argparse.Namespace, factory: RuntimeFactory) -> int:
     sub = args.sub
     if sub == "add":
         return subjects_add(args)
+    if sub == "withdraw":
+        return subjects_withdraw(args)
     if sub in ("review", "freeze", "list"):
         return subjects_review(args, staging_man, staging_root, freeze=sub == "freeze")
     th, _ = load_calibration("quick" if sub != "dev" else "smoke")
@@ -486,11 +490,10 @@ def cpu_models() -> tuple[Any, Any]:  # pragma: no cover - needs the local face 
 
 
 def subjects_add(args: argparse.Namespace) -> int:
-    """Consented real person. Photos and the consent record are copied OUTSIDE the repo (bench home,
-    not OneDrive); the manifest stores only the code, photo hashes and the consent record's sha256
-    and date. The scope comes from the signed record, never from a flag."""
-    import shutil
-
+    """Consented real person. Photos are copied OUTSIDE the repo (bench home, not OneDrive). The
+    signed consent record is read but NOT stored: the manifest keeps the code, photo hashes and the
+    record's sha256 and date, and a stub {code, scope, date, sha256} is kept for the scope re-check.
+    The scope comes from the signed record, never from a flag."""
     rec = sj.read_consent(Path(args.consent))
     if rec.code != args.code:
         raise Refused(f"the consent record is for {rec.code}, not {args.code}")
@@ -503,9 +506,9 @@ def subjects_add(args: argparse.Namespace) -> int:
                for p in files]
     photos = sj.analyze_sources(sources, faces, sface=sface)
     res = sj.decide_subject(args.code, photos, th["arcface"])
-    cdir = store.private_root() / "consent"
-    cdir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(args.consent, cdir / f"{args.code}.json")
+    # Only a stub (code, scope, date, sha256) is kept, never the signed statement, which can carry
+    # the person's name. Deleting the stub (`subjects withdraw`) withdraws the consent.
+    store.write_consent_stub(store.private_root() / "consent", rec)
     man, root = private_paths()
     store.freeze_subject(man, root, args.code, kind="consented", scope=rec.scope, descriptor=args.descriptor,
                          photos=photos, data={p.id: s.data for p, s in zip(photos, sources, strict=True)}, result=res,
@@ -513,6 +516,19 @@ def subjects_add(args: argparse.Namespace) -> int:
     out_json({"code": args.code, "scope": rec.scope, "accepted": res.accepted, "reasons": res.reasons,
               "photos": len(files), "manifest": str(man)})
     return EXIT_OK if res.accepted else EXIT_REFUSED
+
+
+def subjects_withdraw(args: argparse.Namespace) -> int:
+    """Withdraw a consented subject: its consent stub is deleted, so it counts as `local` from now on
+    (no rows, no images, nothing in a public summary on the next sync or publish)."""
+    if not sj.CONSENTED_CODE.match(args.code):
+        raise Refused("only consented subjects (S1xx) can be withdrawn")
+    p = store.private_root() / "consent" / f"{args.code}.json"
+    existed = p.exists()
+    p.unlink(missing_ok=True)
+    out_json({"code": args.code, "withdrawn": True, "hadConsent": existed,
+              "next": "run `clipcart-bench sync <run>` for every synced run to remove its rows and images"})
+    return EXIT_OK
 
 
 def subjects_review(args: argparse.Namespace, man: Path, root: Path, *, freeze: bool) -> int:
@@ -609,6 +625,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--dir", required=True)
     a.add_argument("--consent", required=True)
     a.add_argument("--descriptor", required=True, help="coarse, e.g. 'a man in his 30s with short brown hair'")
+    w = ss.add_parser("withdraw", help="withdraw a consented subject (deletes its consent stub)")
+    w.add_argument("--code", required=True)
     d = ss.add_parser("dev", help="a smoke-only subject made with InstantID from a committed fixture (GPU, about 4 min)")
     d.add_argument("--reference")
     d.add_argument("--steps", type=int, default=8)
@@ -676,7 +694,7 @@ def main(argv: Sequence[str] | None = None, *, factory: RuntimeFactory | None = 
         if args.cmd == "publish":
             return cmd_publish(args)
     except (Refused, PromptSetError, sj.SubjectError, cfg.NotAvailableYet, ValueError, ConfigMismatch,
-            LedgerError) as exc:
+            LedgerError, GpuLockHeld, GpuBusy) as exc:
         err(f"refused: {exc}")
         out_json({"error": type(exc).__name__, "message": str(exc)})
         return EXIT_REFUSED

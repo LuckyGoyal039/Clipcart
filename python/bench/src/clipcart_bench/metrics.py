@@ -139,35 +139,42 @@ class ImageRow:
 NumDen = Callable[[ImageRow], tuple[float, float]]
 
 
-def _nd(cond: bool, value: float) -> tuple[float, float]:
-    return (float(value), 1.0) if cond else (0.0, 0.0)
+def _finite(v: float | None) -> bool:
+    return v is not None and math.isfinite(float(v))
+
+
+def _nd(cond: bool, value: float | None) -> tuple[float, float]:
+    """A value that is missing or not finite (a hand-edited ledger) is left out, never averaged in."""
+    return (float(value), 1.0) if cond and _finite(value) else (0.0, 0.0)
 
 
 def make_metrics(tau: float) -> dict[str, NumDen]:
     """Every bootstrapped metric as a per-image (num, den)."""
 
+    def others(r: ImageRow) -> list[float]:
+        if not (r.ok and r.face_detected):
+            return []
+        return [float(v) for v in r.other_scores.values() if _finite(v)]
+
     def floor(r: ImageRow) -> tuple[float, float]:
-        if not (r.ok and r.face_detected and r.other_scores):
-            return 0.0, 0.0
-        return float(np.mean(list(r.other_scores.values()))), 1.0
+        v = others(r)
+        return (float(np.mean(v)), 1.0) if v else (0.0, 0.0)
 
     def floor_far(r: ImageRow) -> tuple[float, float]:
-        if not (r.ok and r.face_detected and r.other_scores):
-            return 0.0, 0.0
-        v = list(r.other_scores.values())
+        v = others(r)
         return float(sum(1 for s in v if s >= tau)), float(len(v))
 
     return {
         "identityPassRate": lambda r: (float(r.identity_pass), 1.0),
         "identityPassRateNoCopy": lambda r: _nd(r.pose_copy is not True, float(r.identity_pass)),
-        "arcfaceMean": lambda r: _nd(r.ok and r.arcface is not None, r.arcface or 0.0),
-        "sfaceMean": lambda r: _nd(r.ok and r.sface is not None, r.sface or 0.0),
+        "arcfaceMean": lambda r: _nd(r.ok, r.arcface),
+        "sfaceMean": lambda r: _nd(r.ok, r.sface),
         "sfacePassRate": lambda r: (float(r.sface_pass), 1.0),
-        "clipMean": lambda r: _nd(r.ok and r.clip is not None, r.clip or 0.0),
+        "clipMean": lambda r: _nd(r.ok, r.clip),
         "faceDetectRate": lambda r: _nd(r.ok, float(r.face_detected)),
         "poseCopyRate": lambda r: _nd(r.ok and r.pose_copy is not None, float(bool(r.pose_copy))),
         "refGap": lambda r: _nd(
-            r.ok and r.arcface is not None and r.arcface_ref_score is not None,
+            r.ok and _finite(r.arcface) and _finite(r.arcface_ref_score),
             (r.arcface_ref_score or 0.0) - (r.arcface or 0.0),
         ),
         "floor": floor,

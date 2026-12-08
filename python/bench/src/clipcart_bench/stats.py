@@ -109,7 +109,8 @@ def crossed_bootstrap(
 
     def point(m: str) -> float | None:
         d = float(np.sum(den[m]))
-        return None if d == 0 else float(np.sum(num[m]) / d)
+        v = None if d == 0 else float(np.sum(num[m]) / d)
+        return v if v is not None and np.isfinite(v) else None  # never NaN or inf: None + "no_data"
 
     def reps(m: str) -> np.ndarray:
         nn = np.einsum("bi,ij,bj->b", ws, np.asarray(num[m], dtype=np.float64), wp)

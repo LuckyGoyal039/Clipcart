@@ -2,8 +2,8 @@
 
 The RTX 4050 has 6 GB. The bench and the local queue worker must never load SDXL at the same time,
 so a GPU command takes an exclusive lock on %LOCALAPPDATA%\\clipcart\\gpu.lock (msvcrt byte lock on
-Windows, flock elsewhere) and checks that at least 5 GiB of VRAM is free; otherwise it stops and
-says "stop the local worker first".
+Windows, flock elsewhere) and checks that at least MIN_FREE_GIB (3.5 GiB) of VRAM is free; otherwise
+it stops and says "stop the local worker first" (the CLI exits 2).
 """
 
 from __future__ import annotations
@@ -58,7 +58,8 @@ class GpuLock:
                 fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             f.close()
-            raise GpuLockHeld(f"the GPU is in use (lock held: {self.path}). Stop the local worker or the other bench run.") from None
+            raise GpuLockHeld(f"the GPU is in use (lock held: {self.path}). Stop the local worker first, or wait "
+                              "for the other bench run.") from None
         self._f = f
         return self
 

@@ -193,7 +193,7 @@ def calibrate(
         problems.append(f"only {n} usable identities (need {min_identities})")
     if sc.impostor.size < min_impostors:
         problems.append(f"only {sc.impostor.size} impostor scores (need {min_impostors})")
-    if tau_ci[1] - tau_ci[0] > max_ci_width:
+    if round(tau_ci[1] - tau_ci[0], 6) > max_ci_width:  # exactly 0.08 passes (no float noise)
         problems.append(f"tau CI width {tau_ci[1] - tau_ci[0]:.3f} > {max_ci_width}")
     return Calibration(
         metric=metric,
