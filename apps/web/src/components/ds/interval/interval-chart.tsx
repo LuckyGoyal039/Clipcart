@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import { chartColor, type ChartSeries } from "../chart-card/chart-card";
@@ -5,7 +6,8 @@ import { chartColor, type ChartSeries } from "../chart-card/chart-card";
 export type IntervalPoint = { series: string; value: number | null; ci?: readonly [number, number] | null };
 export type IntervalGroup = { key: string; label: string; points: IntervalPoint[] };
 
-export type IntervalChartProps = TestIdProp & {
+export type IntervalChartProps = Omit<ComponentProps<"div">, "children"> &
+  TestIdProp & {
   groups: IntervalGroup[];
   /** Series in drawing order; `key` matches IntervalPoint.series. */
   series: ChartSeries[];
@@ -26,14 +28,14 @@ const clamp = (v: number) => Math.max(0, Math.min(100, v));
  * to sit inside ChartCard, which supplies the title, the legend and the screen-reader table, so
  * this body is aria-hidden.
  */
-export function IntervalChart({ groups, series, domain, ticks, format = (v) => String(v), marker, className, testId }: IntervalChartProps) {
+export function IntervalChart({ groups, series, domain, ticks, format = (v) => String(v), marker, className, testId, ...rest }: IntervalChartProps) {
   const [lo, hi] = domain;
   const span = hi - lo || 1;
   const at = (v: number) => clamp(((v - lo) / span) * 100);
   const axis = ticks ?? Array.from({ length: 5 }, (_, i) => lo + (span * i) / 4);
   const colorOf = new Map(series.map((s) => [s.key, chartColor(s.color)]));
   return (
-    <div aria-hidden className={cn("grid grid-cols-[minmax(4.5rem,7rem)_1fr] gap-x-3 text-caption", className)} {...testIdAttr(testId)}>
+    <div aria-hidden {...testIdAttr(testId)} {...rest} className={cn("grid grid-cols-[minmax(4.5rem,7rem)_1fr] gap-x-3 text-caption", className)}>
       {/* plot rows */}
       {groups.map((g) => (
         <div key={g.key} className="contents" data-group={g.key}>

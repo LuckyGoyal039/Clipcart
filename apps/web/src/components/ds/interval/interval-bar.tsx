@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import { chartColor, type ChartSeries } from "../chart-card/chart-card";
 
-export type IntervalBarProps = TestIdProp & {
+export type IntervalBarProps = Omit<ComponentProps<"div">, "children" | "color"> &
+  TestIdProp & {
   /** Point estimate; null draws an empty track. */
   value: number | null;
   /** 95 % interval [low, high]; null draws the dot only. */
@@ -31,14 +32,14 @@ const clamp = (v: number) => Math.max(0, Math.min(100, v));
  * value. Server-safe (plain elements, no JS). Colour is never the only carrier: the numbers sit in
  * text beside it.
  */
-export function IntervalBar({ value, ci, domain = [0, 1], color, ticks = [], zero, label, className, testId }: IntervalBarProps) {
+export function IntervalBar({ value, ci, domain = [0, 1], color, ticks = [], zero, label, className, testId, ...rest }: IntervalBarProps) {
   const [lo, hi] = domain;
   const span = hi - lo || 1;
   const at = (v: number) => clamp(((v - lo) / span) * 100);
   const fill = color ? chartColor(color) : "var(--accent)";
   const a11y = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": true as const };
   return (
-    <div className={cn("relative h-3 w-full min-w-16", className)} {...a11y} {...testIdAttr(testId)}>
+    <div {...a11y} {...testIdAttr(testId)} {...rest} className={cn("relative h-3 w-full min-w-16", className)}>
       <span className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-surface-2 ring-1 ring-inset ring-line" />
       {zero && lo < 0 && hi > 0 && <span className="absolute top-0 h-3 w-px bg-line-control" style={{ left: `${at(0)}%` }} />}
       {ticks.map((t) => (
