@@ -24,6 +24,7 @@ from clipcart_core.photo_set import PhotoIn, SetDecision, decide
 from clipcart_local.db import RESET_ANALYZING_SQL, LostLock
 
 LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('analyze:' || %s::text))"
+LOCK_CHARACTER_SQL = "SELECT id FROM characters WHERE id = %s FOR UPDATE"
 EMB_DIMS = 512
 
 
@@ -149,6 +150,9 @@ class PhotoRepo:
         """Re-decide the whole set from stored facts and mark the job done, in one transaction."""
         with self.conn.transaction():
             self.conn.execute(LOCK_SQL, (character_id,))
+            # Lock the character before its photos: deleting a character (or its user) locks the
+            # character row first and then cascades to the photos, so the same order avoids a deadlock.
+            self.conn.execute(LOCK_CHARACTER_SQL, (character_id,))
             rows = self.conn.execute(
                 """
                 SELECT id, created_at, sha256, role, status, face_pose, analysis,

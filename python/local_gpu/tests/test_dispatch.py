@@ -270,3 +270,15 @@ def test_analyze_claims_are_serialized_by_a_transaction_lock():
     gen_only = _Conn()
     PgRepo(gen_only, "w", types=("generate",)).claim()
     assert [s for s, _ in gen_only.sql] == [CLAIM_SQL]  # a GPU-only worker never waits on it
+
+
+def test_finalize_locks_the_character_before_its_photos():
+    """Same lock order as a character/user delete (character row, then the cascade to photos): no deadlock."""
+    from clipcart_local.photos_db import LOCK_CHARACTER_SQL, LOCK_SQL, PhotoRepo
+
+    conn = _ScriptedConn([])
+    with pytest.raises(Exception):  # the scripted conn cannot mark the job done (rowcount 0 -> LostLock)
+        PhotoRepo(conn, "w").finalize({"id": "j1"}, CHAR, 0, 0)
+    order = [s for s, _ in conn.sql]
+    assert order[0] == LOCK_SQL and order[1] == LOCK_CHARACTER_SQL
+    assert "FOR UPDATE" in order[2] and "character_photos" in order[2]
