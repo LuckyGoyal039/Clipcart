@@ -465,15 +465,17 @@ paths:
       tags: [generations]
       summary: Create a generation (queues a GPU job)
       description: |
+        Any signed-in user may generate; there is no allowlist and no tiers.
         Checks, in order: signed in, kill switch on, request body valid (face method
-        available, numImages, seed span), invited to generate, character owned by user,
+        available, numImages, seed span), character owned by user,
         Idempotency-Key replay, character ready for the method (photos analyzed; LoRA
         `ready` for lora methods). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again (so parallel requests with the same key return the
         first result and a replay is never blocked by the limits), user queue limit
         (`USER_QUEUE_LIMIT`: 3 generations or 8 images queued or running), user daily
-        image limit (`USER_DAILY_LIMIT`), global daily budget, then the generation and
-        its job are inserted and the GPU worker picks the job up.
+        image limit (`USER_DAILY_LIMIT`: 50 images per UTC day, the same for every user),
+        global daily budget, then the generation and its job are inserted and the GPU
+        worker picks the job up.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -668,9 +670,10 @@ components:
       description: |
         A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
         `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
-        `USER_DAILY_LIMIT` counts requested images (sum of `numImages`) of today's (UTC) queued, running
-        and succeeded generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also
-        8 queued or running images per user.
+        `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
+        requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
+        generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
+        running images per user.
       headers:
         Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
       content:
@@ -736,16 +739,15 @@ components:
 
     Me:
       type: object
-      required: [id, name, email, tier, usageToday, limits]
+      required: [id, name, email, generationEnabled, usageToday, limits]
       properties:
         id: { type: string }
         name: { type: string }
         email: { type: string, format: email }
         image: { type: [string, 'null'], format: uri }
-        tier:
-          type: string
-          enum: [owner, invited, demo]
-          description: owner and invited come from the email allowlist; everyone else is demo.
+        generationEnabled:
+          type: boolean
+          description: The kill switch. false means nobody can generate right now (POST answers 503).
         usageToday:
           type: object
           properties:
@@ -757,9 +759,12 @@ components:
         limits:
           type: object
           properties:
-            imagesPerDay: { type: integer, example: 20 }
-            loraTrainingsPerDay: { type: integer, example: 1 }
-            characters: { type: integer, example: 3 }
+            imagesPerDay:
+              type: integer
+              example: 50
+              description: The single per-user daily image limit (same for every signed-in user).
+            loraTrainingsPerDay: { type: integer, example: 2 }
+            characters: { type: integer, example: 5 }
             queuedJobs: { type: integer, example: 3 }
 
     ModelCatalog:

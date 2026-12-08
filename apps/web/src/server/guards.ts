@@ -1,24 +1,18 @@
-/** App-level cost guards (design §8). The kill switch and allowlist come from env. */
+/** App-level cost guards (design §8). The kill switch and the global daily budget come from env. */
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { generations } from "@/db/schema";
-import type { Me } from "@/lib/api-types";
 import type { db } from "@/server/db";
-import { env, isEmailAllowed } from "@/server/env";
 
 export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user
 export const MAX_ACTIVE_IMAGES = 8; // sum(numImages) over queued + running per user
-/** Images per UTC day: sum(numImages) of today's queued, running and succeeded generations. */
-export const DAILY_IMAGE_LIMIT: Record<Me["tier"], number> = { owner: 50, invited: 50, demo: 5 };
+/**
+ * Images per UTC day, the same for every signed-in user: sum(numImages) of today's queued, running
+ * and succeeded generations.
+ */
+export const DAILY_IMAGE_LIMIT_PER_USER = 50;
 
 /** db itself or a transaction handle. */
 type Exec = Pick<typeof db, "select">;
-
-/** owner = first allowlist entry; invited = anyone else the allowlist lets generate. */
-export function userTier(email: string): Me["tier"] {
-  const e = env();
-  const allowed = isEmailAllowed(email);
-  return e.ALLOWED_EMAILS[0] === email.toLowerCase() ? "owner" : allowed ? "invited" : "demo";
-}
 
 /** Queued + running generations of a user, and the images they will make. */
 export async function activeLoad(exec: Exec, userId: string): Promise<{ generations: number; images: number }> {

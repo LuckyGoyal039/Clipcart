@@ -37,7 +37,7 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 | D11 | Experiment tracking | Postgres `eval_runs` / `eval_results` + images in object storage + generated report |
 | D12 | ORM | Drizzle ORM + drizzle-kit migrations; Python uses psycopg 3 with plain SQL |
 | D13 | Safety | Consent checkbox + stored consent version. No content blocking in V1 |
-| D14 | Access | Google login open to all; email allowlist gets full limits, others get demo limits |
+| D14 | Access | Sign-up open to all; any signed-in user may generate. No email allowlist, no tiers: one daily limit per user (50 images/day), plus the kill switch and global daily budget |
 | D15 | API naming | camelCase keys in all requests/responses; enum values snake_case (match DB); error codes UPPER_SNAKE |
 | D16 | Third parties | No Sentry, no Hugging Face account (public model downloads need no token) |
 | D17 | Git | Feature branches, one focused commit per feature, merged into `main` |
@@ -301,9 +301,9 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 | Modal | `scaledown_window` | 120 s |
 | App | Kill switch env `GENERATION_ENABLED` | true |
 | App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
-| App | Per user per day (invited / demo) | 50 / 5 images (counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 / 0 LoRA trainings |
+| App | Per user per day (same for every signed-in user; no allowlist) | 50 images (`DAILY_IMAGE_LIMIT_PER_USER`; counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 LoRA trainings |
 | App | Queued jobs per user | 3 generations and 8 images (queued + running) |
-| App | Characters per user (invited / demo) | 5 / 1 |
+| App | Characters per user | 5 |
 | App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
 | App | Idempotency-Key on paid POSTs | 24 h |
 | Queue | max_attempts | 3 |
@@ -343,7 +343,7 @@ Validated at startup with zod; the app refuses to boot if one is missing.
 Web (Vercel env vars): `DATABASE_URL`, `BETTER_AUTH_SECRET`,
 `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `S3_ENDPOINT`,
 `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `WORKER_MODE`, `MODAL_WAKE_URL`,
-`MODAL_WAKE_TOKEN`, `GENERATION_ENABLED`, `DAILY_BUDGET_USD`, `ALLOWED_EMAILS`.
+`MODAL_WAKE_TOKEN`, `GENERATION_ENABLED`, `DAILY_BUDGET_USD`.
 
 Web also reads `WORKER_MODE` (`local` = the laptop worker polls, default; `modal` = the API wakes the Modal
 worker). In modal mode `MODAL_WAKE_URL` (https, or http on loopback) and `MODAL_WAKE_TOKEN` (32+ chars) are

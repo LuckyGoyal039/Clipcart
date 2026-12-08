@@ -167,10 +167,10 @@ test("a partial succeeded generation counts its full numImages toward the cap (p
 
 // ---------------------------------------------------------------- /me
 
-test("/me: invited test user has imagesPerDay 50, queuedJobs 3, and images is a sum of numImages", async ({ playwright, baseURL }) => {
+test("/me: any test user has imagesPerDay 50 (no tiers), queuedJobs 3, and images is a sum of numImages", async ({ playwright, baseURL }) => {
   const u = await newUser(playwright, baseURL!, "me");
   let m = await me(u);
-  expect(m.tier).toBe("invited");
+  expect(m).not.toHaveProperty("tier");
   expect(m.limits.imagesPerDay).toBe(50);
   expect(m.limits.queuedJobs).toBe(3);
   expect(m.usageToday.images).toBe(0);

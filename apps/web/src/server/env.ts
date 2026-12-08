@@ -6,16 +6,6 @@ const bool = z
   .optional()
   .transform((v) => v === "true" || v === "1");
 
-const emailList = z
-  .string()
-  .optional()
-  .transform((v) =>
-    (v ?? "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean),
-  );
-
 /** "" (an empty line in the env file) means "not set". */
 const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
 
@@ -32,10 +22,6 @@ const schema = z.object({
   S3_BUCKET: z.string().min(1),
   GENERATION_ENABLED: bool,
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
-  // Exact emails, or "@domain" entries that allow a whole domain.
-  ALLOWED_EMAILS: emailList,
-  // Extra allowlist entries for local test runs (e.g. "@test.clipcart.local"); never set in prod.
-  CLIPCART_EXTRA_ALLOWED_EMAILS: emailList,
   // Who drains the jobs queue: the laptop worker (local, polls) or the Modal worker (modal, woken over HTTP).
   WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("local")),
   // Checked only when WORKER_MODE=modal; any value (or none) is accepted in local mode.
@@ -92,12 +78,4 @@ export function env(): Env {
 /** Validates without returning secrets; used by next.config at startup. */
 export function assertEnv(): void {
   env();
-}
-
-export function isEmailAllowed(email: string): boolean {
-  const e = env();
-  const list = [...e.ALLOWED_EMAILS, ...e.CLIPCART_EXTRA_ALLOWED_EMAILS];
-  if (list.length === 0) return true;
-  const lower = email.toLowerCase();
-  return list.some((entry) => (entry.startsWith("@") ? lower.endsWith(entry) : lower === entry));
 }

@@ -41,7 +41,5 @@ export default defineConfig({
     url: `${BASE_URL}/api/health`,
     reuseExistingServer: true,
     timeout: 120_000,
-    // Test users (e2e-*@test.clipcart.local) may generate even when ALLOWED_EMAILS is set.
-    env: { CLIPCART_EXTRA_ALLOWED_EMAILS: "@test.clipcart.local" },
   },
 });

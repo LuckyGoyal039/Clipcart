@@ -37,7 +37,6 @@ export default defineConfig({
       MODAL_WAKE_URL: WAKE_URL,
       MODAL_WAKE_TOKEN: WAKE_TOKEN,
       BETTER_AUTH_URL: BASE,
-      CLIPCART_EXTRA_ALLOWED_EMAILS: "@test.clipcart.local",
       GENERATION_ENABLED: "true",
       DAILY_BUDGET_USD: "1000",
       PORT: String(PORT),

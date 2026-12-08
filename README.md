@@ -124,6 +124,5 @@ pnpm --filter web test:e2e:full   # full flow: waits up to 12 min for the GPU wo
 pnpm --filter web e2e:cleanup     # delete any leftover e2e-*@test.clipcart.local users
 ```
 
-Test users get `@test.clipcart.local` emails; the Playwright web server adds that domain to the
-generation allowlist (`CLIPCART_EXTRA_ALLOWED_EMAILS`). If you start the dev server yourself
-for tests, set `CLIPCART_EXTRA_ALLOWED_EMAILS=@test.clipcart.local` too.
+Test users get `e2e-*@test.clipcart.local` emails. There is no generation allowlist: any
+signed-in user may generate, up to 50 images per UTC day.
