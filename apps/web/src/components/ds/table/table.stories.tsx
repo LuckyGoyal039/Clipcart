@@ -128,3 +128,28 @@ export const MobileCards: Story = {
     await expect(lists.some((l) => l.getAttribute("aria-label") === "Benchmark (cards on mobile)")).toBe(true);
   },
 };
+
+/** Regression: with a sticky rank column and rowHref, every visible cell of the row is the link. */
+export const StickyRankLinks: Story = {
+  args: { rowHref: (r: Row) => `/bench/${r.id}`, caption: "Sticky rank with links", rowTestId: (r: Row) => `row-${r.id}` },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const row = c.getByTestId("row-r2");
+    const link = within(row).getByRole("link");
+    await expect(link).toHaveAttribute("href", "/bench/r2");
+    // The link is not inside the sticky cell (that would make it the ::after's containing block).
+    await expect(getComputedStyle(link.closest("td")!).position).not.toBe("sticky");
+    let checked = 0;
+    for (const td of Array.from(row.querySelectorAll("td"))) {
+      const b = td.getBoundingClientRect();
+      if (b.width === 0 || b.right > window.innerWidth || b.bottom > window.innerHeight) continue;
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      await expect(hit?.closest("a"), `cell ${td.cellIndex}`).toBe(link);
+      checked++;
+    }
+    await expect(checked).toBeGreaterThanOrEqual(2);
+    // Keyboard: one Tab stop per row, Enter follows it (it is a real <a>).
+    link.focus();
+    await expect(link).toHaveFocus();
+  },
+};
