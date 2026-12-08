@@ -267,13 +267,18 @@ claim never takes a second analyze job for a character while one runs. Code:
   `duplicate` (same sha256 or cosine >= 0.97 to an older photo), `different_person` (majority
   anchor: most neighbours at cosine >= 0.30; accepted if in its core or cosine to the core
   centroid >= 0.28), quality = 0.30 frontal + 0.25 sharp + 0.20 size + 0.10 det + 0.15 consistency.
-- Roles: holdouts = min(5, accepted // 4), sticky (kept while the target allows), new ones by
+- Roles: holdouts = min(5, accepted // 4), sticky (a holdout that stays accepted keeps its role
+  while the target allows; a new majority can still reject it as different_person), new ones by
   sha256(characterId:photoId). Holdouts are never the reference and never LoRA training data.
   `characters.arcface_ref` = normalized mean of the holdout embeddings (all accepted when none).
 - Reference photo (one rule, worker and web): `status = 'accepted' AND role <> 'holdout'`
   ordered by `quality DESC NULLS LAST, created_at, id`.
 - Generation guard: InstantID methods need >= 1 accepted non-holdout photo, else 409
-  `PHOTOS_STILL_ANALYZING` (photos still being checked) or `NOT_ENOUGH_PHOTOS`.
+  `PHOTOS_STILL_ANALYZING` (photos still being checked) or `NOT_ENOUGH_PHOTOS`. A photo whose
+  check failed for good (`analysis.error`) is not counted as being checked.
+- Queue safety: the web reuses only a job that is still `waiting` (else it queues a new one);
+  analyze claims are serialized by an advisory lock; re-analyze takes a per-user lock for the cap
+  of 3; a crashed worker's final failure puts its photos back to `uploaded` with an error.
 - Thresholds are versioned (`ANALYZER_VERSION`); a new version re-analyses every photo.
 
 ## 4. API
