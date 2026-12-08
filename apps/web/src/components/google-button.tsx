@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { linkSocial, signIn } from "@/lib/auth-client";
+import { TOO_MANY_REQUESTS_MESSAGE } from "@/lib/oauth-errors";
 
 /** Google's four-colour "G" (brand colours on purpose; readable on light and dark surfaces). */
 export function GoogleLogo({ className }: { className?: string }) {
@@ -60,12 +61,18 @@ export async function startGoogleLink(router: ReturnType<typeof useRouter>, logi
     ...(loginHint ? { loginHint } : {}),
   }).catch((e: unknown) => ({ error: { message: String(e) } }));
   if (res.error) {
+    const code = isTooManyRequests(res.error) ? "too_many_requests" : "link_start_failed";
     toast.error("Could not start connecting Google", { description: res.error.message ?? "Please try again." });
-    router.replace("/connect-google?error=link_start_failed");
+    router.replace(`/connect-google?error=${code}`);
     router.refresh();
     return false;
   }
   return true; // The auth client is now redirecting the browser to Google.
+}
+
+/** True when Better Auth refused the request with 429 (its rate limit), so we can say so instead of blaming Google. */
+function isTooManyRequests(error: object): boolean {
+  return "status" in error && error.status === 429;
 }
 
 const googleButtonClass = "w-full";
@@ -81,7 +88,9 @@ export function GoogleSignInButton({ onError }: { onError?: (message: string) =>
       .catch((e: unknown) => ({ error: { message: String(e) } }));
     if (res.error) {
       stop();
-      const msg = "Could not reach Google sign-in. Try again, or use email and password.";
+      const msg = isTooManyRequests(res.error)
+        ? TOO_MANY_REQUESTS_MESSAGE
+        : "Could not reach Google sign-in. Try again, or use email and password.";
       onError?.(msg);
       toast.error("Google sign-in failed", { description: res.error.message ?? msg });
     }

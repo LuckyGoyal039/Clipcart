@@ -68,9 +68,15 @@ export function AppShell({
             <Link
               href="/connect-google"
               data-testid="nav-connect-google"
-              className="mt-3 flex h-8 items-center justify-center gap-2 rounded-lg text-xs text-muted transition hover:bg-surface-2 hover:text-fg"
+              aria-current={active("/connect-google") ? "page" : undefined}
+              className={cn(
+                "mt-3 flex h-8 items-center justify-center gap-2 rounded-lg text-xs transition",
+                active("/connect-google")
+                  ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                  : "text-muted hover:bg-surface-2 hover:text-fg",
+              )}
             >
-              <KeyRound className="h-3.5 w-3.5" /> Google sign-in
+              <KeyRound className={cn("h-3.5 w-3.5", active("/connect-google") && "text-accent")} /> Google sign-in
             </Link>
           )}
           <div className="mt-3 flex items-center gap-1">
@@ -100,7 +106,12 @@ export function AppShell({
               </Link>
             ))}
             {googleEnabled && (
-              <Link href="/connect-google" aria-label="Google sign-in" className="grid h-9 w-9 place-items-center rounded-lg text-muted">
+              <Link
+                href="/connect-google"
+                aria-label="Google sign-in"
+                aria-current={active("/connect-google") ? "page" : undefined}
+                className={cn("grid h-9 w-9 place-items-center rounded-lg", active("/connect-google") ? "bg-surface-2 text-accent" : "text-muted")}
+              >
                 <KeyRound className="h-4 w-4" />
               </Link>
             )}

@@ -22,20 +22,27 @@ export default async function ConnectGooglePage({ searchParams }: { searchParams
   const reqHeaders = await headers();
   const [session, accounts] = await Promise.all([getSession(reqHeaders), auth.api.listUserAccounts({ headers: reqHeaders })]);
   const linked = accounts.some((a) => a.providerId === "google");
+  // A Google-only account (created by "Continue with Google") has no password row.
+  const hasPassword = accounts.some((a) => a.providerId === "credential");
   const message = linked ? null : oauthErrorMessage(typeof error === "string" ? error : undefined);
   const email = session?.user.email ?? "";
 
   return (
     <div className="mx-auto max-w-lg">
-      <PageHeader title="Google sign-in" subtitle="Sign in to ClipCart with Google as well as your password." />
+      <PageHeader
+        title="Google sign-in"
+        subtitle={hasPassword ? "Sign in to ClipCart with Google as well as your password." : "This account signs in with Google."}
+      />
       <Card className="space-y-5 p-6">
         {linked ? (
           <div className="flex items-start gap-3" data-testid="google-linked">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-ok" />
             <div>
               <p className="font-medium">Google is connected</p>
-              <p className="mt-1 text-sm text-muted">
-                You can now sign in with Google or with your email and password. Both open this same account.
+              <p className="mt-1 text-sm text-muted" data-testid="google-linked-detail">
+                {hasPassword
+                  ? "You can now sign in with Google or with your email and password. Both open this same account."
+                  : "You sign in to this account with Google. It has no ClipCart password."}
               </p>
             </div>
           </div>

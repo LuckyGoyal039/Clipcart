@@ -9,6 +9,9 @@ const EXPIRED = "That Google sign-in expired or was started in another tab. Plea
 export const ACCOUNT_NOT_LINKED_MESSAGE =
   "This email already has a ClipCart password. Sign in with it below and we'll connect Google next.";
 
+/** Better Auth answered 429 (its per-IP rate limit) before we ever reached Google. */
+export const TOO_MANY_REQUESTS_MESSAGE = "Too many sign-in attempts in a short time. Wait a minute, then try again.";
+
 export const GENERIC_OAUTH_ERROR = "Google sign-in failed. Try again, or use email and password.";
 
 const MESSAGES: Record<string, string> = {
@@ -30,11 +33,13 @@ const MESSAGES: Record<string, string> = {
   oauth_provider_not_found: "Google sign-in is not available right now. Use email and password.",
   // Ours: the request that starts linking failed before we reached Google (network, expired session).
   link_start_failed: "We couldn't start connecting Google. Press Connect Google to try again.",
+  // Ours: starting the link was refused with 429 (too many requests).
+  too_many_requests: TOO_MANY_REQUESTS_MESSAGE,
 };
 
 /** Codes that Better Auth 1.7.x itself emits (node-tests check each one still exists in its dist). */
 export const BETTER_AUTH_CODES = Object.keys(MESSAGES).filter(
-  (k) => k !== "access_denied" && k !== "email_doesn't_match" && k !== "link_start_failed",
+  (k) => k !== "access_denied" && k !== "email_doesn't_match" && k !== "link_start_failed" && k !== "too_many_requests",
 );
 
 /** Fixed text for an OAuth error code; null when there is no error (missing, empty or not a string). */

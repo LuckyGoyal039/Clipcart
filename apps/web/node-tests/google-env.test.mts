@@ -134,6 +134,7 @@ describe("error text allowlist", () => {
     assert.match(oauthErrorMessage("account_not_linked") ?? "", /already has a ClipCart password/);
     assert.match(oauthErrorMessage("access_denied") ?? "", /cancelled/);
     assert.match(oauthErrorMessage("state_mismatch") ?? "", /expired/);
+    assert.match(oauthErrorMessage("too_many_requests") ?? "", /Too many sign-in attempts/);
     for (const bad of ["<script>alert(1)</script>", "something_new", "__proto__", "constructor", "toString"]) {
       assert.equal(oauthErrorMessage(bad), GENERIC_OAUTH_ERROR, bad);
     }

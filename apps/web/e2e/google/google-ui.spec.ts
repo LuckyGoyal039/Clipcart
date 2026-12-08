@@ -86,6 +86,18 @@ test.describe("Continue with Google", () => {
     expect(res.status()).toBe(403);
   });
 
+  test("a 429 from our own server says too many attempts, not that Google is unreachable", async ({ page }) => {
+    await stubGoogle(page);
+    await page.route("**/api/auth/sign-in/social", (route) =>
+      route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ message: "Too many requests. Please try again later." }) }),
+    );
+    await page.goto("/sign-in");
+    await page.getByTestId("auth-google").click();
+    await expect(page.getByTestId("auth-error")).toContainText("Too many sign-in attempts");
+    await expect(page.getByTestId("auth-error")).not.toContainText("Could not reach Google");
+    await expect(page.getByTestId("auth-google")).toBeEnabled();
+  });
+
   test("an error from Google is shown as fixed text", async ({ page }) => {
     await page.goto("/sign-in?error=access_denied");
     await expect(page.getByTestId("auth-error")).toHaveText("Google sign-in was cancelled.");
@@ -94,6 +106,7 @@ test.describe("Continue with Google", () => {
 
 test.describe("a password account and Google", () => {
   const email = testEmail("google-ui-");
+  const googleOnlyEmail = testEmail("google-ui-only-");
   // Signed-in browser state, written once by beforeAll (test-results/ is git-ignored).
   const statePath = "test-results/google-ui-state.json";
   let sql: postgres.Sql;
@@ -110,7 +123,7 @@ test.describe("a password account and Google", () => {
 
   test.afterAll(async () => {
     await sql?.end();
-    await deleteTestUsers([email]);
+    await deleteTestUsers([email, googleOnlyEmail]);
   });
 
   test("account_not_linked: signing in with the password goes straight on to Google, with the email as a hint", async ({ page }) => {
@@ -134,8 +147,10 @@ test.describe("a password account and Google", () => {
     test("the sidebar links to /connect-google, which starts linking with the account's email", async ({ page }) => {
       const authorize = await stubGoogle(page);
       await page.goto("/create");
+      await expect(page.getByTestId("nav-connect-google")).not.toHaveAttribute("aria-current", "page");
       await page.getByTestId("nav-connect-google").click();
       await page.waitForURL(/\/connect-google$/);
+      await expect(page.getByTestId("nav-connect-google")).toHaveAttribute("aria-current", "page");
       await expect(page.getByTestId("google-linked")).toHaveCount(0);
       await expect(page.getByRole("main").getByText(email)).toBeVisible();
       await page.getByTestId("connect-google").click();
@@ -168,6 +183,18 @@ test.describe("a password account and Google", () => {
       await expect(page.getByTestId("connect-google")).toBeEnabled();
     });
 
+    test("a 429 when starting the link says too many attempts", async ({ page }) => {
+      await stubGoogle(page);
+      await page.route("**/api/auth/link-social", (route) =>
+        route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ message: "Too many requests. Please try again later." }) }),
+      );
+      await page.goto("/connect-google");
+      await page.getByTestId("connect-google").click();
+      await page.waitForURL(/\/connect-google\?error=too_many_requests$/);
+      await expect(page.getByTestId("connect-google-error")).toContainText("Too many sign-in attempts");
+      await expect(page.getByTestId("connect-google")).toBeEnabled();
+    });
+
     test("once a Google account row exists, the page says Google is connected", async ({ page }) => {
       const [u] = await sql<{ id: string }[]>`select id from "user" where email = ${email}`;
       await sql`
@@ -177,6 +204,28 @@ test.describe("a password account and Google", () => {
       await expect(page.getByTestId("google-linked")).toBeVisible();
       await expect(page.getByTestId("connect-google-error")).toHaveCount(0);
       await expect(page.getByTestId("connect-google")).toHaveCount(0);
+      await expect(page.getByTestId("google-linked-detail")).toContainText("or with your email and password");
     });
+  });
+
+  test("a Google-only account (no password) is not told to use a password", async ({ browser }) => {
+    const ctx = await browser.newContext({ baseURL: GOOGLE_BASE, extraHTTPHeaders: { Origin: GOOGLE_BASE } });
+    try {
+      const res = await ctx.request.post("/api/auth/sign-up/email", { data: { email: googleOnlyEmail, password: PASSWORD, name: "Google only" } });
+      expect(res.status()).toBe(200);
+      // Make it look like an account made by "Continue with Google": a google row and no password row.
+      const [u] = await sql<{ id: string }[]>`select id from "user" where email = ${googleOnlyEmail}`;
+      await sql`delete from account where user_id = ${u.id} and provider_id = 'credential'`;
+      await sql`
+        insert into account (id, account_id, provider_id, user_id, created_at, updated_at)
+        values (${`e2e-${randomUUID()}`}, ${`e2e-sub-${randomUUID()}`}, 'google', ${u.id}, now(), now())`;
+      const page = await ctx.newPage();
+      await page.goto("/connect-google");
+      await expect(page.getByTestId("google-linked")).toBeVisible();
+      await expect(page.getByTestId("google-linked-detail")).toContainText("no ClipCart password");
+      await expect(page.getByRole("main")).not.toContainText("email and password");
+    } finally {
+      await ctx.close();
+    }
   });
 });
