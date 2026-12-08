@@ -9,7 +9,7 @@ call. Plan: `docs/02-system-design.md` section 11.
 | What | Venv | Command prefix |
 |---|---|---|
 | tests, report, status, calibrate (from a saved pool) | workspace | `cd python; uv run --frozen --offline` |
-| anything that loads SDXL (run, resume, subjects pilot/build/dev, calibrate --make-sheets) | local GPU | `cd python; uv run --project local_gpu` |
+| anything that loads SDXL (run, resume, subjects pilot/build/dev, calibrate --make) | local GPU | `cd python; uv run --project local_gpu` |
 | sync, publish (psycopg, boto3) | local GPU | same |
 
 GPU commands take `%LOCALAPPDATA%\clipcart\gpu.lock` and need 3.5 GiB of free VRAM (the pipeline
@@ -64,12 +64,52 @@ Optional first: `clipcart-bench fetch-models` (CLIP + SFace, about 0.65 GB) fill
 
 ## Full build (owner runbook)
 
+Times are for the RTX 4050 laptop (6 GB, model CPU offload): about 40 s per 768 px, 16-step render.
+
 1. `fetch-models --with-maker` (about 4 GB).
-2. `calibrate --make-sheets` (32 sheets, about 40 min; one pre-declared top-up of 16; stops if the gate still fails).
+2. `calibrate --make` (recipe `siblings`: 32 identities x 5 renders, about 1.8 h; one pre-declared
+   top-up of 16 identities, about 0.9 h more; stops if the gate still fails). Resumable: rerun the
+   same command after a crash and it continues from the last finished identity.
 3. `subjects pilot` (2 identities, about 22 min). Pass: `subjects build --candidates 4`. Fail: `subjects pilot --scale 0.75` once; a second failure means consented subjects only (F1).
 4. Fewer than 4 pass after the batch: `subjects build --start 6 --candidates <n> --stage replacement` (the command prints the pre-declared next step).
 5. `subjects review` (contact sheet), then `subjects freeze --reviewed`, commit `subjects/`.
 6. Smoke, then quick, then report, sync, publish.
+
+## Calibration recipe (changed 2026-12-08: sheets -> IP-Adapter siblings)
+
+tau comes from 32 calibration identities (C000..C031, + C032..C047 in the top-up) that are never
+benchmarked. Each identity is now made **the same way as a bench subject** (`subjects pilot`/`build`):
+one plain SDXL seed face at 768 px from the identity's descriptor, then **4 separate IP-Adapter
+Plus-Face sibling photos** of that person (scale 0.6, 768 px, 16 steps, one diffusion pass each with
+its own seed and prompt: frontal, three-quarter left, three-quarter right, looking up). The seed face
+is never one of the 4 photos. That is 5 renders per identity, about 200 s on the RTX 4050, so about
+1.8 h for 32 and about 0.9 h for the top-up.
+
+**Why it changed.** The first recipe asked plain SDXL for a 2x2 "character reference sheet" (1024 px,
+cut into 4 tiles). On the first real run (RTX 4050, 2026-12-08) SDXL drew grids of about 20 tiny
+faces (`multiple_faces` on every tile) or grey 3D busts instead of 4 photos of one person: **1 of 11
+sheets was usable**, at about 220-340 s per sheet. At that rate 32 usable identities were out of
+reach. The sibling path is already proven in `subjects pilot`/`build`.
+
+Everything after the 4 photos is unchanged: every photo needs a usable face and `decide` must accept
+all 4 as one person; gallery = unit mean of 3 hash-chosen photos; impostor = every photo of i != j
+against gallery_j (4 x 32 x 31 = 3 968 scores); genuine = the 4th photo (32 scores, still an
+optimistic TAR ceiling: separate renders, but one shared seed face); tau = 0.99 impostor quantile
+(FAR 1 %); CIs by identity bootstrap; gate >= 24 identities, >= 2 000 impostors, tau CI width
+<= 0.08; one pre-declared top-up of 16; never refit on bench results.
+
+- Calibration seeds have their own namespace (`8_500_000 + 1000 * i`, siblings `+ 10 + 10 * slot`),
+  disjoint from bench subjects (`7_0xx_xxx`), the old sheets (`8_000_0xx`) and the dev subject
+  (`9_000_0xx`); codes are `C###`, never `S##`.
+- The pool is saved after every identity (`<bench home>/calibration/cal-v1-siblings-pool.npz`), so a
+  crash loses at most one identity. A crash during the top-up finishes all 16 on resume.
+- Every refused identity is logged with its reason (seed face has no single clear face, which photo
+  has no usable face and why, or how many photos `decide` accepts and its reject reasons), both on
+  stderr and in `cal-v1.json` under `pool.refused`.
+- `calibrate --make-sheets` still works (old name of `--make`) and now makes sibling sets. The old
+  recipe is `calibrate --make --recipe sheet` (own pool file `cal-v1-pool.npz`); a pool made with
+  one recipe or IP-Adapter scale is never resumed with another.
+- `calibrate` without `--make` recomputes `cal-v1.json` from the saved pool (workspace venv, no GPU).
 
 ## How the open review worries are handled
 
@@ -98,8 +138,8 @@ locally and the page keeps "No published run yet". CIs are never shown with < 3 
 
 **(d) Small calibration set.** The calibration output states every count (identities, impostor and
 genuine scores, tail points above tau) and three CIs from a bootstrap that resamples IDENTITIES
-(not pairs): tau, the observed FAR at tau and the TAR ceiling (labelled optimistic, genuine tiles
-share a render). The gate needs >= 24 identities, >= 2 000 impostors and a tau CI no wider than 0.08.
+(not pairs): tau, the observed FAR at tau and the TAR ceiling (labelled optimistic, genuine photos
+share the gallery's seed face). The gate needs >= 24 identities, >= 2 000 impostors and a tau CI no wider than 0.08.
 Transfer to bench photos and generated outputs is measured (`subjectFar`, `floorFar`); above 3 %
 the summary sets `threshold.warning`.
 
