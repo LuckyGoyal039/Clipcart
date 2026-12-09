@@ -250,7 +250,8 @@ def test_reset_stale_resets_photos_of_an_analyze_job_that_failed_for_good():
         {"id": "j1", "type": "analyze_photos", "status": "failed", "payload": {"characterId": CHAR}},
         {"id": "j2", "type": "analyze_photos", "status": "waiting", "payload": {"characterId": CHAR}},
         {"id": "j3", "type": "analyze_photos", "status": "failed", "payload": {"characterId": "not-a-uuid"}},
-        {"id": "j4", "type": "generate", "status": "failed", "payload": {"generationId": "g1"}},
+        {"id": "j4", "type": "generate", "status": "failed",
+         "payload": {"generationId": "0b8d3a52-5d55-4b8e-9b1c-3f6f0c1d2e3f"}},  # a real uuid: a malformed id is skipped
     ]
     conn = _ScriptedConn(rows)
     PgRepo(conn, "host:1").reset_stale("host:")
