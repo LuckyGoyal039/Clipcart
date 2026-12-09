@@ -120,20 +120,23 @@ export function AppShell({
         Skip to content
       </a>
 
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-bg-elev px-4 py-5 md:flex">
-        <Link href={homeHref} className="self-start rounded-lg px-2 focus-ring">
-          {brand}
-        </Link>
-        <nav aria-label="Main" className="mt-8 flex-1 overflow-y-auto px-1">
-          {sections()}
-        </nav>
-        {(status || user) && (
-          <div className="space-y-3 pt-4">
-            {status}
-            {user}
-          </div>
-        )}
-      </aside>
+      {/* The column paints the sidebar colour down the whole page; the aside inside sticks to the viewport. */}
+      <div className="hidden w-64 shrink-0 border-r border-line bg-bg-elev md:block">
+        <aside className="sticky top-0 flex h-dvh flex-col px-4 py-5">
+          <Link href={homeHref} className="self-start rounded-lg px-2 focus-ring">
+            {brand}
+          </Link>
+          <nav aria-label="Main" className="mt-8 flex-1 overflow-y-auto px-1">
+            {sections()}
+          </nav>
+          {(status || user) && (
+            <div className="space-y-3 pt-4">
+              {status}
+              {user}
+            </div>
+          )}
+        </aside>
+      </div>
 
       <header className="sticky top-0 z-header flex h-14 items-center justify-between gap-2 border-b border-line bg-bg-elev/90 px-4 backdrop-blur md:hidden">
         <Link href={homeHref} className="rounded-lg focus-ring">

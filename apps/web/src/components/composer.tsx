@@ -301,7 +301,7 @@ export function Composer({
               <span>{blocked}</span>
             </span>
           )}
-          <Kbd keys={["Ctrl", "Enter"]} className="hidden @xl:inline-flex" aria-label="Shortcut: Control plus Enter" />
+          <Kbd keys={["Ctrl", "Enter"]} className="hidden @sm:inline-flex" aria-label="Shortcut: Control plus Enter" />
           <Button onClick={submit} disabled={!canSubmit} loading={submitting} testId="generate-button" leadingIcon={Sparkles}>
             {n > 1 ? `Generate ${n}` : "Generate"}
           </Button>

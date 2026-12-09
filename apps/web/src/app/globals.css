@@ -20,3 +20,10 @@ body {
 ::selection {
   background: color-mix(in oklab, var(--accent) 45%, transparent);
 }
+
+/* Below md the app has a sticky 3.5rem top bar: keep focused or scrolled-to elements out from under it. */
+@media (width < 48rem) {
+  html {
+    scroll-padding-top: 4.5rem;
+  }
+}
