@@ -27,7 +27,11 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
   const { data: me, error: meError, reload: reloadMe } = useApi<Me>("/api/v1/me");
   const feedPath = `/api/v1/generations?limit=12${character ? `&characterId=${character.id}` : ""}`;
   const { data, setData, loading, error, reload } = useApi<Page<Generation>>(feedPath);
-  const items = data?.data ?? [];
+  // Generations made here stay on top even when the feed's first load lands after the create
+  // (that response would otherwise replace the list and drop them until a reload).
+  const [created, setCreated] = useState<Generation[]>([]);
+  const mine = created.filter((g) => !character || g.characterId === character.id);
+  const items = [...mine, ...(data?.data ?? []).filter((x) => !mine.some((g) => g.id === x.id))];
 
   const existingReason = me && !me.generationEnabled ? "Generation is switched off right now" : null;
   // Daily image cap (same numbers the API enforces), so Generate is disabled before a 429.
@@ -46,7 +50,7 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
   const disabledReason = existingReason ?? meReason ?? capReason;
 
   function prepend(g: Generation) {
-    setData((d) => ({ data: [g, ...(d?.data ?? []).filter((x) => x.id !== g.id)], nextCursor: d?.nextCursor ?? null }));
+    setCreated((c) => [g, ...c.filter((x) => x.id !== g.id)]);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function onCreated(g: Generation) {
@@ -73,7 +77,7 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
       <section ref={feedRef} tabIndex={-1} aria-label="Your generations" className="min-w-0 space-y-4 focus:outline-none" data-testid="generation-feed">
         {error ? (
           <LoadError error={error} onRetry={reload} />
-        ) : loading ? (
+        ) : loading && mine.length === 0 ? (
           // Also while switching characters on /create: never show the previous character's feed.
           <div className="grid gap-4 rounded-card border border-line bg-surface p-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]" aria-busy>
             <Skeleton shape="image" />
@@ -95,6 +99,7 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
               onRetry={(x) => setDraft(draftFrom(x, false))}
               onDeleted={(id) => {
                 setData((d) => d && { ...d, data: d.data.filter((x) => x.id !== id) });
+                setCreated((c) => c.filter((x) => x.id !== id));
                 // The deleted card took the focused button with it: keep keyboard users in the feed.
                 // (after the confirm dialog has closed and tried to restore focus to the removed trigger)
                 window.setTimeout(() => feedRef.current?.focus(), 50);
