@@ -26,9 +26,11 @@ describe("decodeCursor", () => {
     },
   );
 
-  it("accepts the edge years 1 and 9999 and normalises the time", () => {
-    expect(decodeCursor(forge("0001-01-01"))!.t).toBe("0001-01-01T00:00:00.000Z");
-    expect(decodeCursor(forge("9999-12-31T23:59:59Z"))!.t).toBe("9999-12-31T23:59:59.000Z");
+  it("accepts only what encodeCursor writes (an exact ISO time from 1970 on)", () => {
+    expect(decodeCursor(forge("2026-12-09T10:00:00.123Z"))!.t).toBe("2026-12-09T10:00:00.123Z");
+    for (const t of ["0001-01-01", "0001-01-01T00:00:00.000Z", "9999-12-31T23:59:59Z", "2026-02-30T00:00:00.000Z"]) {
+      expect(() => decodeCursor(forge(t)), t).toThrow(ApiError);
+    }
   });
 
   it("rejects a bad id and garbage", () => {

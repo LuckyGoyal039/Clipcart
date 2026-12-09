@@ -2,8 +2,10 @@
  * "Delete my account": re-auth, then erase every row and stored file of one user.
  *
  * Order (docs/02-system-design.md, "Account deletion"):
- *  1. reauth(): the password is checked with Better Auth's own verifier ($context.password.verify, the same
- *     hasher the sign-in route uses). Nothing is deleted on a wrong password.
+ *  1. The re-check (src/lib/account-delete.ts): the account email typed again, then reauth(): the password is
+ *     checked with Better Auth's own verifier ($context.password.verify, the same hasher the sign-in route uses).
+ *     Nothing is deleted on a wrong password. A user with no password (Google sign-up) must instead have signed
+ *     in within the last few minutes (the session row's createdAt); an older session gets 403 REAUTH_REQUIRED.
  *  2. Storage pass 1: every object under u/{userId}/ (retried a few times inside the request). If storage still
  *     fails: 503 STORAGE_UNAVAILABLE and the database is not touched, so the account stays and a retry is safe.
  *  3. One transaction: the user's jobs (every type and status: generate jobs by generationId, analyze_photos and
@@ -38,6 +40,14 @@ export const WRONG_PASSWORD_DELAY_MS = 1000;
 export const FILES_PENDING_MESSAGE =
   "Your account is deleted. A few image files could not be removed yet; the cleanup job removes them automatically (usually within 2 days).";
 const STORAGE_TRIES = 3;
+
+/** True when this user has a password (a credential account with a hash). Google-only users have none. */
+export async function hasPassword(userId: string): Promise<boolean> {
+  const rows = (await db.execute(sql`
+    select 1 as one from account where user_id = ${userId} and provider_id = 'credential' and password is not null
+    limit 1`)) as unknown as { one: number }[];
+  return rows.length > 0;
+}
 
 /** True when `password` is this user's password. Users without a password (no credential account) get false. */
 export async function reauth(userId: string, password: string): Promise<boolean> {
