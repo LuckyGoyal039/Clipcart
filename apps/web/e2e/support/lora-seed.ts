@@ -6,16 +6,20 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./modal-db";
 
-/** `train` accepted non-holdout photos, `holdout` accepted holdouts, `analyzing` photos still being checked. */
+/**
+ * `train` accepted non-holdout photos, `holdout` accepted holdouts, `analyzing` photos still being checked,
+ * `rejected` photos the check turned down.
+ */
 export async function seedLoraPhotos(
   userId: string,
   characterId: string,
-  o: { train: number; holdout?: number; analyzing?: number },
+  o: { train: number; holdout?: number; analyzing?: number; rejected?: number },
 ): Promise<string[]> {
   const rows: { status: string; role: string }[] = [
     ...Array.from({ length: o.train }, () => ({ status: "accepted", role: "train" })),
     ...Array.from({ length: o.holdout ?? 0 }, () => ({ status: "accepted", role: "holdout" })),
     ...Array.from({ length: o.analyzing ?? 0 }, () => ({ status: "analyzing", role: "unassigned" })),
+    ...Array.from({ length: o.rejected ?? 0 }, () => ({ status: "rejected", role: "unassigned" })),
   ];
   const ids: string[] = [];
   for (const r of rows) {

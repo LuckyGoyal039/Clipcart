@@ -207,6 +207,39 @@ test("6. a LoRA generation is 409 LORA_NOT_READY before a ready LoRA, 202 with l
   expect(await loraRow(other)).toBeNull();
 });
 
+test("6b. a LoRA generation needs an accepted photo like every method: 409 NOT_ENOUGH_PHOTOS / PHOTOS_STILL_ANALYZING, nothing queued", async ({ playwright, baseURL }) => {
+  const u = await newUser(playwright, baseURL!, "ready");
+  const post = (characterId: string, faceMethod: string) =>
+    u.c.post("/api/v1/generations", { data: { characterId, prompt: "e2e lora readiness", faceMethod } });
+  const gens = async (characterId: string) => {
+    const { sql } = await import("../support/modal-db");
+    const [r] = await sql()<{ n: number }[]>`select count(*)::int as n from generations where character_id = ${characterId}`;
+    return r.n;
+  };
+  // A trained character whose photos were later rejected: the LoRA is still ready, but the worker has no reference.
+  const rejected = await newCharacter(u);
+  const rp = await seedLoraPhotos(u.uid, rejected, { train: 0, rejected: 3 });
+  await seedLora(rejected, rp, { status: "ready", step: 400, userId: u.uid });
+  for (const m of ["lora", "lora_instantid", "prompt_only", "instantid"]) {
+    const r = await post(rejected, m);
+    expect(r.status(), m).toBe(409);
+    expect((await r.json()).code, m).toBe("NOT_ENOUGH_PHOTOS");
+  }
+  // Photos still being checked: 409 PHOTOS_STILL_ANALYZING with Retry-After, for lora too.
+  const checking = await newCharacter(u);
+  const cp = await seedLoraPhotos(u.uid, checking, { train: 0, analyzing: 2 });
+  await seedLora(checking, cp, { status: "ready", step: 400, userId: u.uid });
+  for (const m of ["lora", "lora_instantid", "prompt_only"]) {
+    const r = await post(checking, m);
+    expect(r.status(), m).toBe(409);
+    expect((await r.json()).code, m).toBe("PHOTOS_STILL_ANALYZING");
+    expect(r.headers()["retry-after"], m).toBe("5");
+  }
+  expect(await gens(rejected)).toBe(0);
+  expect(await gens(checking)).toBe(0);
+  expect(await wakeStampsOfUser(u.uid)).toBe(0);
+});
+
 test("7. other users get 404; bad bodies are 422", async ({ playwright, baseURL }) => {
   const owner = await newUser(playwright, baseURL!, "own");
   const stranger = await newUser(playwright, baseURL!, "str");
