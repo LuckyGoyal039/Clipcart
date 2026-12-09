@@ -94,6 +94,21 @@ def test_info_allow_list_on_init_and_set():
     assert info == {"offload": "group", "pausedReason": "gpu_in_use"}
 
 
+def test_info_allow_list_keeps_the_video_engine_and_still_drops_secrets():
+    """V3 adds `videoEngine` (the engine's capabilities) to the allow-list; nothing else changes."""
+    import json
+
+    db = Db()
+    ve = {"engine": "kenburns@2", "cameras": ["auto"], "intensity": True, "endFrame": True, "durations": [3],
+          "aspects": ["square"]}
+    h = hb(db, info={"videoEngine": ve, "token": "s3cr3t", "email": "a@b.c"})
+    h.set("idle", token="t2", email="x@y.z")
+    info = json.loads(db.rows[-1]["info"])
+    assert info == {"videoEngine": ve}
+    h.set("paused", pausedReason="gpu_in_use")
+    assert json.loads(db.rows[-1]["info"]) == {"videoEngine": ve, "pausedReason": "gpu_in_use"}  # survives pause
+
+
 def test_leaving_paused_drops_paused_reason():
     import json
 

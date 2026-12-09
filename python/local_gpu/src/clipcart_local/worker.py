@@ -767,8 +767,7 @@ def main(argv: list[str] | None = None) -> int:
     apply_priority()
     # A test run (one job id, or only test users' jobs) never shows up as an online worker and never sweeps.
     test_run = args.job_id is not None or args.user_email_like is not None
-    hb = Heartbeat(connect, settings.worker_id, socket.gethostname(), types,
-                   info={"offload": args.offload} if gpu else {})
+    hb = Heartbeat(connect, settings.worker_id, socket.gethostname(), types, info=heartbeat_info(args, gpu, video_engine))
     hb.disabled = test_run
     hb.start()
     lock = GpuLock()
@@ -785,6 +784,19 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         hb.stop()
         lock.release()
+
+
+def heartbeat_info(args: Any, gpu: bool, video_engine: Any = None) -> dict[str, Any]:
+    """The heartbeat's info column: the offload mode of a GPU worker, and (V3) what the video engine can do, which the
+    web app reads to show and accept only the options every live video worker supports."""
+    from clipcart_core.video.api import capabilities_of, engine_label
+
+    info: dict[str, Any] = {}
+    if gpu:
+        info["offload"] = args.offload
+    if video_engine is not None:
+        info["videoEngine"] = {"engine": engine_label(video_engine), **capabilities_of(video_engine).to_json()}
+    return info
 
 
 def needs_gpu(types: tuple[str, ...], video_engine: Any = None) -> bool:
