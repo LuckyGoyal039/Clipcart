@@ -24,7 +24,7 @@ export const PUBLIC_PAGES = [
 ] as const;
 
 /** Signed-in areas and machine endpoints: kept out of search results. */
-export const PRIVATE_PREFIXES = ["/api/", "/account", "/characters", "/connect-google", "/create", "/gallery", "/generations", "/oauth-error"];
+export const PRIVATE_PREFIXES = ["/api/", "/account", "/characters", "/connect-google", "/create", "/gallery", "/generations", "/oauth-error", "/videos"];
 
 /**
  * The public origin (absolute links in the sitemap and share cards). BETTER_AUTH_URL is that origin
