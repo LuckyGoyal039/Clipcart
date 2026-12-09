@@ -32,7 +32,7 @@ def test_sweep_resets_only_stale_jobs_of_each_pools_own_prefix():
     analyze_wrong_prefix, _ = _stale(e, "modal:ta-3:7", type_="analyze_photos")  # a generate prefix: not ours
     analyze_j, _ = _stale(e, "modal-cpu:ta-4:7", type_="analyze_photos")
     out = sweep_mod.sweep(sweep_deps(e))
-    assert out["reset"] == {"gpu": 1, "analyze": 1} and out["errors"] == {}
+    assert out["reset"] == {"gpu": 1, "analyze": 1, "media": 0} and out["errors"] == {}
     assert e.db.jobs[modal_j]["status"] == "waiting" and e.db.generations[modal_g]["status"] == "queued"
     assert e.db.jobs[fresh_j]["status"] == "running"
     assert e.db.jobs[laptop_j]["status"] == "running" and e.db.jobs[laptop_j]["locked_by"] == "LAPTOP-1:42"
@@ -71,11 +71,12 @@ def test_each_sweep_step_failing_does_not_stop_the_next(step):
     e.repo_factory = factory
     out = sweep_mod.sweep(sweep_deps(e))
     if step == "reset":
-        assert out["errors"] == {"reset_gpu": "RuntimeError", "reset_analyze": "RuntimeError"}
+        assert out["errors"] == {"reset_gpu": "RuntimeError", "reset_analyze": "RuntimeError",
+                                 "reset_media": "RuntimeError"}
         assert out["overdue"] == 0 and out["reset"] == {}
     else:
         assert out["errors"] == {"overdue": "RuntimeError"} and out["overdue"] is None
-        assert out["reset"] == {"gpu": 0, "analyze": 0}
+        assert out["reset"] == {"gpu": 0, "analyze": 0, "media": 0}
     assert out["spawned"] == {"gpu": "ok"} and e.spawn.calls == 1
 
 

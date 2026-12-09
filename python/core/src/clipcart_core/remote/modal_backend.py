@@ -21,6 +21,14 @@ def _modal() -> Any:
     return modal
 
 
+def _environment() -> str | None:
+    """Inside the cloud worker (CLIPCART_MODAL_ENV baked in at deploy) the real-models app of the SAME Modal
+    environment; elsewhere the profile's default environment."""
+    import os
+
+    return os.environ.get("CLIPCART_MODAL_ENV") or None
+
+
 class ModalBackend:
     """One remote class (e.g. "LtxVideo") of the deployed app. Instances are cheap; lookups are lazy."""
 
@@ -50,7 +58,7 @@ class ModalBackend:
         if self._obj is None:
             modal = _modal()
             try:
-                cls = modal.Cls.from_name(self.app_name, self.cls_name)
+                cls = modal.Cls.from_name(self.app_name, self.cls_name, environment_name=_environment())
                 cls.hydrate()
                 self._obj = cls()
             except (_modal().exception.Error, OSError) as exc:
@@ -59,7 +67,7 @@ class ModalBackend:
 
     def _progress_dict(self) -> Any:
         if self._dict is None:
-            self._dict = _modal().Dict.from_name(PROGRESS_DICT, create_if_missing=True)
+            self._dict = _modal().Dict.from_name(PROGRESS_DICT, environment_name=_environment(), create_if_missing=True)
         return self._dict
 
     # -------------------------------------------------------------- Backend

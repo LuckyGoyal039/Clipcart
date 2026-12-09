@@ -10,6 +10,9 @@
     uv run python -m clipcart_worker.cloud.ops resume  --env main --i-mean-prod
     uv run python -m clipcart_worker.cloud.ops stop    --env dev [--dry-run]       # not gated: stopping is free
 
+`deploy` also deploys the real-models app (python/real_models/rm_app.py) into the same environment, unless
+--no-real-models; `stop` stops both.
+
 `deploy` prints the cost lines first, then runs `python -m modal deploy --env <env> -m clipcart_worker.cloud_app`
 from python/ with CLIPCART_MODAL_ENV set for that subprocess. With the paid gate closed it exits 14 and never runs
 anything; without --confirm it exits 2. Nothing here prints a secret value: the `secret` command reads only the
@@ -60,8 +63,13 @@ def deploy_argv(env: str) -> list[str]:
     return [sys.executable, "-m", "modal", "deploy", "--env", env, "-m", "clipcart_worker.cloud_app"]
 
 
-def stop_argv(env: str) -> list[str]:
-    return [sys.executable, "-m", "modal", "app", "stop", "--yes", "--env", env, c.APP_NAME]
+def rm_deploy_argv(env: str) -> list[str]:
+    """The real-models app (LTX / Kokoro / Ditto, no secrets) next to the worker in the same environment."""
+    return [sys.executable, "-m", "modal", "deploy", "--env", env, str(c.PYTHON_DIR / "real_models" / "rm_app.py")]
+
+
+def stop_argv(env: str, app: str = c.APP_NAME) -> list[str]:
+    return [sys.executable, "-m", "modal", "app", "stop", "--yes", "--env", env, app]
 
 
 def weights_argv(env: str) -> list[str]:
@@ -83,6 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("deploy", help="PAID: deploy the Modal app (needs the paid gate and --confirm)")
     env_args(d)
     d.add_argument("--confirm", action="store_true", help="really deploy")
+    d.add_argument("--no-real-models", action="store_true",
+                   help="deploy only the worker app (skip clipcart-real-models)")
     d.add_argument("--proxy-auth", choices=("on", "off"), default=None,
                    help="Modal proxy auth on the wake endpoint (default: on for main, off for dev)")
     s = sub.add_parser("stop", help="stop the Modal app (not gated)")
@@ -96,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     sec.add_argument("--env-file", default=None,
                      help="env file with that stage's values (default for dev: the repo's local env file; required for main)")
     sec.add_argument("--new-token", action="store_true", help="make a new wake token even if one exists")
+    sec.add_argument("--video-engine", default=None,
+                     help="CLIPCART_VIDEO_ENGINE for the media pool (kenburns | ltx_modal); default kenburns")
     sec.add_argument("--claim-email-like", default=None,
                      help="dev only: the worker serves only users whose email matches this SQL LIKE pattern "
                           "(keeps the dev deployment off other tools' test jobs); omit to serve everyone")
@@ -224,6 +236,8 @@ def cmd_secret(args: Any, api: ModalApi, out: TextIO) -> int:
         token = pysecrets.token_urlsafe(48)
     values["MODAL_WAKE_TOKEN"] = token
     values["CLIPCART_ENV"] = c.STAGE_OF_ENV[args.env]
+    if args.video_engine:
+        values["CLIPCART_VIDEO_ENGINE"] = args.video_engine
     if args.claim_email_like:
         if args.env == c.PROD_ENVIRONMENT:
             print("--claim-email-like is for dev only: production serves every user.", file=out)
@@ -278,11 +292,14 @@ def main(argv: Sequence[str] | None = None, *, runner: Runner = subprocess.run, 
         print("--env main is PRODUCTION: add --i-mean-prod.", file=out)
         return EXIT_USAGE
     if args.cmd == "stop":
-        argv_ = stop_argv(env)
+        argvs = [stop_argv(env), stop_argv(env, c.REAL_MODELS_APP)]
         if args.dry_run:
-            print("dry run: " + " ".join(argv_), file=out)
+            for a in argvs:
+                print("dry run: " + " ".join(a), file=out)
             return EXIT_OK
-        return _run(runner, argv_)
+        rc = _run(runner, argvs[0])
+        _run(runner, argvs[1])  # may not be deployed in this environment: its exit code does not matter
+        return rc
     if args.cmd in ("pause", "resume"):
         return cmd_pause(args, api, out, args.cmd == "pause")
     if args.cmd == "status":
@@ -305,6 +322,9 @@ def main(argv: Sequence[str] | None = None, *, runner: Runner = subprocess.run, 
     proxy = (args.proxy_auth or ("on" if env == c.PROD_ENVIRONMENT else "off")) == "on"
     print("deploying: " + " ".join(deploy_argv(env)) + f"  (wake proxy auth {'on' if proxy else 'off'})", file=out)
     rc = _run(runner, deploy_argv(env), _child_env(env, proxy))
+    if rc == EXIT_OK and not args.no_real_models:
+        print("deploying: " + " ".join(rm_deploy_argv(env)), file=out)
+        rc = _run(runner, rm_deploy_argv(env), {**_child_env(env, proxy), "CLIPCART_REAL_MODELS": "1"})
     if rc == EXIT_OK:
         url = api.wake_url(env)
         if url:

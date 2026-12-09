@@ -51,6 +51,15 @@ def cost_of(seconds: float | Decimal, pool: c.Pool = c.GPU_POOL) -> Decimal:
     return (rate(pool) * seconds_3dp(seconds)).quantize(_SIX_DP, rounding=ROUND_CEILING)
 
 
+def remote_rate(spec: dict) -> Decimal:
+    """USD/s of a real-model container (constants.REMOTE_ENGINES entry)."""
+    return pricing.expected_rate(str(spec["gpu"]), float(spec["cpu"]), Decimal(int(spec["memory_mib"])) / Decimal(1024))
+
+
+def remote_cost_of(seconds: float | Decimal, spec: dict) -> Decimal:
+    return (remote_rate(spec) * seconds_3dp(seconds)).quantize(_SIX_DP, rounding=ROUND_CEILING)
+
+
 def lines() -> list[str]:
     out = [f"rates checked on {pricing.RATES_DATE} (re-check with `modal billing rates` before spending)"]
     for p in c.POOLS:

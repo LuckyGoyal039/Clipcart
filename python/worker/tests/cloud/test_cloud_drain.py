@@ -589,3 +589,65 @@ def test_stage_mismatch_is_a_config_error():
     h2 = Harness(env={**ENV, "CLIPCART_MODAL_ENV": "dev"})  # no CLIPCART_ENV in the Secret at all
     h2.db.add_job()
     assert h2.run()["status"] == "config_error"
+
+
+# stage B: the media pool -------------------------------------------------------------------------------
+class MediaHarness(Harness):
+    def make_repo(self, _settings):
+        repo = FakeCloudRepo(self.db, worker_id="modal-media:ta-1:1", pool=c.MEDIA_POOL)
+        self.repos.append(repo)
+        return repo
+
+    def deps(self) -> DrainDeps:
+        d = super().deps()
+        d.pool = c.MEDIA_POOL
+        return d
+
+
+class FakeVideoEngine:
+    name, version, needs_gpu = "fake", "1", False
+
+    def __init__(self, clock, secs):
+        self.clock, self.secs, self.calls = clock, secs, 0
+
+    def make_video(self, *a, **k):
+        self.calls += 1
+        self.clock.advance(self.secs)
+        return "ok"
+
+
+def test_media_pool_default_load_is_the_video_engine_loader():
+    assert DrainDeps(breaker=Breaker(FakeDict()), pool=c.MEDIA_POOL).load is drain.safe_load_media
+
+
+def test_safe_load_media_reports_an_unknown_engine_as_load_failed():
+    res = drain.safe_load_media({"CLIPCART_VIDEO_ENGINE": "no-such-engine"})
+    assert isinstance(res, LoadError) and res.kind == "load_failed" and "no-such-engine" in res.msg
+
+
+def test_media_pool_charges_the_remote_gpu_row_with_the_attempt(monkeypatch):
+    from clipcart_local import worker as lw
+
+    def fake_video(rt, job):
+        rt.video_engine.make_video()  # the metered real-model call (wall time -> repo.add_remote)
+        rt.repo.finish_skipped(job, "test")
+        return lw.JobResult("skipped")
+
+    monkeypatch.setitem(lw.HANDLERS, "generate_video", fake_video)
+    h = MediaHarness(load_s=1)
+    inner = FakeVideoEngine(h.clock, 40)
+    metered = drain.MeteredEngine(inner, c.REMOTE_ENGINES["ltx_modal"])
+    monkeypatch.setattr(drain.time, "monotonic", h.clock)  # the meter's own clock
+    h._load = lambda: Loaded(metered, None, 5)
+    gen_j, _ = h.db.add_job()  # generate: not for this pool
+    vid_j, _ = h.db.add_job(job={"type": "generate_video", "payload": {"videoId": "00000000-0000-4000-8000-000000000001"}})
+    out = h.run()
+    assert out["pool"] == "media" and out["processed"] == 1 and inner.calls == 1
+    assert h.db.jobs[gen_j]["status"] == "waiting"
+    rows = h.db.job_rows(vid_j)
+    assert sorted(r["gpu_type"] for r in rows) == ["L4", "cpu"] and {r["kind"] for r in rows} == {"generate_video"}
+    remote = next(r for r in rows if r["gpu_type"] == "L4")
+    assert remote["gpu_seconds"] == Decimal(40 + 60)  # wall time + one scaledown tail
+    assert remote["cost_usd"] == costs.remote_cost_of(100, c.REMOTE_ENGINES["ltx_modal"])
+    # a second attempt never re-charges the first call
+    assert h.repos[0].pending_remote == []

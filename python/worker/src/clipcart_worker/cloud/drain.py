@@ -102,6 +102,63 @@ def safe_load_faces() -> Loaded | LoadError:
         return LoadError("load_failed", type(exc).__name__)
 
 
+class MeteredEngine:
+    """A video engine whose make_video / make_keyframe_video wall time is reported to `sink.add_remote(...)`:
+    for a real-model engine that time is a GPU container on Modal, charged to the job as its own ledger row."""
+
+    def __init__(self, inner: Any, spec: dict[str, Any]) -> None:
+        self.inner = inner
+        self.spec = dict(spec)
+        self.sink: Any = None
+
+    def _timed(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        t0 = time.monotonic()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            secs = max(0.0, time.monotonic() - t0) + float(self.spec.get("tail_s") or 0)
+            sink = self.sink
+            if sink is not None:
+                try:
+                    sink.add_remote(secs, self.spec)
+                except Exception as exc:  # noqa: BLE001 - metering never fails a job
+                    emit("remote_meter_failed", level="warning", error=type(exc).__name__)
+
+    def make_video(self, *args: Any, **kwargs: Any) -> Any:
+        return self._timed(self.inner.make_video, *args, **kwargs)
+
+    def make_keyframe_video(self, *args: Any, **kwargs: Any) -> Any:
+        return self._timed(self.inner.make_keyframe_video, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:  # name, version, needs_gpu, plan, check, ...
+        if name.startswith("_") or name in ("inner", "spec", "sink"):
+            raise AttributeError(name)
+        return getattr(self.inner, name)
+
+
+def safe_load_media(environ: Any = None) -> Loaded | LoadError:
+    """The media pool: the configured video engine (CLIPCART_VIDEO_ENGINE in the Secret, default kenburns),
+    checked (ffmpeg present; for ltx_modal the real-models app reachable) and loaded. Never raises."""
+    import os
+
+    from clipcart_worker.cloud.constants import REMOTE_ENGINES, VIDEO_ENGINE_DEFAULT
+
+    env = os.environ if environ is None else environ
+    name = (env.get("CLIPCART_VIDEO_ENGINE") or VIDEO_ENGINE_DEFAULT).strip()
+    t0 = time.perf_counter()
+    try:
+        from clipcart_core.video import registry
+
+        engine = registry.load_engine(name)
+        engine.check()
+        engine.load()
+    except Exception as exc:  # noqa: BLE001 - EngineUnavailable, ValueError (unknown name), missing ffmpeg, ...
+        return LoadError("load_failed", f"{name}: {type(exc).__name__}: {getattr(exc, 'reason', '')}"[:300])
+    if name in REMOTE_ENGINES:
+        engine = MeteredEngine(engine, REMOTE_ENGINES[name])
+    return Loaded(engine, None, int((time.perf_counter() - t0) * 1000))
+
+
 # ---------------------------------------------------------------------------- container state
 @dataclass
 class Warm:
@@ -157,7 +214,7 @@ class DrainDeps:
         if self.make_storage is None:
             self.make_storage = _make_storage
         if self.load is None:
-            self.load = safe_load if self.pool.gpu else safe_load_faces
+            self.load = safe_load if self.pool.gpu else safe_load_media if self.pool.name == "media" else safe_load_faces
 
 
 def _make_repo(settings: CloudSettings, pool: Pool = GPU_POOL) -> Any:
@@ -299,9 +356,18 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
         if hb is not None:
             hb.set("idle")
 
-        rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
-                     cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,
-                     alive=getattr(hb, "touch", None))
+        if pool.name == "media":
+            engine = _WARM.engine
+            if isinstance(engine, MeteredEngine):
+                engine.sink = repo  # this call's ledger gets the remote GPU rows
+            gpu_label = str(engine.spec["gpu"]) if isinstance(engine, MeteredEngine) else pool.label
+            rt = Runtime(repo=repo, storage=_WARM.storage, engine=None, faces=None, cold_start_ms=cold_start_ms,
+                         gpu_type=gpu_label, clock=deps.clock, alive=getattr(hb, "touch", None), video_engine=engine,
+                         video_repo=lambda _rt: repo.video_repo())
+        else:
+            rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
+                         cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,
+                         alive=getattr(hb, "touch", None))
         hooks = _Hooks(hb) if hb is not None else None
         while True:
             if deps.clock() - start > pool.drain_stop_s:

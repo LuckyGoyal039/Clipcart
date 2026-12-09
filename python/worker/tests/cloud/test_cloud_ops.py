@@ -92,7 +92,11 @@ def test_deploy_with_gate_open_and_confirm_runs_the_exact_argv(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql:///secret-db-marker")
     monkeypatch.setenv("MODAL_WAKE_TOKEN", "secret-token-marker-0123456789abcdef")
     code, out, r = run(["deploy", "--env", "dev", "--confirm"], FakeRunner(returncode=0))
-    assert code == 0 and len(r.calls) == 1
+    assert code == 0 and len(r.calls) == 2
+    rm_argv, rm_kwargs = r.calls[1]
+    assert rm_argv[:6] == [sys.executable, "-m", "modal", "deploy", "--env", "dev"] and rm_argv[6].endswith("rm_app.py")
+    assert rm_kwargs["env"]["CLIPCART_REAL_MODELS"] == "1" and rm_kwargs["env"]["CLIPCART_MODAL_ENV"] == "dev"
+    assert run(["deploy", "--env", "dev", "--confirm", "--no-real-models"])[2].calls.__len__() == 1
     argv, kwargs = r.calls[0]
     assert argv == [sys.executable, "-m", "modal", "deploy", "--env", "dev", "-m", "clipcart_worker.cloud_app"]
     assert kwargs["cwd"] == str(c.PYTHON_DIR) and kwargs["check"] is False
@@ -120,6 +124,7 @@ def test_stop_is_not_gated_and_dry_run_never_runs():
     code, _out, r = run(["stop", "--env", "dev"])
     assert code == 0 and r.calls[0][0] == [sys.executable, "-m", "modal", "app", "stop", "--yes", "--env", "dev",
                                            c.APP_NAME]
+    assert r.calls[1][0][-1] == "clipcart-real-models"
     code, out, r = run(["stop", "--env", "dev", "--dry-run"])
     assert code == 0 and r.calls == [] and "dry run:" in out and "app stop --yes --env dev clipcart-worker" in out
 

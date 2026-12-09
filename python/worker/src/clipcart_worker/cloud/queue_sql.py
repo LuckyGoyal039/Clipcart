@@ -113,6 +113,12 @@ ON CONFLICT (worker_id) DO UPDATE SET
     current_job_id = NULL, info = EXCLUDED.info, last_seen_at = now()
 """
 
+FAIL_WAITING_VIDEOS_SQL = """
+UPDATE videos SET status = 'failed', error_code = %(code)s, error_message = %(msg)s,
+       completed_at = now(), updated_at = now()
+ WHERE id = ANY(%(ids)s::uuid[]) AND status = 'queued'
+"""
+
 FAIL_OVERDUE_GENERATIONS_SQL = """
 UPDATE generations SET status = 'failed', error_code = %(code)s, error_message = %(msg)s,
        completed_at = now(), updated_at = now()
@@ -136,6 +142,16 @@ def modal_worker_id(environ: Any = None, prefix: str = GPU_POOL.prefix) -> str:
     return f"{prefix}{environ.get('MODAL_TASK_ID') or 'local'}:{os.getpid()}"
 
 
+def video_id_of(payload: Any) -> str | None:
+    vid = payload.get("videoId") if isinstance(payload, dict) else None
+    if not vid:
+        return None
+    try:
+        return str(uuid.UUID(str(vid)))
+    except ValueError:
+        return None
+
+
 def character_id_of(payload: Any) -> str | None:
     cid = payload.get("characterId") if isinstance(payload, dict) else None
     if not cid:
@@ -153,7 +169,9 @@ SCOPE_SQL = """EXISTS (SELECT 1 FROM "user" u
          WHERE u.email LIKE %(email)s::text
            AND u.id IN (SELECT c.user_id FROM characters c WHERE c.id::text = jobs.payload->>'characterId'
                         UNION ALL
-                        SELECT g.user_id FROM generations g WHERE g.id::text = jobs.payload->>'generationId'))"""
+                        SELECT g.user_id FROM generations g WHERE g.id::text = jobs.payload->>'generationId'
+                        UNION ALL
+                        SELECT v.user_id FROM videos v WHERE v.id::text = jobs.payload->>'videoId'))"""
 
 
 def scoped(sql: str, email_like: str | None) -> str:
@@ -273,6 +291,9 @@ class QueueOps(PgRepo):
                                        if r.get("type") == "analyze_photos") if c})
             if cids:
                 self.conn.execute(RESET_PHOTOS_SQL, {"code": code, "ids": cids})
+            vids = [v for v in (video_id_of(r.get("payload")) for r in rows if r.get("type") == "generate_video") if v]
+            if vids:
+                self.conn.execute(FAIL_WAITING_VIDEOS_SQL, {"code": code, "msg": message, "ids": vids})
         return [str(r["id"]) for r in rows]
 
     def fail_overdue(self, minutes: int) -> list[str]:

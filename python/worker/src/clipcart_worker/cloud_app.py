@@ -15,6 +15,7 @@ Guards on the laptop (inside a container modal.is_local() is False, so they are 
 Functions (no keep-warm anywhere: idle costs $0):
 - run_gpu      L4, max 1 container: drains `generate` jobs with the shared worker code (drain.py)
 - run_analyze  CPU 2 cores, max 1 container: drains `analyze_photos` jobs (face models only)
+- run_media    CPU 2 cores + ffmpeg, max 1 container: drains `generate_video` jobs (CLIPCART_VIDEO_ENGINE)
 - wake         CPU web endpoint `clipcart-wake`: the web POSTs here after every enqueue; spawns the pools with work
 - sweep        CPU schedule (dev 120 min, main 30 min): stale resets, overdue rules, control row, spawns
 - housekeep    CPU daily cron: stuck laptop jobs, old pending uploads, old heartbeats, orphan files
@@ -51,7 +52,7 @@ state = modal.Dict.from_name(c.STATE_DICT, create_if_missing=True)  # breakers +
 
 gpu_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("libglib2.0-0", "libxcb1", "libgl1")  # cv2 5.x imports libxcb even in the headless build
+    .apt_install("libglib2.0-0", "libxcb1", "libgl1", "ffmpeg")  # cv2 needs libxcb; the media pool needs ffmpeg
     .uv_pip_install(requirements=[str(c.REQUIREMENTS_PATH)])  # exported from python/uv.lock (unchanged)
     .uv_pip_install(*c.GPU_EXTRA_PINS)  # psycopg + boto3 at the local_gpu/uv.lock versions
     .run_commands('python -c "import torch, diffusers, cv2, onnxruntime, insightface, psycopg, boto3"')
@@ -115,8 +116,28 @@ def run_analyze() -> dict:
     return drain.drain(drain.default_deps(state, stop_fetching_inputs=_stop_fetching_inputs, pool=ANALYZE_POOL))
 
 
+@app.function(
+    image=gpu_image,
+    cpu=c.MEDIA_CPU,
+    memory=c.MEDIA_MEMORY_MIB,
+    timeout=c.MEDIA_TIMEOUT_S,
+    max_containers=c.RUN_WORKER_MAX_CONTAINERS,
+    scaledown_window=c.MEDIA_SCALEDOWN_S,
+    retries=c.RETRIES,
+    secrets=[secret],
+    # CLIPCART_REAL_MODELS=1: inside Modal the real-model engines are allowed (the Secret's CLIPCART_VIDEO_ENGINE
+    # picks one; kenburns needs nothing remote). The engine calls the real-models app of THIS environment.
+    env={**c.CONTAINER_ENV, **BAKED_ENV, "CLIPCART_REAL_MODELS": "1"},
+)
+def run_media() -> dict:
+    from clipcart_worker.cloud import drain
+    from clipcart_worker.cloud.constants import MEDIA_POOL
+
+    return drain.drain(drain.default_deps(state, stop_fetching_inputs=_stop_fetching_inputs, pool=MEDIA_POOL))
+
+
 def _pool_spawns() -> dict:
-    return {"gpu": run_gpu.spawn, "analyze": run_analyze.spawn}
+    return {"gpu": run_gpu.spawn, "analyze": run_analyze.spawn, "media": run_media.spawn}
 
 
 @app.function(

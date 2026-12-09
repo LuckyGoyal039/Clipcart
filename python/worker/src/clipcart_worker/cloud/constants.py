@@ -11,6 +11,7 @@ lives once, in `main`, and both environments mount it read-only from there.
 Pools: one Modal function per kind of work, each with its own lock prefix (jobs.locked_by) and ledger kind:
 - gpu      `run_gpu`      L4  -> generate
 - analyze  `run_analyze`  CPU -> analyze_photos
+- media    `run_media`    CPU + ffmpeg -> generate_video (Ken Burns locally; ltx_modal calls the real-models app)
 """
 
 from __future__ import annotations
@@ -77,6 +78,25 @@ ANALYZE_SCALEDOWN_S: Final[int] = 30
 ANALYZE_LINGER_S: Final[int] = LINGER_S
 
 
+# ------------------------------------------------------------------ media pool (run_media, CPU + ffmpeg)
+MEDIA_PREFIX: Final[str] = "modal-media:"
+MEDIA_LEDGER_KIND: Final[str] = "generate_video"  # needs migration 0010 (usage_events.kind widened)
+MEDIA_CPU: Final[float] = 2.0
+MEDIA_MEMORY_MIB: Final[int] = 4096
+MEDIA_JOB_MAX_S: Final[int] = 720  # the worker's 600 s video deadline + source, probe, poster, upload
+MEDIA_DRAIN_STOP_S: Final[int] = 900
+MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 1680
+MEDIA_SCALEDOWN_S: Final[int] = 30
+# A real-model engine (ltx_modal) runs on the `clipcart-real-models` app of the same environment. Its GPU time is
+# charged to the video job as its own ledger row at this container's price, plus one scaledown tail per call
+# (an upper bound: back-to-back calls share a warm container).
+REMOTE_ENGINES: Final[dict[str, dict[str, float | str]]] = {
+    "ltx_modal": {"gpu": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60},
+}
+VIDEO_ENGINE_DEFAULT: Final[str] = "kenburns"
+REAL_MODELS_APP: Final[str] = "clipcart-real-models"
+
+
 @dataclass(frozen=True)
 class Pool:
     """One kind of cloud work: which job types it claims, its lock prefix, ledger kind and price inputs."""
@@ -109,7 +129,13 @@ ANALYZE_POOL: Final[Pool] = Pool(
     memory_mib=ANALYZE_MEMORY_MIB, scaledown_s=ANALYZE_SCALEDOWN_S, drain_stop_s=ANALYZE_DRAIN_STOP_S,
     timeout_s=ANALYZE_TIMEOUT_S, job_max_s=ANALYZE_JOB_MAX_S, linger_s=ANALYZE_LINGER_S,
 )
-POOLS: Final[tuple[Pool, ...]] = (GPU_POOL, ANALYZE_POOL)
+MEDIA_POOL: Final[Pool] = Pool(
+    name="media", function="run_media", types=("generate_video",), prefix=MEDIA_PREFIX,
+    ledger_kind=MEDIA_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=MEDIA_CPU, cpu_limit=MEDIA_CPU,
+    memory_mib=MEDIA_MEMORY_MIB, scaledown_s=MEDIA_SCALEDOWN_S, drain_stop_s=MEDIA_DRAIN_STOP_S,
+    timeout_s=MEDIA_TIMEOUT_S, job_max_s=MEDIA_JOB_MAX_S, linger_s=LINGER_S,
+)
+POOLS: Final[tuple[Pool, ...]] = (GPU_POOL, ANALYZE_POOL, MEDIA_POOL)
 
 # ------------------------------------------------------------------ sweep and wake
 SWEEP_PERIOD_MIN: Final[int] = 30  # the safety net; the web wakes the pools after every enqueue

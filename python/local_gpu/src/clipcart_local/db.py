@@ -52,7 +52,9 @@ UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
                           WHERE u.email LIKE %(email)s::text
                             AND u.id IN (SELECT c.user_id FROM characters c WHERE c.id::text = j.payload->>'characterId'
                                          UNION ALL
-                                         SELECT g.user_id FROM generations g WHERE g.id::text = j.payload->>'generationId')))
+                                         SELECT g.user_id FROM generations g WHERE g.id::text = j.payload->>'generationId'
+                                         UNION ALL
+                                         SELECT v.user_id FROM videos v WHERE v.id::text = j.payload->>'videoId')))
               ORDER BY (j.type = 'analyze_photos') DESC, j.created_at
               FOR UPDATE SKIP LOCKED
               LIMIT 1)
