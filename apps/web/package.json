@@ -11,6 +11,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
+    "testids:check": "node scripts/testid-inventory.mjs",
+    "test:contract": "playwright test --project=contract",
     "test:e2e": "playwright test --project=api --project=e2e",
     "e2e:cleanup": "tsx e2e/cleanup.ts",
     "test:e2e:extra": "playwright test --project=e2e-extra",

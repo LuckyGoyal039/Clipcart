@@ -1,0 +1,188 @@
+/**
+ * The UI contract (fast gate, `pnpm test:contract`): the roles and native controls that the e2e suites
+ * and assistive tech rely on, as one executable snapshot. If a redesign changes one of these, this spec
+ * fails first, in about a minute, before the slow suites run.
+ *
+ * Everything is seeded in the DB (support/seed.ts) for one e2e-contract-*@test.clipcart.local user,
+ * deleted by exact email afterwards. Nothing is queued and no worker is involved.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { deleteTestUsers, testEmail } from "./support/cleanup";
+import { signUp } from "./support/flow";
+import { addReferencePhoto, seedGeneration, userIdByEmail } from "./support/seed";
+
+test.describe.configure({ mode: "serial" });
+
+const email = testEmail("contract-");
+const STATE = path.join(os.tmpdir(), `clipcart-ui-contract-${process.pid}.json`);
+const PAGE_LOAD = 60_000;
+const MAX_SEED = Number.MAX_SAFE_INTEGER;
+
+let charA = "";
+let charB = "";
+let genId = "";
+
+test.use({ storageState: STATE });
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const ctx = await browser.newContext({ baseURL, storageState: undefined });
+  const page = await ctx.newPage();
+  await signUp(page, email);
+  const userId = await userIdByEmail(email);
+  for (const name of ["Contract Ada", "Contract Bea"]) {
+    const res = await page.request.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } });
+    expect(res.status()).toBe(201);
+    const id = (await res.json()).id as string;
+    await addReferencePhoto(userId, id);
+    if (!charA) charA = id;
+    else charB = id;
+  }
+  genId = (await seedGeneration(userId, charA, { numImages: 2, images: [{ position: 0, arcface: 0.62 }, { position: 1, arcface: 0.41 }] })).id;
+  await ctx.storageState({ path: STATE });
+  await ctx.close();
+});
+
+test.afterAll(async () => {
+  await deleteTestUsers([email]);
+  fs.rmSync(STATE, { force: true });
+});
+
+async function openStudio(page: Page) {
+  await page.goto(`/characters/${charA}`);
+  await expect(page.getByTestId("composer")).toBeVisible({ timeout: PAGE_LOAD });
+  await expect(page.getByTestId("generation-card").first()).toBeVisible({ timeout: PAGE_LOAD });
+}
+
+test("composer: three radio groups of native buttons, with Enter/Space/arrow/Home/End keys", async ({ page }) => {
+  await openStudio(page);
+  for (const name of ["Face method", "Images", "Size"]) {
+    const group = page.getByRole("radiogroup", { name });
+    await expect(group).toBeVisible();
+    const radios = group.getByRole("radio");
+    expect(await radios.count()).toBeGreaterThan(1);
+    for (const tag of await radios.evaluateAll((els) => els.map((e) => e.tagName))) expect(tag).toBe("BUTTON");
+    // One Tab stop per group.
+    expect(await radios.evaluateAll((els) => els.filter((e) => e.getAttribute("tabindex") === "0").length)).toBe(1);
+  }
+
+  const counts = page.getByRole("radiogroup", { name: "Images" }).getByRole("radio");
+  await page.getByTestId("num-images-1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("num-images-2")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("num-images-2")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("num-images-4")).toBeFocused();
+  await page.keyboard.press("ArrowRight"); // wraps
+  await expect(page.getByTestId("num-images-1")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowLeft"); // wraps back
+  await page.keyboard.press("Home");
+  await expect(page.getByTestId("num-images-1")).toBeFocused();
+  await expect(counts.first()).toHaveAttribute("aria-checked", "true");
+
+  // Enter and Space select an option reached without moving the selection (Size has roving focus too).
+  const sizes = page.getByRole("radiogroup", { name: "Size" }).getByRole("radio");
+  await sizes.nth(1).focus();
+  await page.keyboard.press("Enter");
+  await expect(sizes.nth(1)).toHaveAttribute("aria-checked", "true");
+  await sizes.nth(2).focus();
+  await page.keyboard.press("Space");
+  await expect(sizes.nth(2)).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(sizes.nth(3)).toHaveAttribute("aria-checked", "true");
+  await expect(sizes.nth(3)).toBeFocused();
+});
+
+test("advanced: #identity is a range (off for prompt only), Width/Height are selects, seed-input flags a bad seed", async ({ page }) => {
+  await openStudio(page);
+  await page.getByTestId("advanced-toggle").click();
+  const identity = page.locator("#identity");
+  expect(await identity.evaluate((e) => (e as HTMLInputElement).type)).toBe("range");
+  await expect(identity).toBeEnabled();
+  await page.getByTestId("method-prompt_only").click();
+  await expect(identity).toBeDisabled();
+  await page.getByTestId("method-instantid").click();
+  await expect(identity).toBeEnabled();
+
+  for (const label of ["Width", "Height"]) {
+    const select = page.getByLabel(label, { exact: true });
+    expect(await select.evaluate((e) => e.tagName)).toBe("SELECT");
+  }
+  await page.getByLabel("Width", { exact: true }).selectOption("768");
+  await expect(page.getByLabel("Width", { exact: true })).toHaveValue("768");
+
+  // MAX_SEED is valid for one image; two images would pass it (seed + 1).
+  await page.getByTestId("seed-input").fill(String(MAX_SEED));
+  await page.getByTestId("num-images-2").click();
+  await expect(page.getByTestId("seed-input")).toHaveClass(/border-bad/);
+  await page.getByTestId("num-images-1").click();
+  await expect(page.getByTestId("seed-input")).not.toHaveClass(/border-bad/);
+});
+
+test("/create: the character picker keeps focus when arrows switch characters", async ({ page }) => {
+  await page.goto(`/create?character=${charA}`);
+  const picker = page.getByRole("radiogroup", { name: "Character" });
+  await expect(picker).toBeVisible({ timeout: PAGE_LOAD });
+  const radios = picker.getByRole("radio");
+  await expect(radios).toHaveCount(2);
+  const checked = picker.locator('[role="radio"][aria-checked="true"]');
+  await checked.focus();
+  // Two characters: an arrow moves to the other one (wrapping), and focus stays on the checked radio.
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL(new RegExp(`character=${charB}`));
+  await expect(checked).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page).toHaveURL(new RegExp(`character=${charA}`));
+  await expect(checked).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(radios.last()).toHaveAttribute("aria-checked", "true");
+  await expect(radios.last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(radios.first()).toHaveAttribute("aria-checked", "true");
+  await expect(radios.first()).toBeFocused();
+});
+
+test("new character: consent is a checkbox input", async ({ page }) => {
+  await page.goto("/characters/new");
+  const consent = page.getByTestId("consent-checkbox");
+  await expect(consent).toBeAttached({ timeout: PAGE_LOAD });
+  expect(await consent.evaluate((e) => `${e.tagName} ${(e as HTMLInputElement).type}`)).toBe("INPUT checkbox");
+});
+
+test("gallery: the Running and Done filters are pressed buttons", async ({ page }) => {
+  await page.goto("/gallery");
+  for (const name of ["Running", "Done"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    await expect(button).toBeVisible({ timeout: PAGE_LOAD });
+    await expect(button).toHaveAttribute("aria-pressed", /true|false/);
+  }
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Done", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("delete asks in an alertdialog with the exact message; Cancel keeps the generation", async ({ page }) => {
+  await openStudio(page);
+  const card = page.locator(`[data-testid="generation-card"][data-generation-id="${genId}"]`);
+  const trigger = card.getByRole("button", { name: "Delete", exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading")).toHaveText("Delete this generation and its 2 images?");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(card).toBeVisible();
+});
+
+test("theme toggle names the theme it switches to", async ({ page }) => {
+  await page.goto("/sign-in");
+  const toggle = page.getByTestId("theme-toggle").first();
+  await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/);
+  const before = await toggle.getAttribute("aria-label");
+  await toggle.click();
+  await expect(toggle).not.toHaveAttribute("aria-label", before!);
+  await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/);
+});
