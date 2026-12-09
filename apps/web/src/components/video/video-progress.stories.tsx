@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { VIDEO_STAGES } from "@/lib/video-types";
+import { stagesFor } from "@/lib/video-types";
 import { NOW } from "./__fixtures__/videos";
-import { QUEUED_HINT, VideoProgress } from "./video-progress";
+import { QUEUED_HINT, TALKING_QUEUED_HINT, VideoProgress } from "./video-progress";
 
 const onCancel = fn();
 const meta = {
@@ -43,7 +43,7 @@ export const Queued: Story = {
 export const EveryStage: Story = {
   render: (args) => (
     <div className="space-y-8">
-      {VIDEO_STAGES.map((s) => (
+      {stagesFor("animate").map((s) => (
         <div key={s} data-testid={`row-${s}`}>
           <VideoProgress {...args} stage={s} status={s === "queued" ? "queued" : "running"} />
         </div>
@@ -52,7 +52,7 @@ export const EveryStage: Story = {
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    for (const s of VIDEO_STAGES) {
+    for (const s of stagesFor("animate")) {
       const row = within(c.getByTestId(`row-${s}`));
       if (s === "done") {
         await expect(row.getByTestId("video-step-done")).toHaveAttribute("data-state", "done");
@@ -60,6 +60,32 @@ export const EveryStage: Story = {
         await expect(row.getByTestId(`video-step-${s}`)).toHaveAttribute("aria-current", "step");
       }
     }
+  },
+};
+
+/** Talking (V4): the "Making the voice" step sits after Preparing; animate has no such step. */
+export const TalkingSpeaking: Story = {
+  args: { kind: "talking", stage: "speaking", progress: 9 },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const step = c.getByTestId("video-step-speaking");
+    await expect(step).toHaveTextContent("Making the voice");
+    await expect(step).toHaveAttribute("aria-current", "step");
+    await expect(c.getByTestId("video-step-preparing")).toHaveAttribute("data-state", "done");
+    await expect(c.getByTestId("video-step-rendering")).toHaveAttribute("data-state", "todo");
+  },
+};
+
+export const AnimateHasNoVoiceStep: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByTestId("video-step-speaking")).toBeNull();
+  },
+};
+
+export const TalkingQueued: Story = {
+  args: { kind: "talking", status: "queued", stage: "queued", progress: 0, queuePosition: 1, onCancel },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(TALKING_QUEUED_HINT)).toBeInTheDocument();
   },
 };
 
