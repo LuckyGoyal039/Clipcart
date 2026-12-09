@@ -319,6 +319,17 @@ def test_committed_manifest_holds_synthetic_subjects_only():
             sj.check_committed_manifest({"subjects": [bad]})
 
 
+def test_synthetic_codes_cover_s01_to_s99_including_the_teens():
+    from clipcart_bench import subject_maker as mk
+
+    for code in ["S01", "S09", "S10", "S12", "S19", "S20", "S99", *(i.code for i in mk.IDENTITIES)]:
+        assert sj.SYNTHETIC_CODE.match(code), code
+        sj.check_committed_manifest({"subjects": [{"code": code, "kind": "synthetic", "consentScope": "public-images"}]})
+    for code in ["S00", "S1", "S100", "S101", "S199", "S010", "s10"]:
+        assert not sj.SYNTHETIC_CODE.match(code), code
+    assert not any(sj.CONSENTED_CODE.match(i.code) for i in mk.IDENTITIES)
+
+
 def test_the_committed_subject_set_file_if_present_is_synthetic_only():
     p = sj.SUBJECTS_DIR / "subjects-v1.json"
     if not p.is_file():
