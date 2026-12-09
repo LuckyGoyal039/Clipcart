@@ -79,7 +79,8 @@ config error, 6 a step failed (see the `sweep` log line).
 ## 6. Videos (V2)
 
 Videos are switched on in the web app by `VIDEO_ENABLED=true` (unset = off: POST /api/v1/videos answers 503
-`VIDEO_DISABLED`). Put it in the env file the web app reads (or the Vercel env). The worker needs no flag: its default
+`VIDEO_DISABLED`, the app hides the Animate buttons and the Animate page says "Videos are turned off"; existing videos
+stay readable, cancellable and deletable). Put it in the env file the web app reads (or the Vercel env). The worker needs no flag: its default
 types are `generate,analyze_photos,generate_video`.
 
 - **ffmpeg** must be on PATH (or set `CLIPCART_FFMPEG` / `CLIPCART_FFPROBE`), with libx264 and zoompan

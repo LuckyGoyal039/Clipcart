@@ -177,7 +177,8 @@ uv run --frozen pytest -m ffmpeg          # the video tests that run real ffmpeg
 
 `ffmpeg`-marked tests skip when ffmpeg is not on PATH; `CLIPCART_REQUIRE_FFMPEG=1` (set on CI) makes that a failure.
 The real placeholder worker end to end runs from the web app: `pnpm --filter web exec playwright test --project=videos-real`
-(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`).
+(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`). The hostile round's attacks on the
+real worker run in `--project=videos-hardening --workers=1` (about 20 min, CPU only).
 
 The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,
 photo (fixture A, uploaded to storage), generation and job, runs `clipcart-local-worker --once --job-id <its job>`

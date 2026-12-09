@@ -532,8 +532,10 @@ soft deletes with undocumented retention (§10).
 
 **What it does.** A signed-in user animates one of their generated images or an accepted character photo into a 3-5 s
 clip (`/videos/new?generationId=&imageId=` or `?characterId=&photoId=`; list `/videos`; detail `/videos/{id}` with live
-progress, player, download and delete). Switched on by `VIDEO_ENABLED=true` (unset = off, like `GENERATION_ENABLED`;
-POST answers 503 `VIDEO_DISABLED`). Caps per user: 2 queued or running videos (429 `USER_QUEUE_LIMIT`), 10 per UTC day
+progress, player, download and delete; the gallery's Images | Videos view is kept in the URL as `?tab=videos`).
+Switched on by `VIDEO_ENABLED=true` (unset = off, like `GENERATION_ENABLED`; POST answers 503 `VIDEO_DISABLED`). The
+`(app)` layout passes only that boolean to the browser (`VideoFeatureProvider`), so when videos are off the Animate
+buttons are hidden and the Animate page explains it before anything is filled in. Caps per user: 2 queued or running videos (429 `USER_QUEUE_LIMIT`), 10 per UTC day
 (429 `USER_DAILY_LIMIT`; failed and canceled ones do not count). There is **no global budget gate** for videos (owner
 decision: local videos cost $0); a paid or cloud engine must add the `usage_events` budget check before it ships.
 
@@ -574,7 +576,8 @@ torch and never takes the GPU lock, so it runs beside the bench and the SDXL wor
 video whose source row was deleted (`SOURCE_MISSING`, final) before downloading; `VideoRepo.touch` (before the upload)
 requires the job lock AND a `running` video row, so a cancel, an erasure or a character delete that cascaded the row
 yields `LostLock` and nothing is uploaded; `finish_success` raises `LostLock` when either update hits 0 rows and the
-worker then deletes its three keys. Retryable: `TIMEOUT`, `ENGINE_UNAVAILABLE`, `STORAGE_ERROR`, `GPU_OUT_OF_MEMORY`,
+worker then deletes its three keys. An upload that fails part-way deletes what it already uploaded before the
+failure is recorded, and a cancel removes any files an earlier attempt left. Retryable: `TIMEOUT`, `ENGINE_UNAVAILABLE`, `STORAGE_ERROR`, `GPU_OUT_OF_MEMORY`,
 `WORKER_CRASHED` (30 s x 2^attempts, 3 attempts). The crash and Ctrl-C paths of `run_loop` dispatch by job type.
 
 **Storage and playback.** `video/mp4` and `image/webp`, `Cache-Control: private, max-age=31536000, immutable`. The
