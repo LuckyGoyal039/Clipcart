@@ -175,7 +175,8 @@ class _Record:
     def __call__(self, argv, **kw):  # noqa: ANN001
         self.argv = list(argv)
         Path(argv[-1]).write_bytes(b"x")
-        return type("P", (), {"wait": lambda self, timeout=None: 0, "kill": lambda self: None})()
+        return type("P", (), {"wait": lambda self, timeout=None: 0, "poll": lambda self: 0, "kill": lambda self: None,
+                              "pid": 0})()
 
 
 @pytest.mark.parametrize("camera", ["handheld", "orbit_left", "crash_zoom"])
