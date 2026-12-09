@@ -245,8 +245,11 @@ class RunContext:
 
 class VideoEngine(Protocol):
     name: str  # "kenburns"
-    version: str  # "1" -> videos.engine = "kenburns@1"
+    version: str  # "2" -> videos.engine = "kenburns@2"
     needs_gpu: bool
+    # What this engine can do (cameras, intensity, end frame, durations, aspects). Set by check() at the latest;
+    # the worker publishes it in its heartbeat and refuses jobs that need more. Missing = LEGACY_CAPABILITIES.
+    capabilities: VideoCapabilities
 
     def check(self) -> None: ...  # startup; raises EngineUnavailable(reason)
 
@@ -254,14 +257,16 @@ class VideoEngine(Protocol):
 
     def unload(self) -> None: ...
 
-    def plan(self, src_w: int, src_h: int, aspect: str, duration_s: int, motion: str, seed: int) -> VideoSettings: ...
+    # Sizes, frames and the resolved camera for one request; request.end_image (RGB, any size) rides along on
+    # VideoSettings.end_image and the engine fits it to width x height. Raises ValueError for what it cannot do.
+    def plan(self, src_w: int, src_h: int, request: VideoRequest) -> VideoSettings: ...
 
     def make_video(self, image: Image.Image, prompt: str, settings: VideoSettings, out_path: Path,
                    ctx: RunContext) -> VideoFile: ...
 
 
 def engine_label(engine: Any) -> str:
-    """videos.engine, e.g. 'kenburns@1'."""
+    """videos.engine, e.g. 'kenburns@2'."""
     return f"{engine.name}@{engine.version}"
 
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import math
+import re
 import struct
 import subprocess
 import sys
@@ -14,6 +16,7 @@ from PIL import Image
 
 import imgutil
 from clipcart_core.video import api, ffmpeg, prepare, registry
+from clipcart_core.video import kenburns as kb
 from clipcart_core.video.kenburns import KenBurnsEngine, build_filter
 
 
@@ -60,8 +63,8 @@ def test_build_filter_frames_and_no_commas_in_expressions(motion: str, duration:
         assert f"(on/{n - 1})" in got
 
 
-@pytest.mark.parametrize("bad", ["spin", "zoom_in'; rm -rf /", "", "ZOOM_IN"])
-def test_build_filter_rejects_unknown_motion(bad: str) -> None:
+@pytest.mark.parametrize("bad", ["spin", "zoom_in'; rm -rf /", "", "ZOOM_IN", "zoom_in ", None, 1])
+def test_build_filter_rejects_unknown_camera(bad) -> None:
     with pytest.raises(ValueError):
         build_filter(bad, 1024, 576, 24, 72)
 
@@ -71,50 +74,216 @@ def test_build_filter_needs_two_frames_and_ints() -> None:
         build_filter("zoom_in", 1024, 576, 24, 1)
     with pytest.raises(ValueError):
         build_filter("zoom_in", "1024", 576, 24, 72)  # type: ignore[arg-type]
+    for bad in (-1, 101, 50.5, "50", True, None):
+        with pytest.raises(ValueError):
+            build_filter("zoom_in", 1024, 576, 24, 72, intensity=bad)  # type: ignore[arg-type]
+    for bad in (-1, 1.5, True, "1"):
+        with pytest.raises(ValueError):
+            build_filter("handheld", 1024, 576, 24, 72, seed=bad)  # type: ignore[arg-type]
 
 
-# ------------------------------------------------------------------ plan
-@pytest.mark.parametrize(
-    ("aspect", "src", "size"),
-    [
-        ("landscape", (1000, 1000), (1024, 576)),
-        ("portrait", (1000, 1000), (576, 1024)),
-        ("square", (1000, 600), (768, 768)),
-        ("source", (1024, 1024), (1024, 1024)),
-        ("source", (1001, 667), (1024, 688)),
-        ("source", (1215, 1216), (1024, 1024)),
-        ("source", (667, 1001), (688, 1024)),
-        ("source", (64, 10000), (256, 1024)),
-        ("source", (10000, 64), (1024, 256)),
-    ],
-)
+# ------------------------------------------------------------------ V3 camera presets
+def _req(camera: str = "auto", aspect: str = "square", duration: int = 3, seed: int = 7, intensity: int = 50,
+         end=None) -> api.VideoRequest:
+    return api.VideoRequest(aspect=aspect, duration_s=duration, seed=seed, camera=camera, intensity=intensity,
+                            end_image=end)
+
+
+def test_fmt_and_clamp() -> None:
+    assert [kb.fmt(x) for x in (0, 0.0, -0.0, 1.15, 1.12, 0.15, 1.5, 1.25, 1 / 3, 2.0)] == [
+        "0", "0", "0", "1.15", "1.12", "0.15", "1.5", "1.25", "0.3333", "2"]
+    expr = kb.clamp01("u")
+    for u in (-3.0, -0.1, 0.0, 0.25, 0.5, 1.0, 1.7, 9.0):
+        assert eval(expr, {"abs": abs}, {"u": u}) == pytest.approx(min(1.0, max(0.0, u)))  # noqa: S307
+    assert "," not in expr and "," not in kb.smooth(expr)
+
+
+def _quoted(s: str) -> list[str]:
+    parts = s.split("'")
+    return parts[1::2]
+
+
+def _skeleton(s: str) -> str:
+    parts = s.split("'")
+    return "'".join(p if i % 2 == 0 else "Q" for i, p in enumerate(parts))
+
+
+EXPECTED_SKELETON = {
+    "": "zoompan=z='Q':x='Q':y='Q':d=72:s=768x768:fps=24,setsar=1,format=yuv420p",
+    "tmix3": "zoompan=z='Q':x='Q':y='Q':d=72:s=768x768:fps=24,tmix=frames=3,setsar=1,format=yuv420p",
+    "tmix5": "zoompan=z='Q':x='Q':y='Q':d=72:s=768x768:fps=24,tmix=frames=5,setsar=1,format=yuv420p",
+    "persp": ("zoompan=z='Q':x='Q':y='Q':d=72:s=768x768:fps=24,perspective=x0='Q':y0='Q':x1='Q':y1='Q':x2='Q':"
+              "y2='Q':x3='Q':y3='Q':eval=frame,setsar=1,format=yuv420p"),
+}
+EXTRA = {"crash_zoom": "tmix3", "whip_pan": "tmix5", "orbit_left": "persp", "orbit_right": "persp"}
+
+
+@pytest.mark.parametrize("intensity", [0, 50, 100])
+@pytest.mark.parametrize("camera", api.CAMERAS)
+def test_every_camera_is_a_fixed_skeleton_of_safe_expressions(camera: str, intensity: int) -> None:
+    f = build_filter(camera, 768, 768, 24, 72, intensity=intensity, seed=123456789)
+    assert _skeleton(f) == EXPECTED_SKELETON[EXTRA.get(camera, "")]
+    for q in _quoted(f):
+        assert re.fullmatch(r"[0-9a-zA-Z_.()*+\-/]+", q), (camera, q)
+        assert "," not in q
+
+
+def _eval_zxy(f: str, on: int, iw: int = 1536, ih: int = 1536) -> tuple[float, float, float]:
+    """Evaluate zoompan's z, then x and y (they read `zoom`) like ffmpeg does, in Python."""
+    z_s, x_s, y_s = _quoted(f)[:3]
+    env = {"abs": abs, "sin": math.sin}
+    z = eval(z_s, env, {"on": on})  # noqa: S307 - our own numeric expressions
+    var = {"on": on, "iw": iw, "ih": ih, "zoom": z}
+    return z, eval(x_s, env, var), eval(y_s, env, var)  # noqa: S307
+
+
+@pytest.mark.parametrize("camera", api.CAMERAS)
+def test_intensity_zero_is_a_still_frame(camera: str) -> None:
+    f = build_filter(camera, 768, 768, 24, 72, intensity=0, seed=99)
+    for on in (0, 17, 35, 71):
+        z, x, y = _eval_zxy(f, on)
+        assert (z, x, y) == pytest.approx((1.0, 0.0, 0.0), abs=1e-9), (camera, on)
+        if camera in ("orbit_left", "orbit_right"):  # the perspective corners stay on the frame corners
+            corners = [eval(q, {}, {"on": on, "W": 768, "H": 768}) for q in _quoted(f)[3:]]  # noqa: S307
+            assert corners == pytest.approx([0, 0, 768, 0, 0, 768, 768, 768])
+
+
+@pytest.mark.parametrize("intensity", [50, 100])
+@pytest.mark.parametrize("camera", api.CAMERAS)
+def test_every_camera_stays_inside_the_image(camera: str, intensity: int) -> None:
+    f = build_filter(camera, 768, 768, 24, 72, intensity=intensity, seed=2**52 - 1)
+    seen = set()
+    for on in range(72):
+        z, x, y = _eval_zxy(f, on)
+        seen.add((round(z, 6), round(x, 3), round(y, 3)))
+        assert 1.0 - 1e-9 <= z <= 1.9 + 1e-9, (camera, on, z)
+        assert -1e-6 <= x <= 1536 - 1536 / z + 1e-6 and -1e-6 <= y <= 1536 - 1536 / z + 1e-6, (camera, on, x, y)
+    assert (len(seen) > 1) == (camera != "static"), camera  # every preset but static moves
+
+
+def test_intensity_scales_the_amplitude() -> None:
+    e = "((on/71)*(on/71)*(3-2*(on/71)))"
+    assert build_filter("dolly_in", 1024, 576, 24, 72, intensity=100).startswith(f"zoompan=z='1+0.5*{e}'")
+    assert build_filter("dolly_in", 1024, 576, 24, 72, intensity=70).startswith(f"zoompan=z='1+0.35*{e}'")
+    assert build_filter("zoom_out", 1024, 576, 24, 72, intensity=100).startswith(f"zoompan=z='1.3-0.3*{e}'")
+    assert build_filter("static", 1024, 576, 24, 72, intensity=100).startswith("zoompan=z='1':x='0':y='0'")
+    assert "1+0.9*" in build_filter("crash_zoom", 1024, 576, 24, 72, intensity=100)  # largest zoom 1.9
+
+
+def test_handheld_phases_come_from_the_seed() -> None:
+    a = build_filter("handheld", 768, 768, 24, 72, seed=42)
+    assert a == build_filter("handheld", 768, 768, 24, 72, seed=42)
+    assert a != build_filter("handheld", 768, 768, 24, 72, seed=43_000)
+    huge = build_filter("handheld", 768, 768, 24, 72, seed=2**52 - 1)
+    phases = [float(p) for p in re.findall(r"sin\(on\*0\.\d+\+([0-9.]+)\)", huge)]
+    assert len(phases) == 4 and all(0 <= p <= 6.27 for p in phases)
+
+
+def test_orbit_magnitude_is_in_pixels_of_the_height() -> None:
+    f = build_filter("orbit_left", 1024, 576, 24, 72, intensity=50)
+    assert "y0='28.8-28.8*" in f and "y2='H-28.8+28.8*" in f and f.count("eval=frame") == 1
+
+
+@pytest.mark.parametrize(("aspect", "src", "size"), [
+    ("landscape", (1000, 1000), (1024, 576)),
+    ("portrait", (1000, 1000), (576, 1024)),
+    ("square", (1000, 600), (768, 768)),
+    ("source", (1024, 1024), (1024, 1024)),
+    ("source", (1001, 667), (1024, 688)),
+    ("source", (1215, 1216), (1024, 1024)),
+    ("source", (667, 1001), (688, 1024)),
+    ("source", (64, 10000), (256, 1024)),
+    ("source", (10000, 64), (1024, 256)),
+])
 def test_plan_sizes(aspect: str, src: tuple[int, int], size: tuple[int, int]) -> None:
-    s = KenBurnsEngine().plan(src[0], src[1], aspect, 3, "auto", 7)
+    s = KenBurnsEngine().plan(src[0], src[1], _req(aspect=aspect))
     assert (s.width, s.height) == size
     assert s.width % 16 == 0 and s.height % 16 == 0
     assert 256 <= s.width <= 1280 and 256 <= s.height <= 1280
     assert s.fps == 24 and s.frames == 72 and s.motion == "zoom_in" and s.seed == 7
+    assert (s.camera, s.intensity) == ("zoom_in", 50)
 
 
 @pytest.mark.parametrize("duration", [3, 4, 5])
 def test_plan_frames(duration: int) -> None:
-    assert KenBurnsEngine().plan(800, 600, "landscape", duration, "pan_left", 1).frames == 24 * duration
+    assert KenBurnsEngine().plan(800, 600, _req("pan_left", "landscape", duration)).frames == 24 * duration
+
+
+@pytest.mark.parametrize("camera", api.CAMERAS)
+def test_plan_maps_the_legacy_motion_and_carries_the_controls(camera: str) -> None:
+    end = Image.new("RGB", (80, 80))
+    s = KenBurnsEngine().plan(800, 600, _req(camera, intensity=80, end=end))
+    legacy = api.CAMERA_TO_MOTION[camera]
+    assert s.motion == ("zoom_in" if legacy == "auto" else legacy)
+    assert s.camera == ("zoom_in" if camera == "auto" else camera)
+    assert s.intensity == 80 and s.end_image is end
 
 
 def test_plan_rejects_unknowns() -> None:
     e = KenBurnsEngine()
-    with pytest.raises(ValueError):
-        e.plan(800, 600, "cinema", 3, "auto", 1)
-    with pytest.raises(ValueError):
-        e.plan(800, 600, "square", 3, "spin", 1)
-    with pytest.raises(ValueError):
-        e.plan(800, 600, "square", 20, "auto", 1)  # 480 frames > MAX_FRAMES
+    for req in (_req(aspect="cinema"), _req("spin"), _req(duration=20), _req(intensity=101), _req(intensity=True)):
+        with pytest.raises(ValueError):
+            e.plan(800, 600, req)  # 20 s = 480 frames > MAX_FRAMES
 
 
 def test_engine_identity() -> None:
     e = KenBurnsEngine()
-    assert (e.name, e.version, e.needs_gpu) == ("kenburns", "1", False)
-    assert api.engine_label(e) == "kenburns@1"
+    assert (e.name, e.version, e.needs_gpu) == ("kenburns", "2", False)
+    assert api.engine_label(e) == "kenburns@2"
+
+
+FILTERS_SAMPLE = """Filters:
+  T.. = Timeline support
+  .S. = Slice threading
+  A = Audio input/output
+  | = Source or sink filter
+  ------
+ TS aap               AA->A      Apply Affine Projection algorithm to first audio stream.
+ .. lenscorrect       V->V       Rectify the image by correcting for lens distortion (no perspective change).
+ TS tmix              V->V       Mix successive video frames.
+ .S xfade             VV->V      Cross fade one video with another video.
+ .. zoompan           V->V       Apply Zoom & Pan effect.
+ TSC hqdn3d           V->V       Apply a High Quality 3D Denoiser.
+"""
+
+
+def test_parse_filters_reads_the_name_column_only() -> None:
+    names = ffmpeg.parse_filters(FILTERS_SAMPLE)
+    assert {"aap", "lenscorrect", "tmix", "xfade", "zoompan", "hqdn3d"} == names
+    assert "perspective" not in names and "Timeline" not in names
+
+
+def _fake_ffmpeg(monkeypatch: pytest.MonkeyPatch, filters: set[str], encoder: str = "libx264") -> None:
+    lines = "\n".join(f" .. {n:<18} V->V       x." for n in sorted(filters))
+    monkeypatch.setattr(ffmpeg, "find_tools", lambda environ=None: ffmpeg.Tools("ffmpeg", "ffprobe"))
+    monkeypatch.setattr(ffmpeg, "_run_text", lambda argv, timeout=30.0: (
+        f" V....D {encoder}  H.264" if "-encoders" in argv else f"Filters:\n  ------\n{lines}\n"))
+
+
+ALL_FILTERS = {"zoompan", "xfade", "tmix", "perspective", "setsar", "format"}
+
+
+@pytest.mark.parametrize(("missing", "lost_cameras"), [
+    (set(), set()),
+    ({"tmix"}, {"crash_zoom", "whip_pan"}),
+    ({"perspective"}, {"orbit_left", "orbit_right"}),
+    ({"xfade"}, set()),
+])
+def test_check_narrows_capabilities_to_the_filters(monkeypatch, missing, lost_cameras) -> None:
+    _fake_ffmpeg(monkeypatch, ALL_FILTERS - missing)
+    e = KenBurnsEngine()
+    e.check()
+    caps = e.capabilities
+    assert set(api.CAMERAS) - caps.cameras == lost_cameras
+    assert caps.intensity is True and caps.durations == api.DURATIONS and caps.aspects == api.ASPECTS
+    assert KenBurnsEngine.capabilities == kb.KENBURNS_CAPABILITIES  # the class default is untouched
+
+
+def test_check_without_zoompan_is_unavailable(monkeypatch) -> None:
+    _fake_ffmpeg(monkeypatch, ALL_FILTERS - {"zoompan"})
+    with pytest.raises(api.EngineUnavailable) as ei:
+        KenBurnsEngine().check()
+    assert ei.value.reason == "no_zoompan"
 
 
 # ------------------------------------------------------------------ V3 request parsing and capabilities
@@ -285,8 +454,8 @@ def test_registry_unknown_lists_known() -> None:
 
 def test_kenburns_never_imports_torch() -> None:
     code = (
-        "import sys; from clipcart_core.video import registry; e = registry.load_engine('kenburns'); "
-        "e.plan(800, 600, 'square', 3, 'auto', 1); "
+        "import sys; from clipcart_core.video import registry, api; e = registry.load_engine('kenburns'); "
+        "e.plan(800, 600, api.VideoRequest('square', 3, 1)); "
         "assert 'torch' not in sys.modules, 'torch imported'; "
         "assert 'clipcart_core.video.ltx' not in sys.modules; print('ok')"
     )

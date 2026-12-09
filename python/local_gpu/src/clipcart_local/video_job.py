@@ -140,7 +140,15 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
 
     progress = ProgressWriter(write, min_interval=rt.progress_interval, clock=rt.clock, mapper=policy.video_progress)
     progress.update("preparing")
-    jlog.info("job_claimed", engine=label)
+
+    # 3a. What the user asked for (V3 settings jsonb; {} on a V2 row). A tampered row is final.
+    try:
+        req, _end_ref = vapi.parse_request(video)
+    except ValueError:
+        jlog.info("job_claimed", engine=label)
+        return _fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
+    # enums and ints only (never the prompt)
+    jlog.info("job_claimed", engine=label, camera=req.camera, intensity=req.intensity, endFrame=_end_ref is not None)
 
     # 3b. The source row was deleted (its FK set to null): never animate it, even if its file is still there.
     if (video["source_kind"] == "generation_image" and video.get("source_image_id") is None) or (
@@ -164,8 +172,7 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
     with tempfile.TemporaryDirectory(dir=tmp_root, prefix="v-", ignore_cleanup_errors=True) as td:
         tmp = Path(td)
         try:
-            settings = engine.plan(image.width, image.height, str(video["aspect"]), int(video["duration_s"]),
-                                   str(video["motion"]), int(video["seed"]))
+            settings = engine.plan(image.width, image.height, req)
         except ValueError:
             return _fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
         ctx = vapi.RunContext(

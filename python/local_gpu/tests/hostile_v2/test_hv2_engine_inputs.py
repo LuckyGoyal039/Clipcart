@@ -60,7 +60,7 @@ def test_plan_sizes_for_random_odd_sources_are_h264_safe():
     for w, h in sizes:
         for aspect in vapi.ASPECTS:
             for d in (3, 4, 5):
-                s = eng.plan(w, h, aspect, d, "auto", 1)
+                s = eng.plan(w, h, vapi.VideoRequest(aspect, d, 1, "auto"))
                 assert s.width % 16 == 0 and s.height % 16 == 0, (w, h, aspect, s)
                 assert vapi.MIN_SIDE <= s.width <= vapi.MAX_SIDE and vapi.MIN_SIDE <= s.height <= vapi.MAX_SIDE, (w, h, aspect, s)
                 assert s.frames == 24 * d and s.motion == "zoom_in"
@@ -69,7 +69,7 @@ def test_plan_sizes_for_random_odd_sources_are_h264_safe():
 @pytest.mark.parametrize("d", [1, 10])
 def test_plan_accepts_every_db_legal_duration(d):
     # videos.duration_s CHECK is 1..10 (the API allows 3..5): a seeded/older row must not crash the plug-in
-    s = KenBurnsEngine().plan(800, 600, "source", d, "pan_left", 0)
+    s = KenBurnsEngine().plan(800, 600, vapi.VideoRequest("source", d, 0, "pan_left"))
     assert s.frames == 24 * d
 
 
@@ -77,7 +77,8 @@ def test_plan_accepts_every_db_legal_duration(d):
                                   (800, 600, "square", 0, "auto"), (800, 600, "square", 13, "auto")])
 def test_plan_rejects_bad_values_with_value_error(args):
     with pytest.raises(ValueError):
-        KenBurnsEngine().plan(*args, 1)
+        w, h, aspect, d, camera = args
+        KenBurnsEngine().plan(w, h, vapi.VideoRequest(aspect, d, 1, camera))
 
 
 # -------------------------------------------------------------------------------------------------- load_source
@@ -190,7 +191,7 @@ def test_corrupt_exif_does_not_reject_a_good_image():
                                        ((100, 64), "portrait")])
 def test_extreme_crops_are_too_small_not_a_crash(src, aspect):
     eng = KenBurnsEngine()
-    s = eng.plan(*src, aspect, 3, "auto", 1)
+    s = eng.plan(*src, vapi.VideoRequest(aspect, 3, 1, "auto"))
     with pytest.raises(vapi.SourceInvalid) as ei:
         prepare.fit(Image.new("RGB", src), s.width, s.height, kenburns.SUPERSAMPLE)
     assert ei.value.reason == "source_too_small"

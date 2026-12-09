@@ -93,9 +93,11 @@ class FakeVideoEngine:
     version = "1"
     needs_gpu = False
 
-    def __init__(self, fault: Exception | None = None) -> None:
+    def __init__(self, fault: Exception | None = None, capabilities: vapi.VideoCapabilities = vapi.FULL_CAPABILITIES) -> None:
         self.fault = fault
         self.calls = 0
+        self.capabilities = capabilities
+        self.requests: list[vapi.VideoRequest] = []
 
     def check(self):
         return None
@@ -106,9 +108,12 @@ class FakeVideoEngine:
     def unload(self):
         return None
 
-    def plan(self, src_w, src_h, aspect, duration_s, motion, seed):
-        return vapi.VideoSettings(width=768, height=768, fps=24, frames=24 * duration_s, duration_s=duration_s,
-                                  motion="zoom_in" if motion == "auto" else motion, seed=seed)
+    def plan(self, src_w, src_h, req):
+        self.requests.append(req)
+        motion = vapi.CAMERA_TO_MOTION[req.camera]
+        return vapi.VideoSettings(width=768, height=768, fps=24, frames=24 * req.duration_s, duration_s=req.duration_s,
+                                  motion="zoom_in" if motion == "auto" else motion, seed=req.seed, camera=req.camera,
+                                  intensity=req.intensity, end_image=req.end_image)
 
     def make_video(self, image, prompt, settings, out_path, ctx):
         self.calls += 1
@@ -377,6 +382,45 @@ def test_malformed_payload_fails_only_the_job(vrt, no_ffmpeg, payload):
     assert vrt.repo.videos[VID]["status"] == "queued"
 
 
+def test_v2_row_plans_the_motion_column_at_intensity_50(vrt, no_ffmpeg):
+    res = video_job.process_video(vrt, add_video(vrt, video={"motion": "pan_left", "settings": {}}))
+    assert res.status == "succeeded"
+    assert vrt.video_engine.requests == [vapi.VideoRequest(aspect="square", duration_s=3, seed=5, camera="pan_left",
+                                                           intensity=50)]
+
+
+def test_v3_settings_reach_plan(vrt, no_ffmpeg):
+    job = add_video(vrt, video={"motion": "zoom_in", "settings": {"v": 1, "camera": "dolly_in", "intensity": 70}})
+    assert video_job.process_video(vrt, job).status == "succeeded"
+    (req,) = vrt.video_engine.requests
+    assert (req.camera, req.intensity, req.end_image) == ("dolly_in", 70, None)
+
+
+@pytest.mark.parametrize("settings", [
+    {"camera": "spin"}, {"intensity": -1}, {"intensity": 101}, {"intensity": 50.5}, {"intensity": "50"},
+    {"intensity": True}, {"intensity": None}, {"end": [1]}, {"end": {"kind": "video"}},
+    {"end": {"kind": "generation_image", "imageId": "nope"}},
+    {"end": {"kind": "character_photo", "photoId": "11111111-2222-4333-8444-555555555555", "imageId": "x"}},
+    "camera=static",
+])
+def test_malformed_settings_fail_final_before_any_download(vrt, no_ffmpeg, settings):
+    gets = []
+    vrt.storage.get = lambda key: gets.append(key)  # type: ignore[method-assign]
+    res = video_job.process_video(vrt, add_video(vrt, video={"settings": settings}))
+    assert res.status == "failed" and (res.failure.code, res.failure.reason) == ("VALIDATION_FAILED", "invalid_payload")
+    assert gets == [] and vrt.video_engine.calls == 0
+    assert vrt.repo.videos[VID]["status"] == "failed"
+
+
+def test_job_claimed_logs_the_controls_but_never_the_prompt(vrt, no_ffmpeg, capsys):
+    video_job.process_video(vrt, add_video(vrt, video={"settings": {"v": 1, "camera": "handheld", "intensity": 80}}))
+    out = capsys.readouterr()
+    text = out.out + out.err
+    line = next(ln for ln in text.splitlines() if "job_claimed" in ln)
+    assert "handheld" in line and "80" in line and "endFrame" in line
+    assert "a secret prompt" not in text
+
+
 def test_missing_video_row_fails_only_the_job(vrt, no_ffmpeg):
     job = add_video(vrt)
     del vrt.repo.videos[VID]
@@ -530,5 +574,5 @@ def test_real_kenburns_end_to_end(vrt, tmp_root):
     assert (info["width"], info["height"], info["frames"]) == (1024, 576, 96)
     assert ffmpeg.moov_before_mdat(p)
     v = vrt.repo.videos[VID]
-    assert v["engine"] == "kenburns@1" and v["duration_ms"] == 4000
+    assert v["engine"] == "kenburns@2" and v["duration_ms"] == 4000
     shutil.rmtree(tmp_root, ignore_errors=True)

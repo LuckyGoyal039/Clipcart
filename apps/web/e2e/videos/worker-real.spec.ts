@@ -49,7 +49,7 @@ test("image -> real worker -> a playable, rangeable, downloadable mp4", async ({
 
   const v = await waitForVideo(u, id, ["succeeded", "failed"]);
   expect(v.status, JSON.stringify(v.error)).toBe("succeeded");
-  expect(v).toMatchObject({ stage: "done", progress: 100, engine: "kenburns@1", error: null });
+  expect(v).toMatchObject({ stage: "done", progress: 100, engine: "kenburns@2", error: null });
   expect(v.video).toMatchObject({ width: 768, height: 768, fps: 24, contentType: "video/mp4" });
   expect(Math.abs(v.video!.durationMs - 3000)).toBeLessThanOrEqual(50);
   expect(await jobOf(id)).toMatchObject({ status: "done" });
