@@ -12,6 +12,7 @@ import { SegmentedControl } from "@/components/ds/segmented-control/segmented-co
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { GenerationStatusBadge, bestScore } from "@/components/generation-card";
 import { LoadError } from "@/components/load-error";
+import { VideoList } from "@/components/video/video-list";
 import { ImageScoreBadge } from "@/components/score";
 import { useApi } from "@/hooks/use-api";
 import { isActive } from "@/hooks/use-generation";
@@ -19,6 +20,12 @@ import { api, toastError } from "@/lib/api";
 import type { Generation, GenerationStatus, Page } from "@/lib/api-types";
 
 type Filter = GenerationStatus | "all";
+type Kind = "images" | "videos";
+
+const KINDS: { value: Kind; label: string; testId: string }[] = [
+  { value: "images", label: "Images", testId: "gallery-kind-images" },
+  { value: "videos", label: "Videos", testId: "gallery-kind-videos" },
+];
 
 /** Labels are e2e contracts: the filters are pressed buttons named exactly "Done", "Running", … */
 const FILTERS: { value: Filter; label: string }[] = [
@@ -33,8 +40,9 @@ const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 2xl:
 
 export default function GalleryPage() {
   const [filter, setFilter] = useState<Filter>("all");
+  const [kind, setKind] = useState<Kind>("images");
   const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}`;
-  const { data, error, loading, reload, setData } = useApi<Page<Generation>>(path);
+  const { data, error, loading, reload, setData } = useApi<Page<Generation>>(kind === "images" ? path : null);
   const [more, setMore] = useState(false);
   const items = data?.data ?? [];
 
@@ -55,47 +63,54 @@ export default function GalleryPage() {
     <div>
       <PageHeader
         title="Gallery"
-        subtitle="Every image you generated, with its face-match score."
+        subtitle={kind === "images" ? "Every image you generated, with its face-match score." : "Short clips made from your images and photos."}
         actions={
           <LinkButton href="/create" leadingIcon={Sparkles}>
             Create
           </LinkButton>
         }
       />
-      <SegmentedControl
-        mode="pressed"
-        label="Filter by status"
-        variant="track"
-        options={FILTERS}
-        value={filter}
-        onValueChange={setFilter}
-        className="mb-6 max-w-full overflow-x-auto"
-      />
-      {error ? (
-        <LoadError error={error} onRetry={reload} />
-      ) : loading && !data ? (
-        <div className={GRID} aria-busy>
-          {Array.from({ length: 10 }).map((_, i) => (
-            <Skeleton key={i} shape="image" />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={Images}
-          title={filter === "all" ? "Your gallery is empty" : "Nothing here"}
-          body={filter === "all" ? "Generated images land here with their face-match score." : "No generations with this status right now."}
-          action={<LinkButton href="/create">Generate an image</LinkButton>}
-        />
+      <SegmentedControl label="Show" variant="track" options={KINDS} value={kind} onValueChange={setKind} className="mb-4" testId="gallery-kind" />
+      {kind === "videos" ? (
+        <VideoList />
       ) : (
         <>
-          <ul className={GRID} data-testid="gallery-grid">
-            {items.map((g, i) => (
-              <li key={g.id} className="animate-fade-up" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
-                <GalleryTile g={g} />
-              </li>
-            ))}
-          </ul>
-          <LoadMore className="mt-8" shown={items.length} hasMore={!!data?.nextCursor} loading={more} onLoadMore={loadMore} noun={items.length === 1 ? "generation" : "generations"} />
+          <SegmentedControl
+            mode="pressed"
+            label="Filter by status"
+            variant="track"
+            options={FILTERS}
+            value={filter}
+            onValueChange={setFilter}
+            className="mb-6 max-w-full overflow-x-auto"
+          />
+          {error ? (
+            <LoadError error={error} onRetry={reload} />
+          ) : loading && !data ? (
+            <div className={GRID} aria-busy>
+              {Array.from({ length: 10 }).map((_, i) => (
+                <Skeleton key={i} shape="image" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={Images}
+              title={filter === "all" ? "Your gallery is empty" : "Nothing here"}
+              body={filter === "all" ? "Generated images land here with their face-match score." : "No generations with this status right now."}
+              action={<LinkButton href="/create">Generate an image</LinkButton>}
+            />
+          ) : (
+            <>
+              <ul className={GRID} data-testid="gallery-grid">
+                {items.map((g, i) => (
+                  <li key={g.id} className="animate-fade-up" style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+                    <GalleryTile g={g} />
+                  </li>
+                ))}
+              </ul>
+              <LoadMore className="mt-8" shown={items.length} hasMore={!!data?.nextCursor} loading={more} onLoadMore={loadMore} noun={items.length === 1 ? "generation" : "generations"} />
+            </>
+          )}
         </>
       )}
     </div>
