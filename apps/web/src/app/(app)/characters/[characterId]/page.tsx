@@ -1,16 +1,20 @@
 "use client";
-import { ArrowLeft, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { ShieldCheck, Trash2 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
-import { ErrorPanel } from "@/components/error-panel";
+import { initials } from "@/components/ds/avatar/avatar";
+import { Badge } from "@/components/ds/badge/badge";
+import { Button } from "@/components/ds/button/button";
+import { ConfirmDialog } from "@/components/ds/dialog/confirm-dialog";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { PageHeader } from "@/components/ds/page-header/page-header";
+import { Skeleton } from "@/components/ds/skeleton/skeleton";
+import { notify } from "@/components/ds/toast/toast";
 import { CharacterPhotos } from "@/components/character-photos";
 import { CharacterReadiness } from "@/components/character-readiness";
-import { CharacterStudio } from "@/components/character-studio";
+import { LoadError } from "@/components/load-error";
+import { Studio } from "@/components/studio";
 import { LoraPanel } from "@/components/lora-panel";
-import { Button } from "@/components/ui/button";
-import { Badge, Skeleton } from "@/components/ui/misc";
 import { useApi } from "@/hooks/use-api";
 import { api, toastError } from "@/lib/api";
 import type { Character } from "@/lib/api-types";
@@ -19,70 +23,80 @@ export default function CharacterDetailPage() {
   const { characterId } = useParams<{ characterId: string }>();
   const router = useRouter();
   const { data: c, error, reload } = useApi<Character>(`/api/v1/characters/${characterId}`);
-  const [deleting, setDeleting] = useState(false);
   const [photosKey, setPhotosKey] = useState(0);
 
   async function onDelete() {
     if (!c) return;
-    if (!confirm(`Delete ${c.name}? This permanently removes all their photos and generated images.`)) return;
-    setDeleting(true);
     try {
       await api(`/api/v1/characters/${c.id}`, { method: "DELETE" });
-      toast.success(`${c.name} was deleted`);
-      router.replace("/characters");
     } catch (e) {
       toastError(e);
-      setDeleting(false);
+      throw e;
     }
+    notify.success(`${c.name} was deleted`);
+    router.replace("/characters");
   }
 
-  if (error) return <ErrorPanel error={error} onRetry={reload} />;
+  if (error) return <LoadError error={error} onRetry={reload} />;
   if (!c)
     return (
-      <div className="space-y-6">
+      <div className="space-y-6" aria-busy>
         <Skeleton className="h-16 w-72" />
-        <Skeleton className="h-[480px]" />
+        <Skeleton className="h-96 w-full" />
       </div>
     );
 
   return (
     <div>
-      <Link href="/characters" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="h-4 w-4" /> Characters
-      </Link>
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="h-16 w-16 overflow-hidden rounded-2xl border border-line bg-surface">
-            {c.coverPhotoUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={c.coverPhotoUrl} alt="" className="h-full w-full object-cover" />
-            )}
+      <PageHeader
+        breadcrumbs={[{ label: "Characters", href: "/characters" }, { label: c.name }]}
+        title={c.name}
+        slotProps={{ title: { "data-testid": "character-name" } }}
+        leading={
+          c.coverPhotoUrl ? (
+            <ImageFrame src={c.coverPhotoUrl} alt="" className="h-16 w-16 shadow-card ring-1 ring-line md:h-20 md:w-20" />
+          ) : (
+            <span aria-hidden className="grid h-16 w-16 place-items-center rounded-2xl bg-accent-subtle text-h3 text-accent-subtle-fg ring-1 ring-line md:h-20 md:w-20">
+              {initials(c.name)}
+            </span>
+          )
+        }
+        meta={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge size="md">
+              {c.photos.total} photo{c.photos.total === 1 ? "" : "s"}
+            </Badge>
+            <Badge size="md" icon={ShieldCheck} title="Consent version">
+              Consent {c.consent.version}
+            </Badge>
+            <CharacterReadiness
+              character={c}
+              onReanalyzed={() => {
+                setPhotosKey((k) => k + 1);
+                void reload();
+              }}
+            />
           </div>
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl" data-testid="character-name">
-              {c.name}
-            </h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <Badge>{c.photos.total} photo{c.photos.total === 1 ? "" : "s"}</Badge>
-              <CharacterReadiness
-                character={c}
-                onReanalyzed={() => {
-                  setPhotosKey((k) => k + 1);
-                  void reload();
-                }}
-              />
-              <Badge>Consent {c.consent.version}</Badge>
-            </div>
-          </div>
-        </div>
-        <Button variant="danger" size="sm" onClick={onDelete} loading={deleting}>
-          <Trash2 className="h-3.5 w-3.5" /> Delete character
-        </Button>
-      </div>
+        }
+        actions={
+          <ConfirmDialog
+            title={`Delete ${c.name}?`}
+            description="This permanently removes all their photos and generated images."
+            confirmLabel="Delete character"
+            tone="danger"
+            onConfirm={onDelete}
+            trigger={
+              <Button variant="danger" size="sm" leadingIcon={Trash2}>
+                Delete character
+              </Button>
+            }
+          />
+        }
+      />
 
-      <div className="grid gap-8 xl:grid-cols-[1fr_360px]">
-        <CharacterStudio character={c} />
-        <div className="space-y-6">
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <Studio character={c} />
+        <div className="min-w-0 space-y-6">
           <CharacterPhotos character={c} onChanged={reload} refreshKey={photosKey} />
           <LoraPanel character={c} onChanged={reload} />
         </div>

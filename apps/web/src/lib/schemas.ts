@@ -27,7 +27,6 @@ export const LIMITS = {
 } as const;
 
 // Control characters other than \n and \t, or lone surrogates (same rule as the Python worker).
-// eslint-disable-next-line no-control-regex
 const BAD_CHARS = /[\u0000-\u0008\u000B-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /** Length in code points (matches Python len and Postgres char_length). */

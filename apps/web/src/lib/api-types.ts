@@ -191,3 +191,17 @@ export const TERMINAL_STATUSES: GenerationStatus[] = ["succeeded", "failed", "ca
 
 /** Provisional ArcFace cosine threshold for "same person" until the bench calibrates one. */
 export const IDENTITY_THRESHOLD = 0.4;
+
+/** GET /api/v1/worker-status */
+export type WorkerStatus = {
+  mode: "local" | "modal";
+  state: "online" | "busy" | "starting" | "paused" | "offline" | "on_demand";
+  lastSeenAt: string | null;
+};
+
+/** DELETE /api/v1/account (200) */
+export type DeleteAccountResponse = {
+  deleted: { characters: number; photos: number; generations: number; images: number; jobs: number; objects: number };
+  filesPending: boolean;
+  message?: string;
+};

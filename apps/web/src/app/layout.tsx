@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
-import { ThemedToaster } from "@/components/themed-toaster";
+import { Toaster } from "@/components/ds/toast/toast";
 import { DEFAULT_THEME, THEME_KEY, parseTheme, themeInitScript } from "@/lib/theme-config";
 import "./globals.css";
 
@@ -28,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body className="min-h-full bg-bg text-fg">
         {children}
-        <ThemedToaster />
+        <Toaster />
       </body>
     </html>
   );

@@ -89,7 +89,11 @@ export type Ctx = {
   params: Record<string, string>;
 };
 
-export type AuthedCtx = Ctx & { user: { id: string; email: string; name: string; image?: string | null } };
+export type AuthedCtx = Ctx & {
+  user: { id: string; email: string; name: string; image?: string | null };
+  /** The session row (read from the database on writes). createdAt is when this sign-in happened. */
+  session: { id: string; createdAt: Date };
+};
 
 type RouteContextLike = { params: Promise<Record<string, string | string[]>> };
 
@@ -128,12 +132,16 @@ export function route(handler: (ctx: Ctx) => Promise<Response>) {
   };
 }
 
-/** Like route(), but 401 UNAUTHENTICATED unless signed in. */
+/**
+ * Like route(), but 401 UNAUTHENTICATED unless signed in. Writes (anything but GET/HEAD) skip the session cookie
+ * cache, so a replayed cookie of a deleted session or account gets 401 at once (one extra DB read per write).
+ */
 export function authed(handler: (ctx: AuthedCtx) => Promise<Response>) {
   return route(async (ctx) => {
-    const session = await getSession(ctx.req.headers);
+    const fresh = ctx.req.method !== "GET" && ctx.req.method !== "HEAD";
+    const session = await getSession(ctx.req.headers, { fresh });
     if (!session) throw new ApiError(401, "UNAUTHENTICATED", "Sign in required", "You need to sign in.");
-    return handler({ ...ctx, user: session.user });
+    return handler({ ...ctx, user: session.user, session: { id: session.session.id, createdAt: new Date(session.session.createdAt) } });
   });
 }
 

@@ -67,7 +67,7 @@ test("train -> queued -> progress -> ready -> LoRA methods and the strength slid
   await setLora(lora.id, { status: "training", step: 200 });
   await expect(panel.getByTestId("lora-status")).toHaveText("training", { timeout: 20_000 });
   await expect(panel.getByTestId("lora-steps")).toContainText("step 200/400");
-  await expect(panel.getByTestId("lora-progress")).toHaveAttribute("value", "50");
+  await expect(panel.getByTestId("lora-progress")).toHaveAttribute("aria-valuenow", "50");
 
   await setLora(lora.id, { status: "ready", step: 400, volumePath: `u/${userId}/c/${charId}/${lora.id}.safetensors` });
   await expect(panel.getByTestId("lora-status")).toHaveText("ready", { timeout: 20_000 });

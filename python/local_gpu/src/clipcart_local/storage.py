@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from collections.abc import Iterator
 from typing import Any, Protocol
 
 from PIL import Image
@@ -100,6 +101,20 @@ class S3Storage:
     def head(self, key: str) -> dict[str, Any]:
         r = self._s3.head_object(Bucket=self.bucket, Key=key)
         return {"ContentType": r.get("ContentType"), "CacheControl": r.get("CacheControl"), "ContentLength": r.get("ContentLength")}
+
+    def list_prefix(self, prefix: str, max_keys: int = 20_000) -> Iterator[dict[str, Any]]:
+        """Every object under `prefix` (at most `max_keys`): {key, last_modified, size}. Used by the sweeper."""
+        n = 0
+        try:
+            pages = self._s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+            for page in pages:
+                for obj in page.get("Contents") or ():
+                    if n >= max_keys:
+                        return
+                    n += 1
+                    yield {"key": obj["Key"], "last_modified": obj["LastModified"], "size": int(obj.get("Size") or 0)}
+        except Exception as exc:  # noqa: BLE001
+            raise StorageError(type(exc).__name__) from None
 
 
 def make_thumbnail(webp: bytes, side: int = THUMB_SIDE) -> tuple[bytes, int, int]:

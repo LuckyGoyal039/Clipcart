@@ -1,17 +1,28 @@
 "use client";
 import { Brain } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/misc";
+import type { Option } from "@/components/ds/_internal/types";
+import { Badge } from "@/components/ds/badge/badge";
+import { Button } from "@/components/ds/button/button";
+import { Card, CardHeader } from "@/components/ds/card/card";
+import { Progress } from "@/components/ds/progress/progress";
+import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import { useApi } from "@/hooks/use-api";
 import { isTraining, useLora } from "@/hooks/use-lora";
 import { api, toastError } from "@/lib/api";
 import type { Character, Lora, Me } from "@/lib/api-types";
-import { cn } from "@/lib/cn";
 import { LORA_CONFIG, LORA_PRESETS, type LoraPresetName } from "@/lib/lora";
 
 const STATUS_TONE = { queued: "info", training: "accent", ready: "ok", failed: "bad", canceled: "neutral" } as const;
 const PRESET_LABEL: Record<LoraPresetName, string> = { quick: "Quick", standard: "Standard" };
+const PRESET_OPTIONS: Option<LoraPresetName>[] = LORA_PRESETS.map((p) => {
+  const cfg = LORA_CONFIG.presets[p];
+  return {
+    value: p,
+    label: `${PRESET_LABEL[p]} · about ${cfg.estMinutes} min · about $${cfg.estUsd}`,
+    testId: `lora-preset-${p}`,
+  };
+});
 
 /** Why the Train button is off, or null when it can be pressed. */
 function trainBlockedReason(me: Me | undefined, c: Character, latest: Lora | null): string | null {
@@ -27,7 +38,7 @@ function trainBlockedReason(me: Me | undefined, c: Character, latest: Lora | nul
   return null;
 }
 
-/** Train a LoRA for this character and follow its progress. Restyled later by the design system track. */
+/** Train a LoRA for this character and follow its progress. */
 export function LoraPanel({ character, onChanged }: { character: Character; onChanged?: () => void }) {
   const { data: me, reload: reloadMe } = useApi<Me>("/api/v1/me");
   const { data: list, reload: reloadList } = useApi<{ data: Lora[] }>(`/api/v1/characters/${character.id}/loras`);
@@ -61,59 +72,47 @@ export function LoraPanel({ character, onChanged }: { character: Character; onCh
   }
 
   return (
-    <section className="rounded-3xl border border-line bg-surface p-4" data-testid="lora-panel">
-      <div className="mb-3 flex items-center gap-2">
-        <Brain className="h-4 w-4 text-muted" />
-        <h2 className="text-sm font-semibold">LoRA training</h2>
-        {lora && (
-          <Badge tone={STATUS_TONE[lora.status]} data-testid="lora-status">
-            {lora.status}
-          </Badge>
-        )}
-      </div>
-      <p className="mb-3 text-xs text-muted">
-        Teaches the model this person from their accepted photos. Then the LoRA methods appear in the composer.
-      </p>
-      <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Training preset">
-        {LORA_PRESETS.map((p) => {
-          const cfg = LORA_CONFIG.presets[p];
-          return (
-            <button
-              key={p}
-              type="button"
-              role="radio"
-              aria-checked={preset === p}
-              onClick={() => setPreset(p)}
-              className={cn(
-                "rounded-lg border px-2.5 py-1.5 text-left text-xs transition",
-                preset === p ? "border-accent/50 bg-accent/10 text-fg" : "border-line text-muted hover:text-fg",
-              )}
-              data-testid={`lora-preset-${p}`}
-            >
-              {PRESET_LABEL[p]} · about {cfg.estMinutes} min · about ${cfg.estUsd}
-            </button>
-          );
-        })}
-      </div>
+    <Card className="h-fit space-y-4" testId="lora-panel">
+      <CardHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Brain aria-hidden className="h-4 w-4 text-muted" /> LoRA training
+          </span>
+        }
+        description="Teaches the model this person from their accepted photos. Then the LoRA methods appear in the composer."
+        className="mb-0"
+        actions={
+          lora && (
+            <Badge tone={STATUS_TONE[lora.status]} testId="lora-status">
+              {lora.status}
+            </Badge>
+          )
+        }
+      />
+      <SegmentedControl label="Training preset" options={PRESET_OPTIONS} value={preset} onValueChange={setPreset} className="flex-wrap" />
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" onClick={train} disabled={Boolean(blocked)} loading={submitting} data-testid="lora-train">
+        <Button size="sm" onClick={train} disabled={Boolean(blocked)} loading={submitting} testId="lora-train">
           Train LoRA
         </Button>
         {blocked && (
-          <span className="text-xs text-warn" data-testid="lora-blocked">
+          <span className="text-caption text-warn" data-testid="lora-blocked">
             {blocked}
           </span>
         )}
       </div>
       {lora && (
-        <div className="mt-4 space-y-1.5 text-xs" data-testid="lora-latest">
+        <div className="space-y-1.5 text-caption" data-testid="lora-latest">
           {lora.status === "training" || lora.status === "queued" ? (
-            <>
-              <progress className="h-2 w-full" max={100} value={lora.progress} data-testid="lora-progress" />
-              <div className="font-mono text-muted" data-testid="lora-steps">
-                step {lora.step ?? 0}/{lora.totalSteps ?? "?"} · {lora.progress}%
-              </div>
-            </>
+            <Progress
+              label="LoRA training progress"
+              value={lora.progress}
+              slotProps={{ bar: { "data-testid": "lora-progress" } }}
+              caption={
+                <span className="font-mono" data-testid="lora-steps">
+                  step {lora.step ?? 0}/{lora.totalSteps ?? "?"} · {lora.progress}%
+                </span>
+              }
+            />
           ) : lora.status === "ready" ? (
             <div className="text-muted">
               Ready · trained on {lora.photoCount} photos{lora.costUsd ? ` · $${lora.costUsd}` : ""}
@@ -125,6 +124,6 @@ export function LoraPanel({ character, onChanged }: { character: Character; onCh
           ) : null}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

@@ -48,7 +48,15 @@ Equivalent without the helper (same env vars as Setup):
   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`. Values are never logged.
 - Stop: Ctrl-C once = finish the current job, then exit. Ctrl-C twice = give the job back
   (`waiting`, attempt not counted) and exit (code 41).
-- Exit codes: 0 ok, 3 config/tables missing (or bad `--types`), 4 no CUDA (only when claiming `generate`), 5 retired after a CUDA error (restart it), 41 interrupted.
+- Exit codes: 0 ok, 3 config/tables/model weights missing (or bad `--types`), 4 no CUDA (only when claiming `generate`), 5 retired after a CUDA error or a CUDA context lost over a sleep (restart it), 41 interrupted (a second Ctrl-C, also during startup).
+- Database lost (Wi-Fi drop, laptop sleep, Neon closing the connection): the dead connection is closed at once
+  and the worker reconnects with a 1 s .. 30 s backoff, each attempt capped at 45 s, so it is back within about a
+  minute of the network. Connections use TCP keepalives (a dead socket fails in ~45 s, not the 2 h Windows
+  default). After a reconnect it gives back any job still `running` under its own id (a claim whose reply was
+  lost). While it cannot claim, its heartbeat writes nothing, so the app shows "offline" rather than "online".
+  It also starts (and waits) when the database is unreachable at startup.
+- Sleep/resume: a sleep slice that took >= 30 s means the laptop slept: the worker replaces its connections and
+  runs a tiny CUDA check before the next job; if CUDA is gone it exits 5 (the supervisor restarts it).
 - Startup: waits (polling every 30 s) until the web app's migration has created the tables, resets
   this host's jobs stuck in `running` for > 10 min, then loads the models.
 
@@ -95,6 +103,30 @@ what it has and queues a follow-up job.
 Do not leave the GPU worker and a CPU analyzer polling idle 24/7: each poll keeps the Neon compute
 awake (free plan: 100 CU-hours/month).
 
+## Auto-start on Windows, pause, status
+
+`service\install-worker-task.ps1` registers a scheduled task that starts the worker 60 s after you log on (below-normal
+priority, no admin, a supervisor that restarts it by exit code), `service\worker-control.ps1 pause|resume|status|logs`
+controls it, and `service\uninstall-worker-task.ps1` removes it. Full steps:
+[docs/runbooks/local-worker-ops.md](../../docs/runbooks/local-worker-ops.md).
+
+Worker flags for this: `--stop-file` (default `%LOCALAPPDATA%\clipcart\worker.stop`: exit after the current job while
+it exists), `--sweep-every-minutes` (default 10; 0 = off), `--no-gpu-lock` (testing only). The worker takes the GPU
+lock shared with the bench (`%LOCALAPPDATA%\clipcart\gpu.lock`) and waits, heartbeat `paused`, while a bench run
+holds it. It writes a heartbeat row every 30 s (`worker_heartbeats`) for the app's "GPU worker online" badge.
+
+## Sweeper
+
+The worker cleans up by itself: at startup (before the first claim) and every 10 minutes while idle it resets stuck
+`generate` jobs of dead workers (never Modal's, never its own; never a job still making progress), fails jobs waiting
+30 minutes past `run_after` (Modal's exact rule), removes photo uploads that never finished after a day and old
+heartbeat rows; once a day it deletes stored files of users that no longer exist (24 h grace, breaker on). By hand:
+`.\sweep.ps1` (a dry run until `--apply`; see the runbook). Other job types (`analyze_photos`) are never touched.
+
+A CPU-only analyzer (`--types analyze_photos`) takes no GPU lock and never sweeps; its heartbeat (job types
+without `generate`) never makes the badge say "online". Test runs (`--job-id`, `--user-email-like`) write no heartbeat
+and never sweep.
+
 ## Low-VRAM placement (measured)
 
 SDXL UNet (5.1 GB fp16) + InstantID ControlNet (2.5 GB) do not fit in 6 GB, so the engine takes
@@ -117,7 +149,8 @@ prompt_only 20 s, peak 1.6-1.9 GB allocated; the IP processors are restored afte
 ## Tests
 
 ```powershell
-uv run --frozen pytest                    # fakes only: no GPU, no DB, no network
+uv run --frozen pytest                    # fakes only: no GPU, no DB, no network (+ the .ps1 scripts on Windows)
+uv run --frozen pytest -m integration -k "sweeper_integration or cloud_sql"  # real SQL in a throwaway schema, no GPU
 uv run --frozen pytest -m integration -s  # ONE real job: dev DB + storage + GPU; cleans up after itself
 uv run --frozen pytest -m gpu -s          # GPU only: instantid -> prompt_only -> instantid, no leak (~5 min)
 uv run --frozen pytest -m integration tests/test_analyze_integration.py -s  # photo analysis only: CPU, no GPU
@@ -131,4 +164,4 @@ photo (fixture A, uploaded to storage), generation and job, runs `clipcart-local
 
 - LoRA methods: rejected by core validation (available now: prompt_only, instantid).
 - Polling every 2 s keeps the Neon compute awake while the worker runs; stop it when not demoing.
-- No sweeper for other hosts' stuck jobs (only this host's, at startup).
+- Files of users who still exist whose rows are gone (`orphan`) are only deleted by a person (`sweep.ps1 orphans --apply --delete`).

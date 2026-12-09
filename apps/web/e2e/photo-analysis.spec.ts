@@ -143,6 +143,7 @@ for (const theme of ["light", "dark"] as const) {
       // Delete the rejected photo: the list and the counts update.
       await flat.hover();
       await flat.getByRole("button", { name: "Delete photo" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
       await expect(page.locator('[data-testid="photo-list"] li')).toHaveCount(1);
       await expect(page.getByTestId("readiness-counts")).toHaveText(/1 accepted · 0 rejected · 0 checking/);
       await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "ready");

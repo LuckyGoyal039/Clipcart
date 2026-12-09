@@ -1,0 +1,113 @@
+import type { FieldConfig } from "@/components/ds/form-fields/form-fields";
+import { LIMITS, MAX_SEED, SIZES } from "@/lib/schemas";
+
+/** The composer's advanced settings as flat form values (composer.tsx maps them to and from the draft). */
+export type AdvancedValues = {
+  negativePrompt: string;
+  steps: number;
+  guidance: number;
+  identity: number;
+  loraStrength: number;
+  width: string;
+  height: string;
+  seed: string;
+  /** Not rendered: the seed check and the identity / LoRA sliders read them. */
+  numImages: number;
+  promptOnly: boolean;
+  /** faceMethod 'lora' (the LoRA alone): the InstantID identity slider is off. */
+  loraAlone: boolean;
+  /** A LoRA method is picked: the LoRA strength slider shows. */
+  usesLora: boolean;
+};
+
+const SIZE_OPTIONS = SIZES.map((s) => ({ value: String(s), label: String(s) }));
+
+/** Image i uses seed + i, so the whole span must fit under MAX_SEED. */
+export function seedInvalid(seed: string, numImages: number): boolean {
+  if (seed.trim() === "") return false;
+  const n = Number(seed);
+  return !Number.isInteger(n) || n < 0 || n > MAX_SEED - (numImages - 1);
+}
+
+/**
+ * Advanced settings. Ids and test ids are e2e contracts: `#steps`, `#identity` (a native range,
+ * disabled for prompt-only and the LoRA-alone method), `#lora-strength` / `lora-strength`
+ * (LoRA methods only), Width / Height (native selects found by label) and `seed-input`
+ * (gets `border-bad` when invalid). The seed's dice button is added by the composer (`trailing`).
+ */
+export const ADVANCED_FIELDS: FieldConfig<AdvancedValues>[] = [
+  {
+    name: "negativePrompt",
+    kind: "textarea",
+    label: "Negative prompt",
+    rows: 2,
+    maxLength: LIMITS.negativePrompt.max,
+    placeholder: "blurry, extra fingers, watermark",
+    testId: "negative-prompt-input",
+    className: "sm:col-span-2",
+  },
+  {
+    name: "steps",
+    kind: "range",
+    label: "Steps",
+    id: "steps",
+    min: LIMITS.steps.min,
+    max: LIMITS.steps.max,
+    step: 1,
+    hint: "More steps = more detail, slower. 25-35 is a good range.",
+  },
+  {
+    name: "guidance",
+    kind: "range",
+    label: "Guidance",
+    id: "guidance",
+    min: LIMITS.guidanceScale.min,
+    max: LIMITS.guidanceScale.max,
+    step: 0.5,
+    format: (v) => v.toFixed(1),
+    hint: "How strictly to follow the prompt. Around 5 works well with InstantID.",
+  },
+  {
+    name: "identity",
+    kind: "range",
+    label: "Identity strength",
+    id: "identity",
+    min: LIMITS.identityStrength.min,
+    max: LIMITS.identityStrength.max,
+    step: 0.05,
+    format: (v) => v.toFixed(2),
+    disabledWhen: (v) => v.promptOnly || v.loraAlone,
+    hint: "How hard InstantID pushes the reference face. Higher = closer face, less freedom.",
+  },
+  {
+    name: "loraStrength",
+    kind: "range",
+    label: "LoRA strength",
+    id: "lora-strength",
+    testId: "lora-strength",
+    min: LIMITS.loraStrength.min,
+    max: LIMITS.loraStrength.max,
+    step: 0.05,
+    format: (v) => v.toFixed(2),
+    visibleWhen: (v) => v.usesLora,
+    hint: "How strongly the trained LoRA shapes the person. 0.8-1.0 is a good range.",
+  },
+  {
+    name: "seed",
+    kind: "text",
+    label: "Seed",
+    id: "seed",
+    inputMode: "numeric",
+    placeholder: "random",
+    testId: "seed-input",
+    controlClassName: "font-mono",
+    invalid: (v) => (seedInvalid(v.seed, v.numImages) ? v.numImages > 1 ? "Too large for this many images (image n uses seed + n)." : "Too large." : false),
+  },
+  { name: "width", kind: "select", label: "Width", id: "width", options: SIZE_OPTIONS },
+  { name: "height", kind: "select", label: "Height", id: "height", options: SIZE_OPTIONS },
+];
+
+/** The identity hint changes when InstantID is off ("Only used by InstantID" is an e2e contract). */
+export function advancedFields(promptOnly: boolean): FieldConfig<AdvancedValues>[] {
+  return ADVANCED_FIELDS.map((f) => (f.name === "identity" && promptOnly ? { ...f, hint: "Only used by InstantID" } : f));
+}

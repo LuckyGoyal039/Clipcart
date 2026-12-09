@@ -32,7 +32,7 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 | D6 | Auth | Better Auth (option A) + Google OAuth. No Apple ($99/yr). Google Cloud client created at M1 |
 | D7 | GPU | Modal Starter ($30/month credits) |
 | D8 | Models | V1: SDXL + 4 face methods. V1.5: + Z-Image or FLUX.1 dev (decide with data) |
-| D9 | Scoring | ArcFace + FaceNet identity, CLIP prompt match, against held-out photos |
+| D9 | Scoring | ArcFace identity and CLIP prompt match, against held-out photos. The bench's second identity metric is SFace (OpenCV Zoo, Apache-2.0) instead of FaceNet: FaceNet's weights exist only as a GitHub-release `.pt` that the pinned weights manifest cannot describe. The product's `facenet_*` columns stay unused |
 | D10 | Caching | None in V1 |
 | D11 | Experiment tracking | Postgres `eval_runs` / `eval_results` + images in object storage + generated report |
 | D12 | ORM | Drizzle ORM + drizzle-kit migrations; Python uses psycopg 3 with plain SQL |
@@ -212,42 +212,82 @@ CREATE TABLE usage_events (               -- append-only cost ledger
 CREATE INDEX usage_events_time_idx ON usage_events (created_at);
 CREATE INDEX usage_events_user_idx ON usage_events (user_id, created_at);
 
+-- Test bench (M5), migration 0004_eval_tables. Written only by `clipcart-bench sync`.
 CREATE TABLE eval_runs (
-  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- the bench uses uuid5(name|config sha)
   name               text NOT NULL UNIQUE,
-  mode               text NOT NULL CHECK (mode IN ('quick','full')),
-  status             text NOT NULL CHECK (status IN ('running','done','failed')),
+  mode               text NOT NULL CHECK (mode IN ('smoke','quick','full')),
+  status             text NOT NULL CHECK (status IN ('running','paused','done','failed')),
   git_commit         text NOT NULL,
+  git_dirty          boolean NOT NULL DEFAULT false,
   prompt_set_version text NOT NULL,
+  subject_set        text NOT NULL,
+  calibration        jsonb NOT NULL,                 -- tau, its CI, FAR, counts
   config             jsonb NOT NULL,
+  config_sha256      text NOT NULL,
+  gpu_type           text NOT NULL,
+  cost_basis         text NOT NULL,                  -- 'local_gpu (RTX 4050 Laptop)' = not billed
   image_count        integer NOT NULL DEFAULT 0,
+  failed_count       integer NOT NULL DEFAULT 0,
   total_cost_usd     numeric(10,4) NOT NULL DEFAULT 0,
+  summary            jsonb,                          -- the public BenchmarkRun (openapi), precomputed
+  published          boolean NOT NULL DEFAULT false,
+  published_at       timestamptz,
   notes              text,
   started_at         timestamptz NOT NULL DEFAULT now(),
-  finished_at        timestamptz
+  finished_at        timestamptz,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  CHECK (NOT published OR (mode <> 'smoke' AND status = 'done' AND summary IS NOT NULL AND NOT git_dirty))
 );
+CREATE INDEX eval_runs_published_idx ON eval_runs (finished_at DESC) WHERE published;
 
 CREATE TABLE eval_results (
-  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  run_id          uuid NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
-  subject_code    text NOT NULL,            -- 'S01', never a real name
-  prompt_id       text NOT NULL,
-  prompt_category text NOT NULL,
-  base_model      text NOT NULL,
-  face_method     text NOT NULL,
-  seed            bigint NOT NULL,
-  storage_key     text NOT NULL,
-  face_detected   boolean NOT NULL,
-  arcface_score   real,
-  facenet_score   real,
-  clip_score      real,
-  face_pose       jsonb,
-  run_ms          integer NOT NULL,
-  cost_usd        numeric(10,6) NOT NULL,
-  created_at      timestamptz NOT NULL DEFAULT now(),
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  run_id            uuid NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+  subject_code      text NOT NULL CHECK (subject_code ~ '^S[0-9]{2,3}$'),   -- never a real name
+  subject_kind      text NOT NULL CHECK (subject_kind IN ('synthetic','consented')),
+  prompt_id         text NOT NULL,
+  prompt_category   text NOT NULL,
+  base_model        text NOT NULL,
+  face_method       text NOT NULL,
+  seed              bigint NOT NULL,
+  status            text NOT NULL CHECK (status IN ('succeeded','failed')),
+  error_code        text,
+  storage_key       text,          -- null for failed rows and public-numbers-only subjects
+  thumb_key         text,
+  face_detected     boolean NOT NULL DEFAULT false,
+  identity_pass     boolean NOT NULL DEFAULT false,
+  arcface_score     real,          -- vs the HOLDOUT centroid
+  arcface_ref_score real,          -- vs the conditioning reference (copy diagnostic only)
+  sface_score       real,
+  clip_score        real,
+  face_pose         jsonb,
+  kps_dist          real,
+  pose_copy         boolean,
+  run_ms            integer NOT NULL,
+  cost_usd          numeric(10,6) NOT NULL,
+  created_at        timestamptz NOT NULL DEFAULT now(),
   UNIQUE (run_id, subject_code, prompt_id, base_model, face_method, seed)
 );
 CREATE INDEX eval_results_run_idx ON eval_results (run_id, face_method);
+-- + eval_runs_set_updated_at trigger (0002 pattern). `local`-scope subjects never get rows.
+```
+
+```sql
+-- One row per worker process, refreshed every 30 s (migration 0005_worker_heartbeats; see §13).
+CREATE TABLE worker_heartbeats (
+  worker_id      text PRIMARY KEY,                 -- = jobs.locked_by ("host:pid"; Modal "modal:task:pid")
+  kind           text NOT NULL CHECK (kind IN ('local','modal','bench')),
+  host           text NOT NULL,
+  job_types      text[] NOT NULL DEFAULT '{}',     -- what this process claims
+  state          text NOT NULL CHECK (state IN ('starting','idle','busy','paused','stopped')),
+  current_job_id uuid,                             -- no FK: account deletion removes jobs
+  info           jsonb NOT NULL DEFAULT '{}',      -- only offload, version, pausedReason
+  started_at     timestamptz NOT NULL DEFAULT now(),
+  last_seen_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX worker_heartbeats_seen_idx ON worker_heartbeats (last_seen_at DESC);
 ```
 
 Object key layout (prefix per user and character so delete = delete one prefix):
@@ -418,6 +458,15 @@ Web also reads `WORKER_MODE` (`local` = the laptop worker polls, default; `modal
 worker). In modal mode `MODAL_WAKE_URL` (https, or http on loopback) and `MODAL_WAKE_TOKEN` (32+ chars) are
 required at boot; in local mode they may be empty.
 
+Google sign-in is optional: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set or both empty (one
+alone fails boot and `next build`). Both empty = no Google button; sign-in/social and link-social answer
+404 and the callback only redirects to an error page. On Vercel they are set for Production only, because
+preview URLs are not registered redirect URIs. Linking rule: Google joins
+an existing password account only from a signed-in password session and only when Google's email is verified
+and the same (`/connect-google`); it never joins one on its own (pre-hijack), not even
+after the email is verified. A Google sign-up whose email Google has not verified is refused. Setup:
+[`runbooks/google-oauth.md`](runbooks/google-oauth.md).
+
 Worker (Modal Secret `clipcart-dev`; `clipcart-prod` later): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,
 `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_TOKEN`, `DAILY_BUDGET_USD` (same value
 as the web app's).
@@ -428,16 +477,87 @@ Known gap: Neon `DeleteObject` is a soft delete with undocumented retention.
 
 ## 11. Test bench
 
-See chat design (2026-12-02). Summary:
-- 5–10 consented subjects (codes S01…), 15–20 train photos + 5 held-out photos each.
-- Versioned prompt set (~24 prompts, 8 categories), 4 fixed seeds.
-- Every method × base model on the same subjects, prompts and seeds.
-- Metrics: identity pass rate (calibrated ArcFace threshold), ArcFace/FaceNet mean,
-  face-detect rate, CLIP score, pose-copy rate, diversity, s/image, $/image.
-- 95% bootstrap confidence intervals; per-category breakdown.
-- Quick mode (~128 images, ~$0.50) for iteration; full mode for published numbers.
-- Every run stores git commit, config, prompt-set version; results in `eval_*` tables.
+Code and runbook: `python/bench` (`clipcart-bench`, see `python/bench/README.md`). Summary:
+- Subjects: synthetic people (`subjects-v1`), each photo its own SDXL + IP-Adapter Plus-Face render
+  (own seed and prompt), so a holdout is never the reference's render. Roles come from the product's
+  `photo_set.decide()` unchanged; fewer than 12 accepted photos (3 holdouts) refuses a subject.
+  Drifting photos are replaced, then dropped; gates G1-G5 + H are measured and recorded. Fallback:
+  a pre-declared replacement round, then synthetic + consented pools (F2) or consented only (F1).
+  Consented people live outside the repo; their consent record sets what may be published.
+- Versioned prompt set v1 (24 prompts, 8 categories, frozen by a lock file), seeds 1001-4004.
+- Every method on the same subjects, prompts and seeds, cell by cell (paired).
+- Metrics: identity pass rate against the HOLDOUT centroid at a calibrated tau (out-of-pool, FAR 1 %,
+  CI from resampling identities, counts stated), ArcFace/SFace means, face-detect rate, CLIP score,
+  pose-copy rate (+ "copies the reference" flag and no-copy pass rate), floor and ceiling rows,
+  diversity, s/image, $/image.
+- 95 % CIs from a crossed, paired bootstrap over subjects AND prompts; per-category breakdown.
+- Smoke (4 images, never published), quick (128 images, draft settings), full (Modal, later).
+- Every run stores git commit, config hash, prompt-set version; resumable local ledger; results
+  synced to the `eval_*` tables only after the run.
 
 ## 12. Testing
 
 Approach to be provided by the user before building starts.
+
+## 13. Housekeeping (laptop worker, account deletion, worker status)
+
+**Who cleans what** (each cleanup has exactly one owner, so two cleaners never fight):
+
+| Cleanup | Owner | Rule |
+|---|---|---|
+| `modal:` jobs stuck in `running` | Modal `sweep` (every 30 min) | `locked_at` older than 900 s |
+| this host's stuck jobs | laptop worker at startup (`PgRepo.reset_stale`) | `locked_by LIKE '<host>:%'`, older than 10 min |
+| any other non-Modal stuck `generate` job | laptop sweeper `stuck` | running 10+ min, no progress (`generations.updated_at`) for 10+ min, and its worker is gone (no fresh heartbeat for that exact `locked_by`) or it hit the 90-min ceiling; never `modal:%`, never its own id |
+| `generate` jobs waiting 30 min past `run_after` | Modal `sweep`, laptop sweeper `overdue`, and the web (lazy expiry, per user) | the same SQL text, code `TIMEOUT`, reason `queue_timeout`, message "No GPU worker picked this up within 30 minutes. Try again." (idempotent, so running more than one is harmless) |
+| photos still `pending_upload` after a day | laptop sweeper `pending_uploads` | delete the object, then the row; a failed object delete keeps the row for the next run |
+| heartbeat rows not seen for 7 days | laptop sweeper `heartbeats` | – |
+| files whose user is gone | laptop sweeper `orphans`, timer mode (worker, once a day) | older than 24 h; breaker on |
+| files whose row is gone but the user exists | a person: `sweep.ps1 orphans --apply --delete` | dry run by default |
+| `analyze_photos` / `train_lora` jobs | their own tracks | the sweeper never touches other job types |
+
+**Laptop sweeper** (`python/local_gpu/src/clipcart_local/sweeper.py`, `sweeper_sql.py`). The worker runs the DB steps
+at startup (before its first claim) and every 10 minutes while idle, each step in its own `try` with its own short-lived
+connection. The orphan pass lists `u/`, classifies every key (`unknown` keys are never deleted, objects under 24 h are
+skipped, then `alive` / `user_gone` / `orphan` from batched lookups), and trips a breaker (exit 2, nothing deleted) when
+the user table is empty or when more than 20 and more than half of the known keys look dead (`--force` overrides only
+the ratio). The CLI is a dry run unless `--apply` (DB writes rolled back; nothing deleted from storage).
+
+**Lazy expiry** (`apps/web/src/server/housekeeping.ts`, SQL in `overdue-sql.ts`). With the laptop off nothing sweeps,
+so the generation list, the generation detail and create (before the queue-limit check) call `expireOverdueForUser`:
+one `EXISTS` query normally; when the user has a queued generation older than 30 minutes, one statement fails that
+user's overdue `generate` jobs (`FOR UPDATE SKIP LOCKED`) and their queued generations, with Modal's exact values.
+Generations without a job are never touched. Failed images do not count against the daily limit.
+
+**Worker heartbeat and badge.** The local worker writes its row every 30 s on its own thread and connection
+(`starting`, `idle`, `busy` + `current_job_id`, `paused` with `pausedReason=gpu_in_use` while the bench holds the GPU
+lock, `stopped` on exit). It never raises; a missing table turns it off. `GET /api/v1/worker-status` reads rows seen in
+the last 10 minutes by DB time (memoized 15 s) and `computeWorkerStatus` keeps only `kind='local'` rows whose
+`job_types` include `generate`, younger than 120 s and not `stopped`, and the freshest of those rows decides (after a crash the restarted
+process's newer `starting` row beats the dead one's last `idle`): an analyzer-only process or a bench run never
+shows "online". Rows whose `worker_id` starts with `test:` are ignored, and no test writes heartbeat rows outside a
+throwaway schema. Modal mode always shows "On demand".
+
+**Auto-start on Windows** (`python/local_gpu/service/`). A scheduled task at logon (60 s delay, Interactive / Limited,
+no stored password) runs `run-worker-service.ps1`, a single-instance supervisor (named mutex) at below-normal priority
+that restarts the worker by exit code (0 again; 3 wait 10 min; 4 wait 60 s; 5 wait 10 s; 41 stop; else backoff
+10/30/60/120/300 s). A stop file (`worker-control.ps1 pause`) makes the worker exit after its current job and frees the
+GPU. The worker and the bench share one lock file (`%LOCALAPPDATA%\clipcart\gpu.lock`, byte 0). Steps:
+[runbooks/local-worker-ops.md](runbooks/local-worker-ops.md).
+
+**Account deletion** (`DELETE /api/v1/account`, `apps/web/src/server/account-erasure.ts`). Email typed again + password
+(Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). A user with no
+password (signed up with Google) sends no password; instead the session must be fresh: created within the last 10
+minutes (`session.createdAt`, read from the database because writes skip the cookie cache; Better Auth's `freshAge` is set
+to the same window). A session refresh moves only `expiresAt`, so an old or stolen cookie stays stale and gets 403
+`REAUTH_REQUIRED`; the dialog then offers "Sign in with Google again", which makes a new session and returns to
+`/account?deleting=1` with the dialog open. The rule lives in `apps/web/src/lib/account-delete.ts`. Order:
+storage pass 1 (`u/{userId}/`, retried 3 times in the request; if it still fails: 503 `STORAGE_UNAVAILABLE`, database untouched, a retry is safe) → one transaction (the user's jobs of every type by
+`generationId` / `characterId`, verification rows, then the user row, which cascades to sessions, accounts, characters,
+photos with face embeddings, generations and images) → storage pass 2 (catches an image a worker uploaded meanwhile) →
+expire every Better Auth cookie. Kept on purpose: `usage_events` rows for cost totals, with `user_id` set to NULL.
+Never blocked by a running job: the worker loses its row and its next guarded write raises `LostLock`. Files the best-effort
+second pass could not delete are left for the sweeper's daily `user_gone` pass (the response says `filesPending`), so
+no manual step is needed. Cookie cache: every write request (non-GET) re-reads the session row (`disableCookieCache`), so a
+replayed cookie of a deleted account gets 401; the cost is one session read per write. GETs keep the 5-minute cache, so
+for up to 5 minutes a replayed cookie can read the (now empty) user-scoped lists. Known gap: Neon object deletes are
+soft deletes with undocumented retention (§10).

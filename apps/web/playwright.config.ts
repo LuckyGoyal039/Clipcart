@@ -22,6 +22,21 @@ export default defineConfig({
   },
   projects: [
     { name: "api", testMatch: /api\/.*\.spec\.ts/ },
+    // Public leaderboard (no login). Order: empty state -> seed throwaway runs -> parallel specs -> cleanup.
+    // Needs a server with CLIPCART_BENCH_CACHE_SECONDS=0 (runs are seeded seconds before the checks):
+    //   pnpm --filter web test:e2e:leaderboard (see the script) against a production build.
+    { name: "leaderboard-empty", testMatch: /leaderboard[\/]empty\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "leaderboard-seed", testMatch: /leaderboard[\/]seed\.setup\.ts$/, dependencies: ["leaderboard-empty"], teardown: "leaderboard-cleanup" },
+    { name: "leaderboard-cleanup", testMatch: /leaderboard[\/]cleanup\.teardown\.ts$/ },
+    {
+      name: "leaderboard",
+      testMatch: /leaderboard[\/](page|api)\.spec\.ts$/,
+      dependencies: ["leaderboard-seed"],
+      fullyParallel: true,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
+    // Fast gate (run before the slow suites): the roles and native controls the e2e suites rely on. No worker needed.
+    { name: "contract", testMatch: /e2e[\/]ui-contract\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "e2e", testMatch: /e2e[\/](quick-flow|theme|options-ui|photo-analysis)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the CPU analyzer running for test users:
     //   clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local" (python/local_gpu/README.md)
@@ -49,6 +64,9 @@ export default defineConfig({
       expect: { timeout: 20_000 },
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
+    // Google sign-in with no Google keys: nothing Google-shaped works or shows (adopted from the hostile round).
+    // The server must have GOOGLE_CLIENT_ID/SECRET unset. Run: pnpm --filter web test:e2e:google-off
+    { name: "google-off", testMatch: /google-off[\/].*\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Real CPU analyzer, one job at a time: the tests start `clipcart-local-worker --once --job-id` themselves.
     // Do not run it while a long-running analyzer takes e2e-* jobs.
     { name: "analysis-once", testMatch: /photos[\/]contract-real\.spec\.ts$/, timeout: 240_000 },
