@@ -64,7 +64,10 @@ Optional first: `clipcart-bench fetch-models` (CLIP + SFace, about 0.65 GB) fill
 
 ## Full build (owner runbook)
 
-Times are for the RTX 4050 laptop (6 GB, model CPU offload): about 40 s per 768 px, 16-step render.
+Times are for the RTX 4050 laptop (6 GB, group offload): about 40 s per 768 px, 16-step render.
+The subject/calibration maker uses the engine's offload modes (`--offload`, default `group`). Do not
+use `model` on 6 GB: the whole UNet + IP-Adapter goes on the GPU, about 1 GiB spills into shared
+memory and each render takes about 280 s (measured 2026-12-09: 1 400 s per calibration identity).
 
 1. `fetch-models --with-maker` (about 4 GB).
 2. `calibrate --make` (recipe `siblings`: 32 identities x 5 renders, about 1.8 h; one pre-declared

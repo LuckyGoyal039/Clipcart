@@ -173,12 +173,31 @@ def to_webp(img: Image.Image, quality: int = 92) -> bytes:
 
 
 # --------------------------------------------------------------------------- the pipeline
+# Same placement as the worker's engine. "model" (whole-model CPU offload) puts the full fp16 UNet +
+# IP-Adapter on the GPU at once: on the 6 GB RTX 4050 that spilled ~1 GiB into shared system memory
+# and made each 768 px render take ~280 s instead of ~37 s with "group" (peak 1.35 GiB).
+DEFAULT_OFFLOAD: Final[str] = "group"
+
+
+def place_pipeline(pipe: Any, device: str, offload: str = DEFAULT_OFFLOAD) -> None:
+    """Put the maker's pipeline on `device` with the engine's offload hooks (clipcart_core.engine).
+    Only where the weights live changes, not the maths: the renders are the same."""
+    from clipcart_core.engine import _apply_offload, _check_offload
+
+    _check_offload(offload, device)
+    if offload == "none":
+        pipe.to(device)
+    else:
+        _apply_offload(pipe, device, offload)
+
+
 class SdxlMaker:
     """Own diffusers StableDiffusionXLPipeline from the local sdxl-base + VAE fix (local_files_only),
-    with IP-Adapter Plus-Face loaded from <models>/bench/ip-adapter. Model CPU offload (6 GB GPU).
-    Never touches the worker's engine."""
+    with IP-Adapter Plus-Face loaded from <models>/bench/ip-adapter. Placed with the engine's offload
+    (default "group", see DEFAULT_OFFLOAD; 6 GB GPU). Never touches the worker's engine."""
 
-    def __init__(self, models_dir: Path, *, with_ip_adapter: bool = True, device: str = "cuda") -> None:
+    def __init__(self, models_dir: Path, *, with_ip_adapter: bool = True, device: str = "cuda",
+                 offload: str = DEFAULT_OFFLOAD) -> None:
         import torch  # lazy
         from diffusers import AutoencoderKL, StableDiffusionXLPipeline
         from transformers import CLIPVisionModelWithProjection
@@ -198,7 +217,7 @@ class SdxlMaker:
         if with_ip_adapter:
             pipe.load_ip_adapter(str(ipa), subfolder="sdxl_models", weight_name=Path(bw.IPA_WEIGHT).name,
                                  image_encoder_folder=None)
-        pipe.enable_model_cpu_offload(device=device)
+        place_pipeline(pipe, device, offload)
         pipe.set_progress_bar_config(disable=True)
         self.pipe = pipe
         self.with_ip_adapter = with_ip_adapter

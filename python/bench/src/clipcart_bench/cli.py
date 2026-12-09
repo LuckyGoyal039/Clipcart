@@ -98,7 +98,7 @@ def real_runtime(args: argparse.Namespace, need_engine: bool) -> Runtime:  # pra
 
             if with_ipa and not bw.check(models, with_maker=True).ok:
                 raise Refused("subject maker models missing: run `clipcart-bench fetch-models --with-maker`")
-            return SdxlMaker(models, with_ip_adapter=with_ipa)
+            return SdxlMaker(models, with_ip_adapter=with_ipa, offload=getattr(args, "offload", "group"))
 
         return Runtime(engine=engine, faces=faces, gpu_type=torch.cuda.get_device_name(0), sface=sface, clip=clip,
                        empty_cache=torch.cuda.empty_cache, lock=lock, maker_factory=maker, use_watchdog=True)
@@ -618,6 +618,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "cut into 4 tiles (1 of 11 usable on the RTX 4050; kept for comparison)")
     c.add_argument("--scale", type=float, default=None, help="IP-Adapter scale for siblings (default 0.6)")
     c.add_argument("--b", type=int, default=2000)
+    c.add_argument("--offload", default="group",
+                   help="where the maker keeps its weights (the engine's modes; group fits 6 GB, model spills)")
 
     s = sub.add_parser("subjects", help="make, review, freeze or add bench subjects")
     ss = s.add_subparsers(dest="sub", required=True)
