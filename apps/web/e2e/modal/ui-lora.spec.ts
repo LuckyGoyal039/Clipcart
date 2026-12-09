@@ -77,9 +77,33 @@ test("train -> queued -> progress -> ready -> LoRA methods and the strength slid
   await page.getByTestId("method-lora").click();
   await page.getByTestId("advanced-toggle").click();
   await expect(page.getByTestId("lora-strength")).toBeVisible();
-  // a <fieldset disabled> is not "disabled" to Playwright itself; its slider is
-  await expect(page.locator("#identity")).toBeDisabled();
+  // the LoRA alone has no InstantID: the identity slider is not rendered, the summary shows the LoRA strength
+  await expect(page.locator("#identity")).toHaveCount(0);
+  await expect(page.getByTestId("advanced-toggle")).toContainText("id —");
+  await expect(page.getByTestId("advanced-toggle")).toContainText("LoRA 0.90");
   await page.getByTestId("method-lora_instantid").click();
   await expect(page.locator("#identity")).toBeEnabled();
   await expect(page.getByTestId("lora-strength")).toBeVisible();
+  // no LoRA method, no LoRA strength (and prompt_only keeps its disabled identity slider)
+  await page.getByTestId("method-instantid").click();
+  await expect(page.getByTestId("lora-strength")).toHaveCount(0);
+  await expect(page.getByTestId("advanced-toggle")).not.toContainText("LoRA");
+  await page.getByTestId("method-prompt_only").click();
+  await expect(page.locator("#identity")).toBeDisabled();
+  await expect(page.getByTestId("lora-strength")).toHaveCount(0);
+});
+
+test("a LoRA that is no longer ready: no LoRA methods and no LoRA strength slider", async () => {
+  // The LoRA from the test above is still 'ready'; turn it into a failed one (as after a delete or a bad file).
+  const { sql } = await import("../support/modal-db");
+  await sql()`update loras set status = 'failed', volume_path = null where character_id = ${charId}`;
+  const page = await ctx.newPage();
+  await page.goto(`/characters/${charId}`);
+  await expect(page.getByTestId("composer")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("method-instantid")).toBeVisible();
+  await expect(page.getByTestId("method-lora")).toHaveCount(0);
+  await page.getByTestId("advanced-toggle").click();
+  await expect(page.locator("#identity")).toBeEnabled();
+  await expect(page.getByTestId("lora-strength")).toHaveCount(0);
+  await expect(page.getByTestId("advanced-toggle")).not.toContainText("LoRA");
 });

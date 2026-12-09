@@ -146,13 +146,17 @@ export function Composer({
   const seedNum = draft.seed.trim() === "" ? null : Number(draft.seed);
   const promptOnly = draft.faceMethod === "prompt_only";
   const loraReady = Boolean(character?.readiness.readyLoraId);
-  const usesLora = isLora(draft.faceMethod);
-  // The identity slider drives InstantID only: off for prompt_only and for the LoRA-alone method.
-  const noIdentity = promptOnly || draft.faceMethod === "lora";
+  // A LoRA is usable only when a LoRA method is picked AND the character has a ready LoRA. The LoRA strength
+  // slider and its summary follow this, so a stale LoRA method never shows a slider for a LoRA that cannot run.
+  const loraUsable = isLora(draft.faceMethod) && loraReady;
+  // The identity slider drives InstantID only: disabled for prompt_only, hidden for the LoRA-alone method
+  // (the LoRA strength slider takes its place there).
+  const identityHidden = draft.faceMethod === "lora";
+  const noIdentity = promptOnly || identityHidden;
   // A LoRA method with no ready LoRA (another character, or LoRA switched off): back to InstantID.
   useEffect(() => {
-    if (usesLora && !loraReady) onDraftChange({ ...draft, faceMethod: "instantid" });
-  }, [usesLora, loraReady]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (isLora(draft.faceMethod) && !loraReady) onDraftChange({ ...draft, faceMethod: "instantid" });
+  }, [draft.faceMethod, loraReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const notReady = !character
     ? "Pick a character"
     : character.readiness.canUseInstantId
@@ -210,8 +214,8 @@ export function Composer({
     seed: draft.seed,
     numImages: n,
     promptOnly,
-    loraAlone: draft.faceMethod === "lora",
-    usesLora,
+    identityHidden,
+    loraUsable,
   };
   function onAdvanced<K extends keyof AdvancedValues>(name: K, v: AdvancedValues[K]) {
     if (name === "negativePrompt") set({ negativePrompt: String(v) });
@@ -223,7 +227,7 @@ export function Composer({
     else if (name === "width") setS({ width: Number(v) });
     else if (name === "height") setS({ height: Number(v) });
   }
-  const fields = advancedFields(noIdentity).map((f) =>
+  const fields = advancedFields(promptOnly).map((f) =>
     f.name === "seed" && f.kind === "text"
       ? {
           ...f,
@@ -313,7 +317,7 @@ export function Composer({
           testId="advanced-toggle"
         >
           Advanced · {draft.settings.steps} steps · id {noIdentity ? "—" : draft.settings.identityStrength.toFixed(2)}
-          {usesLora ? ` · LoRA ${draft.settings.loraStrength.toFixed(2)}` : ""}
+          {loraUsable ? ` · LoRA ${draft.settings.loraStrength.toFixed(2)}` : ""}
           <ChevronDown aria-hidden className={cn("transition-transform duration-fast", advanced && "rotate-180")} />
         </Button>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3">
