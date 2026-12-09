@@ -596,8 +596,9 @@ def load_models(offload: str) -> tuple[Any, Any, int]:
     return engine, faces, ms
 
 
-class ModelsMissing(Exception):
-    """The model weights are not on disk: a config problem (exit 3), not a crash to retry every few seconds."""
+class ModelsMissing(SystemExit):
+    """The model weights are not on disk: a config problem (exit 3), not a crash to retry every few seconds.
+    A SystemExit, as before: the Modal drain (clipcart_worker.cloud.drain.safe_load) catches exactly that."""
 
 
 def cuda_healthy(timeout_s: float = 30.0) -> bool:

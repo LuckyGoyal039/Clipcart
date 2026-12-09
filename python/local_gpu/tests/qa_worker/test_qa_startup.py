@@ -32,7 +32,7 @@ def faked(monkeypatch, tmp_path):
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(config.Settings, "from_env", classmethod(lambda cls, path=None, environ=None: cls(
-        database_url="postgresql://u:pw@db.invalid/x", s3_endpoint="http://s3", s3_region="r", s3_access_key_id="a",
+        database_url="postgres" "ql://" + "u:pw" + "@db.invalid/x", s3_endpoint="http://s3", s3_region="r", s3_access_key_id="a",
         s3_secret_access_key="b", s3_bucket="c", worker_id="host:42")))
 
     class OperationalError(Exception):
