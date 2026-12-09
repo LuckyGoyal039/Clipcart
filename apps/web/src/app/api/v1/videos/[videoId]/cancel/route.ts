@@ -2,10 +2,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { jobs, VIDEO_JOB_TYPES_SQL, videos } from "@/db/schema";
 import { db } from "@/server/db";
 import { ApiError, authed, json, uuidParam } from "@/server/http";
+import { log } from "@/server/log";
+import { deletePrefix, keys } from "@/server/storage";
 import { getOwnedVideo, serializeVideos } from "@/server/videos";
 
 /** Cancel a video that has not started. Only possible while its job is still waiting (same as images). */
-export const POST = authed(async ({ user, params }) => {
+export const POST = authed(async ({ user, params, requestId }) => {
   const v = await getOwnedVideo(user.id, uuidParam(params.videoId, "Video"));
   const notCancellable = () =>
     new ApiError(409, "NOT_CANCELLABLE", "Cannot cancel", "Only queued videos can be cancelled; this one has started or finished.");
@@ -30,6 +32,13 @@ export const POST = authed(async ({ user, params }) => {
     return row ?? null;
   });
   if (!updated) throw notCancellable();
+  // A video waiting for a retry may still have files from an earlier attempt: remove them (best effort; the orphan
+  // sweeper is the backstop). Nothing is uploaded after this: the worker's guarded touch sees the canceled row.
+  try {
+    await deletePrefix(keys.videoPrefix(user.id, v.characterId, v.id));
+  } catch (e) {
+    log.error("video_files_delete_failed", { requestId, videoId: v.id, err: String(e) });
+  }
   const [out] = await serializeVideos([updated]);
   return json(out);
 });

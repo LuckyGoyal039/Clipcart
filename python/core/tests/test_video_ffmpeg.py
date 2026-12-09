@@ -116,3 +116,48 @@ def test_truncated_mp4_fails_probe(tmp_path: Path) -> None:
     cut.write_bytes(out.read_bytes()[:100])
     with pytest.raises(api.EngineFailed):
         ffmpeg.probe(cut)
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt(), RuntimeError("progress callback bug")])
+def test_any_exception_during_a_render_kills_ffmpeg(tmp_path: Path, exc: BaseException) -> None:
+    """A second Ctrl-C (KeyboardInterrupt) or any error while ffmpeg runs must never leave ffmpeg behind."""
+    cap = _Capture()
+
+    def on_progress(stage: str, f: float) -> None:
+        raise exc
+
+    ctx = api.RunContext(on_progress=on_progress, deadline=Deadline(60), should_stop=lambda: False, tmp_dir=tmp_path)
+    with pytest.raises(type(exc)):
+        ffmpeg.run_ffmpeg([*SLOW_ARGS, str(tmp_path / "slow.mp4")], 3600, ctx, popen=cap)
+    assert len(cap.procs) == 1 and cap.procs[0].poll() is not None
+
+
+def test_kill_tree_ends_a_process_and_its_children(tmp_path: Path) -> None:
+    import sys
+
+    marker = tmp_path / "child.pid"
+    code = (
+        "import subprocess, sys, time, pathlib\n"
+        f"c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        f"pathlib.Path(r'{marker}').write_text(str(c.pid))\n"
+        "time.sleep(120)\n"
+    )
+    parent = subprocess.Popen([sys.executable, "-c", code])
+    for _ in range(100):
+        if marker.exists() and marker.read_text():
+            break
+        import time
+
+        time.sleep(0.1)
+    child_pid = int(marker.read_text())
+    ffmpeg.kill_tree(parent)
+    assert parent.poll() is not None
+    psutil = pytest.importorskip("psutil")  # a transitive dependency; skipped without it
+
+    for _ in range(50):
+        if not psutil.pid_exists(child_pid) or psutil.Process(child_pid).status() == psutil.STATUS_ZOMBIE:
+            break
+        import time
+
+        time.sleep(0.1)
+    assert not psutil.pid_exists(child_pid) or psutil.Process(child_pid).status() == psutil.STATUS_ZOMBIE

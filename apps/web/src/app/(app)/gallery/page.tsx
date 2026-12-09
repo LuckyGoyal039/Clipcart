@@ -1,6 +1,7 @@
 "use client";
 import { Images, Sparkles } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Badge } from "@/components/ds/badge/badge";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
@@ -40,7 +41,11 @@ const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 2xl:
 
 export default function GalleryPage() {
   const [filter, setFilter] = useState<Filter>("all");
-  const [kind, setKind] = useState<Kind>("images");
+  // Images | Videos lives in the URL (?tab=videos), so Back from a video lands on the Videos view again.
+  const router = useRouter();
+  const pathname = usePathname();
+  const kind: Kind = useSearchParams().get("tab") === "videos" ? "videos" : "images";
+  const setKind = (k: Kind) => router.replace(k === "videos" ? `${pathname}?tab=videos` : pathname, { scroll: false });
   const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}`;
   const { data, error, loading, reload, setData } = useApi<Page<Generation>>(kind === "images" ? path : null);
   const [more, setMore] = useState(false);

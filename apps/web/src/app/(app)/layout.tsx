@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { VideoFeatureProvider } from "@/components/video/video-feature";
 import { getSession } from "@/server/auth";
 import { env } from "@/server/env";
 import { isGoogleEnabled } from "@/server/google-auth";
@@ -7,9 +8,11 @@ import { isGoogleEnabled } from "@/server/google-auth";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
   if (!session) redirect("/sign-in");
+  const e = env();
   return (
-    <AppShell user={{ name: session.user.name, email: session.user.email }} googleEnabled={isGoogleEnabled(env())}>
-      {children}
+    <AppShell user={{ name: session.user.name, email: session.user.email }} googleEnabled={isGoogleEnabled(e)}>
+      {/* Only this boolean reaches the browser: Animate is hidden and the form explains it when videos are off. */}
+      <VideoFeatureProvider enabled={e.GENERATION_ENABLED && e.VIDEO_ENABLED}>{children}</VideoFeatureProvider>
     </AppShell>
   );
 }

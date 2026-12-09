@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { notify } from "@/components/ds/toast/toast";
 import { DeleteGenerationButton, GenerationError, GenerationStatusBadge, LiveProgress, PartialNotice } from "@/components/generation-card";
 import { LoadError } from "@/components/load-error";
+import { useVideosEnabled } from "@/components/video/video-feature";
 import { ImageScoreBadge, ScoreExplainer } from "@/components/score";
 import { useApi } from "@/hooks/use-api";
 import { fmtDuration, isActive, useGeneration } from "@/hooks/use-generation";
@@ -36,6 +37,7 @@ export default function GenerationPage() {
 
 function Detail({ initial }: { initial: Generation }) {
   const router = useRouter();
+  const videosOn = useVideosEnabled();
   const [gen, setGen] = useGeneration(initial);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [canceling, setCanceling] = useState(false);
@@ -167,7 +169,7 @@ function Detail({ initial }: { initial: Generation }) {
                 <ExternalLink aria-hidden /> Full size
               </a>
             )}
-            {img && (
+            {img && videosOn && (
               <LinkButton href={`/videos/new?generationId=${gen.id}&imageId=${img.id}`} variant="ghost" size="sm" leadingIcon={Clapperboard} testId="animate-image">
                 Animate
               </LinkButton>
