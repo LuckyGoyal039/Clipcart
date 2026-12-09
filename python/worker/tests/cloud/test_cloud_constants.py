@@ -34,8 +34,8 @@ def test_pools_are_disjoint_and_prefixes_never_match_each_other():
     from clipcart_worker.cloud.queue_sql import like_prefix
 
     types = [t for p in c.POOLS for t in p.types]
-    assert len(types) == len(set(types)) and set(types) == {"generate", "analyze_photos"}
-    assert [p.function for p in c.POOLS] == ["run_gpu", "run_analyze"]
+    assert len(types) == len(set(types)) and set(types) == {"generate", "analyze_photos", "generate_video"}
+    assert [p.function for p in c.POOLS] == ["run_gpu", "run_analyze", "run_media"]
     for a in c.POOLS:
         for b in c.POOLS:
             if a is not b:
@@ -136,9 +136,12 @@ def test_cost_functions_by_hand():
     cpu = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * Decimal("0.00000222")
     cpu_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * 2 * Decimal("0.00000222")
     assert costs.rate(c.ANALYZE_POOL) == cpu == Decimal("0.00003508")
-    assert costs.worst_budget_overshoot_usd() == worst * (1260 + 60) + cpu_worst * (300 + 30)
+    assert costs.worst_budget_overshoot_usd() == (worst * (1260 + 60) + cpu_worst * (300 + 30)
+                                                  + cpu_worst * (720 + 30))
     assert Decimal("0.84") < costs.worst_call_usd() < Decimal("0.86")
-    assert Decimal("0.44") < costs.worst_budget_overshoot_usd() < Decimal("0.46")
+    assert Decimal("0.47") < costs.worst_budget_overshoot_usd() < Decimal("0.49")
+    spec = c.REMOTE_ENGINES["ltx_modal"]
+    assert costs.remote_rate(spec) == Decimal("0.000206") + 4 * Decimal("0.0000131") + 32 * Decimal("0.00000222")
 
 
 def test_cost_of_rounds_up_and_never_negative():
@@ -149,3 +152,12 @@ def test_cost_of_rounds_up_and_never_negative():
     assert costs.cost_of(100) == (Decimal("0.00026772") * 100).quantize(Decimal("0.000001"))
     lines = costs.lines()
     assert any("worst single call" in ln for ln in lines) and any("overshoot" in ln for ln in lines)
+
+
+def test_every_pool_ledger_kind_is_allowed_after_migration_0010():
+    sql = (SCHEMA_SQL.parent / "0010_usage_media_kinds.sql").read_text(encoding="utf-8")
+    m = re.search(r'CHECK \("usage_events"\."kind" IN \(([^)]*)\)\)', sql)
+    assert m, "usage_events kind CHECK not found in 0010"
+    kinds = set(re.findall(r"'([a-z_]+)'", m.group(1)))
+    assert {p.ledger_kind for p in c.POOLS} <= kinds
+    assert {"generate", "train_lora", "analyze_photos", "bench"} <= kinds  # widening only
