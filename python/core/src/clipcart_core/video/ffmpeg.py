@@ -132,32 +132,46 @@ def run_ffmpeg(args: Sequence[str], total_frames: int, ctx: RunContext, *, tools
         except FileNotFoundError:
             raise EngineUnavailable("ffmpeg_missing", "ffmpeg is not installed on this worker.") from None
         last = -1
-        while True:
-            try:
-                code = proc.wait(timeout=POLL_S)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            frame = last_frame(progress_file)
-            if frame is not None and frame > last and total_frames > 0:
-                last = frame
-                ctx.on_progress("rendering", min(1.0, frame / total_frames))
-            stop = ctx.should_stop()
-            expired = ctx.deadline.expired() or time.monotonic() - started >= limit
-            if stop or expired:
-                _kill(proc)
-                if stop:
-                    raise VideoStopped()
-                raise VideoTimeout()
+        try:
+            while True:
+                try:
+                    code = proc.wait(timeout=POLL_S)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                frame = last_frame(progress_file)
+                if frame is not None and frame > last and total_frames > 0:
+                    last = frame
+                    ctx.on_progress("rendering", min(1.0, frame / total_frames))
+                stop = ctx.should_stop()
+                expired = ctx.deadline.expired() or time.monotonic() - started >= limit
+                if stop or expired:
+                    if stop:
+                        raise VideoStopped()
+                    raise VideoTimeout()
+        finally:
+            # Whatever ends the wait (deadline, stop, a second Ctrl-C, a bug in a progress callback), ffmpeg never
+            # outlives this call: the whole process tree is killed.
+            if proc.poll() is None:
+                kill_tree(proc)
     if code != 0:
         tail = _tail(stderr_file)
         raise EngineFailed("encode_failed", "The video could not be encoded.") from RuntimeError(tail)
     ctx.on_progress("rendering", 1.0)
 
 
-def _kill(proc: Any) -> None:
+def kill_tree(proc: Any) -> None:
+    """Kill a process and its children (on Windows `taskkill /T /F`), then reap it. Best effort, never raises."""
+    if sys.platform == "win32":
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+                           creationflags=_CREATE_NO_WINDOW, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
-        proc.kill()
+        if proc.poll() is None:
+            proc.kill()
     except OSError:
         pass
     try:
