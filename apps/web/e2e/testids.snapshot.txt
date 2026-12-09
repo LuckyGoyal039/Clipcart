@@ -144,6 +144,7 @@ theme-toggle
 theme-toggle-mobile
 upload-grid
 user-name
+video-camera
 video-cancel
 video-canceled
 video-delete
@@ -151,6 +152,7 @@ video-delete-confirm
 video-detail
 video-download
 video-duration
+video-end-frame
 video-error
 video-error-code
 video-filter

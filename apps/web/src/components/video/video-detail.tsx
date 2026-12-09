@@ -11,7 +11,7 @@ import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
-import { ASPECT_LABEL, MOTION_LABEL, type Video } from "@/lib/video-types";
+import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video } from "@/lib/video-types";
 import { VideoPlayer } from "./video-player";
 import { VideoProgress } from "./video-progress";
 
@@ -30,6 +30,12 @@ export type VideoDetailProps = {
 export const sourceHref = (v: Pick<Video, "source" | "characterId">): string | null =>
   v.source.generationId ? `/generations/${v.source.generationId}` : v.source.kind === "character_photo" ? `/characters/${v.characterId}` : null;
 
+/** Where the end frame came from (its generation, or the character's photos); null when it was deleted. */
+export const endFrameHref = (v: Pick<Video, "endFrame" | "characterId">): string | null =>
+  !v.endFrame ? null : v.endFrame.generationId ? `/generations/${v.endFrame.generationId}` : v.endFrame.photoId ? `/characters/${v.characterId}` : null;
+
+const endFrameGone = (v: Pick<Video, "endFrame">) => !!v.endFrame && !v.endFrame.imageId && !v.endFrame.photoId;
+
 const fmtBytes = (n: number | null) => (n == null ? "-" : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const fmtMs = (n: number | null) => (n == null ? "-" : n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 
@@ -47,7 +53,9 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
     ["Size", file?.width && file.height ? `${file.width}×${file.height}` : "-"],
     ["File", fmtBytes(file?.sizeBytes ?? null)],
     ["FPS", file?.fps != null ? String(file.fps) : "-"],
-    ["Motion", MOTION_LABEL[v.motion]],
+    ["Camera", CAMERA_LABEL[v.camera]],
+    ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
+    ["End frame", !v.endFrame ? "None" : endFrameGone(v) ? "Deleted" : v.endFrame.kind === "generation_image" ? "Generated image" : "Photo"],
     ["Aspect", ASPECT_LABEL[v.aspect]],
     ["Engine", v.engine ?? "-"],
     ["Render time", fmtMs(v.timings.runMs)],
@@ -89,7 +97,9 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
                 <Badge className="hover:text-fg">{v.characterName}</Badge>
               </Link>
             )}
-            <Badge>{v.durationS} s · {MOTION_LABEL[v.motion]}</Badge>
+            <Badge testId="video-camera">
+              {v.durationS} s · {CAMERA_LABEL[v.camera]}
+            </Badge>
           </div>
           <p className="text-base leading-relaxed text-fg wrap-anywhere" data-testid="video-prompt-text">
             {v.prompt}
@@ -120,6 +130,8 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             </Alert>
           )}
         </Card>
+
+        {v.endFrame && <EndFrameCard video={v} />}
 
         <Card>
           <h2 className="mb-3 text-label uppercase text-muted">Details</h2>
@@ -166,5 +178,36 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
         </div>
       </aside>
     </div>
+  );
+}
+
+/** The image the clip ends on (V3): a small frame linking to where it came from, or "End frame deleted". */
+function EndFrameCard({ video: v }: { video: Video }) {
+  const gone = endFrameGone(v);
+  const href = endFrameHref(v);
+  const frame = (
+    <ImageFrame
+      src={v.endFrame?.thumbnailUrl}
+      alt={gone ? "" : "End frame"}
+      state={gone || !v.endFrame?.thumbnailUrl ? "empty" : "ready"}
+      aspect="square"
+      radius="md"
+      className="w-20 shrink-0"
+    />
+  );
+  return (
+    <Card padding="sm" className="flex items-center gap-3" testId="video-end-frame" data-state={gone ? "deleted" : "ready"}>
+      {href ? (
+        <Link href={href} className="rounded-xl focus-ring" aria-label="Open the end frame's source">
+          {frame}
+        </Link>
+      ) : (
+        frame
+      )}
+      <div className="min-w-0">
+        <p className="text-label uppercase text-muted">End frame</p>
+        <p className="text-sm text-fg">{gone ? "End frame deleted" : "The clip blends into this image."}</p>
+      </div>
+    </Card>
   );
 }

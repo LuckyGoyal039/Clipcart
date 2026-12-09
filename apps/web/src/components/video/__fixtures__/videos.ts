@@ -55,3 +55,16 @@ export const failedVideo = (over: Partial<Video> = {}) =>
     error: { code: "SOURCE_MISSING", message: "The source image was deleted before the video started.", retryable: false },
     ...over,
   });
+
+/** A finished V3 video: dolly in at 70, ending on another generated image (or a deleted one). */
+export const endFrameVideo = (over: Partial<Video> = {}, deleted = false) =>
+  sampleVideo({
+    camera: "dolly_in",
+    motion: "zoom_in",
+    intensity: 70,
+    engine: "kenburns@2",
+    endFrame: deleted
+      ? { kind: "generation_image", generationId: null, imageId: null, photoId: null, thumbnailUrl: null }
+      : { kind: "generation_image", generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", photoId: null, thumbnailUrl: posterUrl },
+    ...over,
+  });
