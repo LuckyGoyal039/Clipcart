@@ -135,6 +135,8 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
             started = True
         else:
             repo.write_progress(vid, stage, p)
+        if rt.alive is not None:  # a progress write that went through: the job (and the DB) are alive
+            rt.alive()
 
     progress = ProgressWriter(write, min_interval=rt.progress_interval, clock=rt.clock, mapper=policy.video_progress)
     progress.update("preparing")

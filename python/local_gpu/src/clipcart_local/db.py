@@ -85,13 +85,37 @@ SELECT id, storage_key, content_type, size_bytes FROM character_photos
 """
 
 
+# A dead TCP connection (laptop sleep, Wi-Fi change, Neon closing an idle connection) must fail a query in
+# about a minute instead of hanging it: libpq otherwise uses the OS keepalive (2 hours on Windows), so a claim
+# or heartbeat on a half-open socket waited for hours. Windows sends 10 probes `keepalives_interval` apart after
+# `keepalives_idle` (~45 s); Linux uses keepalives_count and tcp_user_timeout (unacknowledged writes).
+CONNECT_TIMEOUT_S = 15
+KEEPALIVE_PARAMS: dict[str, int] = {
+    "keepalives": 1, "keepalives_idle": 15, "keepalives_interval": 3, "keepalives_count": 3, "tcp_user_timeout": 30_000,
+}
+
+
+def is_uuid(value: Any) -> bool:
+    """A uuid (object or text). Anything else in a uuid column comparison aborts the statement (and its
+    transaction) with a cast error, so ids from a job payload are checked before they reach SQL."""
+    import uuid
+
+    return isinstance(value, uuid.UUID) or (isinstance(value, str) and _UUID.match(value) is not None)
+
+
+def payload_uuid(payload: Any, key: str) -> str | None:
+    """payload[key] when the payload is an object and the value is a uuid string, else None."""
+    value = payload.get(key) if isinstance(payload, dict) else None
+    return value if isinstance(value, str) and _UUID.match(value) else None
+
+
 def connect(url: str, schema: str | None = None) -> Any:
     import psycopg
     from psycopg.rows import dict_row
 
     conn = psycopg.connect(
-        url, autocommit=True, prepare_threshold=None, row_factory=dict_row, connect_timeout=15,
-        application_name="clipcart-local-worker",
+        url, autocommit=True, prepare_threshold=None, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT_S,
+        application_name="clipcart-local-worker", **KEEPALIVE_PARAMS,
     )
     if schema:
         conn.execute(f'SET search_path TO "{schema}", public')
@@ -119,8 +143,28 @@ class PgRepo:
                 missing.append(t)
         return missing
 
+    def close(self) -> None:
+        """Close the connection; never raises (it is usually already broken when this is called)."""
+        try:
+            self.conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
     def reset_stale(self, host_prefix: str, older_than: timedelta = timedelta(minutes=10)) -> list[dict[str, Any]]:
         """Jobs left 'running' by a dead worker on this host: back to waiting (or failed when out of attempts)."""
+        return self._reset(
+            "locked_by LIKE %(prefix)s AND locked_at < now() - %(age)s",
+            {"prefix": host_prefix.replace("%", r"\%").replace("_", r"\_") + "%", "age": older_than},
+        )
+
+    def reset_own_orphans(self) -> list[dict[str, Any]]:
+        """Jobs still 'running' under THIS worker id while the loop runs none: a claim whose reply was lost when the
+        connection dropped (committed on the server, never seen here), or a job whose final write failed. Nothing
+        else would ever reset them: the sweeper skips this worker's own jobs and its heartbeat stays fresh. Call it
+        only between jobs."""
+        return self._reset("locked_by = %(me)s", {"me": self.worker_id})
+
+    def _reset(self, owner_sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         with self.conn.transaction():
             rows = self.conn.execute(
                 """
@@ -132,13 +176,14 @@ class PgRepo:
                     finished_at = CASE WHEN attempts < max_attempts THEN NULL ELSE now() END,
                     updated_at = now()
                  WHERE status = 'running' AND type = ANY(%(types)s)
-                   AND locked_by LIKE %(prefix)s AND locked_at < now() - %(age)s
+                   AND """ + owner_sql + """
                 RETURNING id, type, status, payload
                 """,
-                {"prefix": host_prefix.replace("%", r"\%").replace("_", r"\_") + "%", "age": older_than,
-                 "types": self.types},
+                {**params, "types": self.types},
             ).fetchall()
             for r in rows:
+                # A malformed payload (not an object, or an id that is not a uuid) must not abort the whole reset on
+                # a cast error: the job is still reset, only its subject write is skipped.
                 self._reset_subject(r)
         return rows
 
@@ -151,11 +196,11 @@ class PgRepo:
                 # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
                 self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
         elif r["type"] == "generate_video":
-            vid = payload.get("videoId")
-            if isinstance(vid, str) and _UUID.match(vid):
+            vid = payload_uuid(payload, "videoId")
+            if vid:
                 self.conn.execute(REQUEUE_VIDEO_SQL if r["status"] == "waiting" else FAIL_VIDEO_SQL, (vid,))
         elif r["type"] == "generate":
-            gid = payload.get("generationId")
+            gid = payload_uuid(payload, "generationId")
             if not gid:
                 return
             if r["status"] == "waiting":
@@ -182,6 +227,8 @@ class PgRepo:
             return self.conn.execute(CLAIM_SQL, params).fetchone()
 
     def load_generation(self, generation_id: str) -> dict[str, Any] | None:
+        if not is_uuid(generation_id):  # a malformed payload id: no such generation (never a cast error)
+            return None
         return self.conn.execute(
             """
             SELECT id, user_id, character_id, base_model, face_method, prompt, negative_prompt, num_images,
@@ -309,7 +356,7 @@ class PgRepo:
                 status = "failed"
             if cur.rowcount != 1:
                 raise LostLock(job["id"])
-            if generation_id is not None:
+            if is_uuid(generation_id):  # a malformed id must not roll back the job write with a cast error
                 if status == "waiting":
                     self.conn.execute(
                         "UPDATE generations SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
@@ -353,16 +400,18 @@ class PgRepo:
                 (job["id"], self.worker_id),
             )
             if job.get("type") == "generate_video":
-                vid = payload.get("videoId")
-                if isinstance(vid, str) and _UUID.match(vid):
+                vid = payload_uuid(payload, "videoId")
+                if vid:
                     self.conn.execute(
                         "UPDATE videos SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
                         "WHERE id = %s AND status = 'running'",
                         (vid,),
                     )
                 return
-            gid = generation_id if generation_id is not None else (
-                payload.get("generationId") if job.get("type", "generate") == "generate" else None)
+            if generation_id is not None:
+                gid = generation_id if is_uuid(generation_id) else None  # a malformed id must not abort the release
+            else:
+                gid = payload_uuid(payload, "generationId") if job.get("type", "generate") == "generate" else None
             if gid is not None:
                 self.conn.execute(
                     "UPDATE generations SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "

@@ -48,7 +48,15 @@ Equivalent without the helper (same env vars as Setup):
   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`. Values are never logged.
 - Stop: Ctrl-C once = finish the current job, then exit. Ctrl-C twice = give the job back
   (`waiting`, attempt not counted) and exit (code 41).
-- Exit codes: 0 ok, 3 config/tables missing (or bad `--types`), 4 no CUDA (only when claiming `generate`), 5 retired after a CUDA error (restart it), 41 interrupted.
+- Exit codes: 0 ok, 3 config/tables/model weights missing (or bad `--types`), 4 no CUDA (only when claiming `generate`), 5 retired after a CUDA error or a CUDA context lost over a sleep (restart it), 41 interrupted (a second Ctrl-C, also during startup).
+- Database lost (Wi-Fi drop, laptop sleep, Neon closing the connection): the dead connection is closed at once
+  and the worker reconnects with a 1 s .. 30 s backoff, each attempt capped at 45 s, so it is back within about a
+  minute of the network. Connections use TCP keepalives (a dead socket fails in ~45 s, not the 2 h Windows
+  default). After a reconnect it gives back any job still `running` under its own id (a claim whose reply was
+  lost). While it cannot claim, its heartbeat writes nothing, so the app shows "offline" rather than "online".
+  It also starts (and waits) when the database is unreachable at startup.
+- Sleep/resume: a sleep slice that took >= 30 s means the laptop slept: the worker replaces its connections and
+  runs a tiny CUDA check before the next job; if CUDA is gone it exits 5 (the supervisor restarts it).
 - Startup: waits (polling every 30 s) until the web app's migration has created the tables, resets
   this host's jobs stuck in `running` for > 10 min, then loads the models.
 

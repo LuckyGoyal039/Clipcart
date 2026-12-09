@@ -43,9 +43,9 @@ def test_release_takes_only_the_job_and_finds_the_generation(repo, runtime):
 
 def test_pgrepo_release_derives_the_generation_from_a_generate_job():
     conn = _Conn()
-    PgRepo(conn, "w").release({"id": "j", "type": "generate", "payload": {"generationId": "g1"}})
+    PgRepo(conn, "w").release({"id": "j", "type": "generate", "payload": {"generationId": "11111111-0000-4000-8000-000000000001"}})
     gens = [p for s, p in conn.sql if "UPDATE generations" in s]
-    assert gens == [("g1",)]
+    assert gens == [("11111111-0000-4000-8000-000000000001",)]
 
 
 def test_pgrepo_release_never_touches_generations_for_other_types():
@@ -56,8 +56,8 @@ def test_pgrepo_release_never_touches_generations_for_other_types():
 
 def test_pgrepo_release_keeps_the_explicit_generation_id_of_older_callers():
     conn = _Conn()
-    PgRepo(conn, "w").release({"id": "j", "payload": {}}, "g9")  # the Modal drain still passes it
-    assert [p for s, p in conn.sql if "UPDATE generations" in s] == [("g9",)]
+    PgRepo(conn, "w").release({"id": "j", "payload": {}}, "99999999-0000-4000-8000-000000000009")  # the Modal drain still passes it
+    assert [p for s, p in conn.sql if "UPDATE generations" in s] == [("99999999-0000-4000-8000-000000000009",)]
 
 
 def test_reset_stale_ignores_unknown_types():
