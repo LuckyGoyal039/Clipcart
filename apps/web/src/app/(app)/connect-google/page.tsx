@@ -1,9 +1,11 @@
 import { CheckCircle2 } from "lucide-react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { Alert } from "@/components/ds/alert/alert";
+import { Card } from "@/components/ds/card/card";
+import { LinkButton } from "@/components/ds/link-button/link-button";
+import { PageHeader } from "@/components/ds/page-header/page-header";
 import { ConnectGoogleButton, GoogleLogo } from "@/components/google-button";
-import { LinkButton } from "@/components/ui/button";
-import { Card, PageHeader } from "@/components/ui/misc";
 import { oauthErrorMessage } from "@/lib/oauth-errors";
 import { auth, getSession } from "@/server/auth";
 import { env } from "@/server/env";
@@ -33,13 +35,15 @@ export default async function ConnectGooglePage({ searchParams }: { searchParams
         title="Google sign-in"
         subtitle={hasPassword ? "Sign in to ClipCart with Google as well as your password." : "This account signs in with Google."}
       />
-      <Card className="space-y-5 p-6">
+      <Card padding="lg" className="space-y-5">
         {linked ? (
           <div className="flex items-start gap-3" data-testid="google-linked">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-ok" />
-            <div>
-              <p className="font-medium">Google is connected</p>
-              <p className="mt-1 text-sm text-muted" data-testid="google-linked-detail">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-pill bg-ok-subtle text-ok-fg">
+              <CheckCircle2 aria-hidden className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-h3">Google is connected</p>
+              <p className="mt-1 text-body text-muted" data-testid="google-linked-detail">
                 {hasPassword
                   ? "You can now sign in with Google or with your email and password. Both open this same account."
                   : "You sign in to this account with Google. It has no ClipCart password."}
@@ -49,24 +53,26 @@ export default async function ConnectGooglePage({ searchParams }: { searchParams
         ) : (
           <>
             <div className="flex items-start gap-3">
-              <GoogleLogo className="mt-0.5" />
-              <div>
-                <p className="font-medium">Connect your Google account</p>
-                <p className="mt-1 text-sm text-muted">
-                  Use the Google account with the same email, <span className="font-medium text-fg">{email}</span>. Google asks you to
-                  confirm, then sends you back here.
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-pill border border-line bg-surface-2">
+                <GoogleLogo />
+              </span>
+              <div className="min-w-0">
+                <p className="text-h3">Connect your Google account</p>
+                <p className="mt-1 text-body text-muted">
+                  Use the Google account with the same email, <span className="break-all font-medium text-fg">{email}</span>. Google asks
+                  you to confirm, then sends you back here.
                 </p>
               </div>
             </div>
             {message && (
-              <p role="alert" className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-sm text-bad" data-testid="connect-google-error">
+              <Alert tone="bad" testId="connect-google-error">
                 {message}
-              </p>
+              </Alert>
             )}
             <ConnectGoogleButton loginHint={email} label={message ? "Try connecting Google again" : "Connect Google"} />
           </>
         )}
-        <LinkButton href="/create" variant="ghost" className="w-full">
+        <LinkButton href="/create" variant="ghost" fullWidth>
           Back to Create
         </LinkButton>
       </Card>

@@ -26,13 +26,15 @@ export type ScoreBadgeProps = Omit<ComponentProps<"span">, "children"> &
     overlay?: boolean;
     size?: "sm" | "md";
     digits?: number;
+    /** Keep the label for screen readers only (tight spaces; put it in `title` too). */
+    hideLabel?: boolean;
   };
 
-export function ScoreBadge({ value, label, tone, overlay, size = "md", digits = 2, className, testId, ...rest }: ScoreBadgeProps) {
+export function ScoreBadge({ value, label, tone, overlay, size = "md", digits = 2, hideLabel, className, testId, ...rest }: ScoreBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border font-medium",
         size === "md" ? "px-2.5 py-1 text-xs [&_svg]:size-3.5" : "px-2 py-0.5 text-[11px] [&_svg]:size-3",
         overlay ? "dark border-white/15 bg-black/65 text-fg backdrop-blur-md" : toneSoft[toneOf[tone]],
         className,
@@ -42,7 +44,7 @@ export function ScoreBadge({ value, label, tone, overlay, size = "md", digits = 
     >
       {overlay ? <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", fillOf[tone])} /> : <ScanFace aria-hidden />}
       {value != null && <span className="font-mono tabular-nums">{value.toFixed(digits)}</span>}
-      <span>{label}</span>
+      <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
     </span>
   );
 }

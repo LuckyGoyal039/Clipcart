@@ -44,6 +44,9 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter web lint
+      - name: Test ids (every id the e2e suites use is still rendered)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter web testids:check
       - name: Typecheck (typegen writes next-env.d.ts + .next/types; loads the config as a build, no env)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter web exec next typegen && pnpm --filter web typecheck

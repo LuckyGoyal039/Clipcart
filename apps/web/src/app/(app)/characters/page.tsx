@@ -1,12 +1,23 @@
 "use client";
-import { ImageOff, Plus, Users } from "lucide-react";
+import { Plus, Users } from "lucide-react";
 import Link from "next/link";
-import { LinkButton } from "@/components/ui/button";
-import { EmptyState, PageHeader, Skeleton } from "@/components/ui/misc";
-import { ErrorPanel } from "@/components/error-panel";
+import { cn } from "@/components/ds/_internal/cn";
+import { initials } from "@/components/ds/avatar/avatar";
+import { EmptyState } from "@/components/ds/empty-state/empty-state";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { LinkButton } from "@/components/ds/link-button/link-button";
+import { PageHeader } from "@/components/ds/page-header/page-header";
+import { Skeleton } from "@/components/ds/skeleton/skeleton";
+import { LoadError } from "@/components/load-error";
 import { useApi } from "@/hooks/use-api";
-import { cn } from "@/lib/cn";
 import type { Character, Page } from "@/lib/api-types";
+
+const GRID = "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5";
+
+/** One line under the name. The exact words are e2e contracts ("3 photos · ready to generate"). */
+function readinessText(c: Character) {
+  return c.readiness.canUseInstantId ? "ready to generate" : c.readiness.state === "analyzing" ? "checking photos" : "needs a clear photo";
+}
 
 export default function CharactersPage() {
   const { data, error, loading, reload } = useApi<Page<Character>>("/api/v1/characters?limit=50");
@@ -18,72 +29,75 @@ export default function CharactersPage() {
         title="Characters"
         subtitle="Each character is one person, with their consent and reference photos."
         actions={
-          <LinkButton href="/characters/new">
-            <Plus className="h-4 w-4" /> New character
+          <LinkButton href="/characters/new" leadingIcon={Plus}>
+            New character
           </LinkButton>
         }
       />
       {error ? (
-        <ErrorPanel error={error} onRetry={reload} />
+        <LoadError error={error} onRetry={reload} />
       ) : loading && !data ? (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+        <div className={GRID} aria-busy>
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="aspect-[4/5] rounded-2xl" />
+            <Skeleton key={i} className="aspect-[3/4] w-full rounded-card" />
           ))}
         </div>
       ) : list.length === 0 ? (
         <EmptyState
-          icon={<Users className="h-6 w-6" />}
+          icon={Users}
           title="No characters yet"
           body="Create a character from a few clear photos of one person. Then generate them anywhere."
           action={
-            <LinkButton href="/characters/new">
-              <Plus className="h-4 w-4" /> Create your first character
+            <LinkButton href="/characters/new" leadingIcon={Plus}>
+              Create your first character
             </LinkButton>
           }
         />
       ) : (
-        <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4" data-testid="character-list">
-          {list.map((c, i) => (
-            <li key={c.id} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-              <Link
-                href={`/characters/${c.id}`}
-                data-testid="character-card"
-                className="group relative block aspect-[4/5] overflow-hidden rounded-2xl border border-line bg-surface transition hover:border-line-strong"
-              >
-                {c.coverPhotoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={c.coverPhotoUrl} alt={c.name} className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]" />
-                ) : (
-                  <div className="grid h-full w-full place-items-center text-subtle">
-                    <ImageOff className="h-6 w-6" />
-                  </div>
-                )}
-                <div
-                  className={cn(
-                    "absolute inset-x-0 bottom-0 p-4 pt-14",
-                    // Over a photo the caption is always light on a dark fade; without one it uses the page colours.
-                    c.coverPhotoUrl
-                      ? "dark bg-gradient-to-t from-black/90 via-black/40 to-transparent"
-                      : "dark:bg-gradient-to-t dark:from-black/90 dark:via-black/40 dark:to-transparent",
+        <ul className={GRID} data-testid="character-list">
+          {list.map((c, i) => {
+            const ready = c.readiness.canUseInstantId;
+            const checking = !ready && c.readiness.state === "analyzing";
+            return (
+              <li key={c.id} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
+                <Link href={`/characters/${c.id}`} data-testid="character-card" className="group block rounded-card focus-ring">
+                  {c.coverPhotoUrl ? (
+                    <ImageFrame
+                      src={c.coverPhotoUrl}
+                      alt={c.name}
+                      aspect="portrait"
+                      className="ring-1 ring-line transition-[box-shadow,transform] duration-base ease-standard group-hover:-translate-y-0.5 group-hover:shadow-raised group-hover:ring-line-control"
+                      slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
+                    />
+                  ) : (
+                    <div className="grid aspect-[3/4] place-items-center rounded-2xl bg-surface-2 ring-1 ring-line transition-shadow duration-base group-hover:ring-line-control">
+                      <span aria-hidden className="grid h-16 w-16 place-items-center rounded-pill bg-accent-subtle text-h3 text-accent-subtle-fg">
+                        {initials(c.name)}
+                      </span>
+                    </div>
                   )}
-                >
-                  <p className="truncate text-base font-semibold">{c.name}</p>
-                  <p className="mt-0.5 text-xs text-muted">
-                    {c.photos.total} photo{c.photos.total === 1 ? "" : "s"}
-                    {c.readiness.canUseInstantId ? " · ready to generate" : c.readiness.state === "analyzing" ? " · checking photos" : " · needs a clear photo"}
-                  </p>
-                </div>
-              </Link>
-            </li>
-          ))}
+                  <div className="mt-2.5 min-w-0 px-0.5">
+                    <p className="truncate text-base font-semibold text-fg">{c.name}</p>
+                    <p className="flex items-center gap-1.5 text-caption text-muted">
+                      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-pill", ready ? "bg-ok" : checking ? "bg-info" : "bg-warn")} />
+                      <span className="truncate">
+                        {c.photos.total} photo{c.photos.total === 1 ? "" : "s"} · {readinessText(c)}
+                      </span>
+                    </p>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
           <li>
             <Link
               href="/characters/new"
-              className="flex aspect-[4/5] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong text-muted transition hover:border-accent/60 hover:text-fg"
+              className="flex aspect-[3/4] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-line-control text-muted transition-colors duration-fast hover:border-accent hover:bg-accent-subtle hover:text-accent-subtle-fg focus-ring"
             >
-              <Plus className="h-6 w-6" />
-              <span className="text-sm">New character</span>
+              <span className="grid h-12 w-12 place-items-center rounded-pill bg-surface-2">
+                <Plus aria-hidden className="h-5 w-5" />
+              </span>
+              <span className="text-sm font-medium">New character</span>
             </Link>
           </li>
         </ul>
