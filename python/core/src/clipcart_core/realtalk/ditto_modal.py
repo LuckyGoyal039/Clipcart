@@ -17,14 +17,14 @@ from typing import Any, Final
 
 from PIL import Image
 
-from clipcart_core.realtalk.interface import (
+from clipcart_core.remote import calls
+from clipcart_core.talking.api import (
     MAX_WAV_BYTES,
     NoFace,
     NoSpeech,
     ScriptTooLong,
     TalkingSettings,
 )
-from clipcart_core.remote import calls
 from clipcart_core.video import ffmpeg
 from clipcart_core.video.api import ASPECTS, MAX_VIDEO_BYTES, EngineFailed, RunContext, VideoFile
 from clipcart_core.video.prepare import fit, output_size

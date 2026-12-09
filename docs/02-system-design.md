@@ -552,9 +552,9 @@ Approach to be provided by the user before building starts.
 |---|---|---|
 | `modal:` jobs stuck in `running` | Modal `sweep` (every 30 min) | `locked_at` older than 900 s |
 | this host's stuck jobs | laptop worker at startup (`PgRepo.reset_stale`) | `locked_by LIKE '<host>:%'`, older than 10 min |
-| a `generate_video` job stuck on this host | laptop worker at startup (`PgRepo.reset_stale`) | the same rule; the video goes back to `queued` (or `failed` / `WORKER_CRASHED` when out of attempts) |
-| a `generate_video` job stuck on another dead local worker | laptop sweeper `stuck_videos` | the `stuck` rule with `videos.updated_at` as progress (a crash plus a restart within 10 min is caught here, not by `reset_stale`) |
-| `generate_video` jobs waiting 30 min | the web only (lazy expiry, `expireOverdueVideosForUser`) | code `TIMEOUT`, reason `queue_timeout`, "No video worker picked this up within 30 minutes. Try again." |
+| a `generate_video` or `generate_talking` job stuck on this host | laptop worker at startup (`PgRepo.reset_stale`) | the same rule; the video goes back to `queued` (or `failed` / `WORKER_CRASHED` when out of attempts) |
+| a `generate_video` or `generate_talking` job stuck on another dead local worker | laptop sweeper `stuck_videos` | the `stuck` rule with `videos.updated_at` as progress (a crash plus a restart within 10 min is caught here, not by `reset_stale`) |
+| `generate_video` / `generate_talking` jobs waiting 30 min | the web only (lazy expiry, `expireOverdueVideosForUser`) | code `TIMEOUT`, reason `queue_timeout`, "No video worker picked this up within 30 minutes. Try again." |
 | video jobs on Modal | never: Modal claims only `generate` | – |
 | any other non-Modal stuck `generate` job | laptop sweeper `stuck` | running 10+ min, no progress (`generations.updated_at`) for 10+ min, and its worker is gone (no fresh heartbeat for that exact `locked_by`) or it hit the 90-min ceiling; never `modal:%`, never its own id |
 | `generate` jobs waiting 30 min past `run_after` | Modal `sweep`, laptop sweeper `overdue`, and the web (lazy expiry, per user) | the same SQL text, code `TIMEOUT`, reason `queue_timeout`, message "No GPU worker picked this up within 30 minutes. Try again." (idempotent, so running more than one is harmless) |
@@ -682,6 +682,55 @@ DB, API and UI do not change. Gate: peak VRAM under 5.6 GB for 5 s at 768x448.
 (1796796472859) is after the parked lora branch's `0006_loras` (1796729808587), which the dev DB has already applied.
 The drizzle migrator ignores `idx` and applies an entry only when its `when` is greater than the newest applied one, so
 any DB that applied 0007 without 0006 (prod, CI, a fresh branch) will **silently skip loras**. At that merge either
-renumber loras to `0008_loras` with a new `when` and idempotent SQL (`CREATE TABLE IF NOT EXISTS`, constraints inside
-`DO $$ ... IF NOT EXISTS ...`), because dev already has the table, or mark it applied by hand.
-`apps/web/src/db/migrations-journal.test.ts` guards the order. The next `db:generate` comes out as `0008_*` by itself.
+renumber loras to the next free number (0008 is taken by `0008_talking_videos`, section 15) with a `when` after the
+newest applied one and idempotent SQL (`CREATE TABLE IF NOT EXISTS`, constraints inside `DO $$ ... IF NOT EXISTS ...`),
+because dev already has the table, or mark it applied by hand. `apps/web/src/db/migrations-journal.test.ts` guards the
+order.
+
+## 15. Talking video (V4: a still image speaks a script)
+
+**Kind, not a new table.** A talking video is a `videos` row with `kind = 'talking'`; V2 rows are `animate`. So the
+list, detail, player, delete, download, cancel, caps, sweeper and account erasure cover talking videos with no new
+path; the type checks became `IN ('generate_video','generate_talking')` (web: cancel, lazy expiry, queue position,
+character delete; worker: `_reset_subject`, `release`, `stuck_videos`). The script is stored in `prompt` (the same
+1-500 code point CHECK), motion is `'auto'`, and the new columns are `voice` (a format check only; the catalogue is
+`src/lib/voices.ts` = `clipcart_core.talking.voices`), `audio_duration_ms` (1-60 000) and `tts_engine` (`engine`
+keeps the animator). `duration_s` is per kind: animate 1-10 s, talking 1-60 s (an estimate, code points / 14, until
+the worker records the audio length rounded up). `videos_kind_fields_check` keeps animate rows free of talking fields.
+No new storage key: the wav is not stored (the mp4 carries the audio and the script can be spoken again), so the
+three V2 keys and the sweeper are unchanged.
+
+**API.** `POST /api/v1/videos/talking` {source, script, voice, aspect?, seed?}. Kill switches GENERATION, VIDEO and
+`TALKING_ENABLED` (unset = off, 503 `TALKING_DISABLED`). The create steps are shared with animate in
+`server/queue-video.ts`: one Idempotency-Key space (a replay returns the original video of either kind) and shared
+caps (2 active, 10 per UTC day across both kinds). Script rules, the same in the form, the API and the worker (one
+corpus, `src/lib/__fixtures__/script-cases.json`, read by vitest and pytest): 1-500 code points, no C0 (except
+newline and tab), DEL, C1, lone surrogates or bidi controls, not whitespace only, at least one letter or digit, and
+English only for now ("English only for now with this voice": a letter or digit outside U+0000-024F and
+U+1E00-1EFF is refused). Markup is data and is never interpreted.
+
+**Plug-ins** (`clipcart_core.talking`): `TtsEngine.speak(text, voice, settings, out_path, ctx) -> AudioFile` and
+`TalkingEngine.animate_talking(image, wav, settings, out_path, ctx) -> VideoFile`, with lazy registries:
+- TTS (`CLIPCART_TTS_ENGINE` / `--tts-engine`): `tones` (the default; a deterministic tone per word, CPU, tests and
+  CI), `sapi` (the Windows desktop voices through a comtypes child process with SVSFIsNotXML; DEV/TEST ONLY, never a
+  default, because it needs the owner's laptop), `kokoro_modal` (Kokoro-82M on Modal; opt-in, needs
+  `CLIPCART_REAL_MODELS=1`; the cloud-first work makes it the production voice).
+- Talking (`CLIPCART_TALKING_ENGINE` / `--talking-engine`): `audiopulse` (the default; ffmpeg only: a slow zoom, a
+  waveform strip that moves with the voice, AAC mono 48 kHz, 25 fps), `ditto_modal` (Ditto on Modal; opt-in, as above).
+
+The engine contract: `text` is plain text (every markup, phoneme and filename mode is off); argv holds only numbers,
+enum strings and tmp paths; the script never reaches argv or logs. The worker checks every wav (`check_wav`: size
+before parsing, a 0-frame wav is NO_SPEECH, over 60 s is SCRIPT_TOO_LONG), every mp4 (the V2 rules plus an AAC mono
+48 kHz track within 0.1 s of the video), and re-checks the script. NO_SPEECH, SCRIPT_TOO_LONG, VOICE_UNAVAILABLE and
+an invalid script are final; a TTS timeout or an unavailable engine is retried.
+
+**Worker.** `generate_talking` is in the default types. Both engines are checked before the GPU rule; with the
+default types a failed check drops only `generate_talking` (`talking_disabled`), an explicit `--types
+generate_talking` exits 3. The CPU placeholders need no GPU, so a talking-only worker imports no torch and takes no
+GPU lock. Cleanup ownership is the V2 video table in section 13 (both video job types).
+
+**Migration note.** `0008_talking_videos` has the hand-set journal `when` 1796810000000 (after 0007 and after V3's
+reserved slot; V3 added no migration, so this is 0008 with `prevId` = 0007's snapshot). Apply it **before** any V4
+web build or V4 worker uses the DB: V4 reads `kind`/`voice` on every video, and a V4 video worker refuses to start
+without them (`schema_too_old`, exit 3). A branch that adds a migration before it needs a `when` above 1796810000000,
+otherwise a DB that ran this one skips it silently. The next free number is 0009.

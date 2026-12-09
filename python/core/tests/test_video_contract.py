@@ -50,7 +50,9 @@ def test_openapi_matches() -> None:
     assert s["VideoMotion"]["enum"] == list(api.MOTIONS)
     assert s["VideoAspect"]["enum"] == list(api.ASPECTS)
     assert s["VideoStatus"]["enum"] == list(api.STATUSES)
-    assert s["VideoStage"]["enum"] == list(api.STAGES)
+    from clipcart_core.talking import api as tapi
+
+    assert s["VideoStage"]["enum"] == list(tapi.STAGES)  # V4: talking adds `speaking`
     req = s["CreateVideoRequest"]["properties"]
     assert req["durationS"]["enum"] == list(api.DURATIONS)
     assert req["prompt"]["maxLength"] == 500
@@ -60,7 +62,11 @@ def test_openapi_matches() -> None:
 def test_ts_stage_list_matches() -> None:
     types_ts = (WEB / "src" / "lib" / "video-types.ts").read_text(encoding="utf-8")
     m = re.search(r"export const VIDEO_STAGES = \[(.*?)\]", types_ts, re.S)
-    assert m and re.findall(r'"([a-z_]+)"', m.group(1)) == list(api.STAGES)
+    # V4: VIDEO_STAGES lists every stage (talking adds `speaking`); an animate video skips `speaking`.
+    from clipcart_core.talking import api as tapi
+
+    assert m and re.findall(r'"([a-z_]+)"', m.group(1)) == list(tapi.STAGES)
+    assert [s for s in tapi.STAGES if s != "speaking"] == list(api.STAGES)
     schemas_ts = (WEB / "src" / "lib" / "video-schemas.ts").read_text(encoding="utf-8")
     assert "export const VIDEO_DURATIONS = [3, 4, 5] as const;" in schemas_ts and api.DURATIONS == (3, 4, 5)
     assert "export const VIDEO_PROMPT_MAX = 500;" in schemas_ts

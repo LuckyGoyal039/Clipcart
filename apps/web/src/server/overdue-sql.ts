@@ -7,6 +7,8 @@
  * TIMEOUT/queue_timeout, and its queued generation fails with the same message. Only this user's rows;
  * generations without a job are never touched.
  */
+import { VIDEO_JOB_TYPES_SQL } from "@/db/schema";
+
 export const QUEUE_TIMEOUT_MIN = 30;
 export const QUEUE_TIMEOUT_CODE = "TIMEOUT";
 export const QUEUE_TIMEOUT_REASON = "queue_timeout";
@@ -50,7 +52,7 @@ export const expireParams = (userId: string) => [
 ];
 
 // ---------------------------------------------------------------- videos (V2)
-// The same rule for generate_video jobs. Only web lazy expiry fails overdue video jobs (the laptop sweeper and
+// The same rule for video jobs (generate_video and V4's generate_talking). Only web lazy expiry fails overdue video jobs (the laptop sweeper and
 // Modal never do): it runs on every video list, detail and create for that user, which is exactly when an
 // overdue video matters (the active cap or the UI).
 export const VIDEO_QUEUE_TIMEOUT_MESSAGE = "No video worker picked this up within 30 minutes. Try again.";
@@ -67,7 +69,7 @@ select exists (
 export const EXPIRE_OVERDUE_VIDEOS_SQL = `
 with overdue as (
   select j.id from jobs j
-   where j.status = 'waiting' and j.type = 'generate_video'
+   where j.status = 'waiting' and j.type in ${VIDEO_JOB_TYPES_SQL}
      and j.run_after < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
      and j.payload->>'videoId' in (select v.id::text from videos v where v.user_id = $1 and v.status = 'queued')
    order by j.run_after

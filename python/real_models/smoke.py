@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     eng.make_video(img, a.prompt, s, out, ctx)
             elif a.cmd == "kokoro":
-                from clipcart_core.realtalk.interface import TtsSettings
+                from clipcart_core.talking.api import TtsSettings
                 from clipcart_core.realtalk.kokoro_modal import KokoroModalTts
 
                 eng = KokoroModalTts()

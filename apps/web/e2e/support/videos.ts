@@ -111,12 +111,12 @@ export async function createVideo(u: VidUser, data: Record<string, unknown> = {}
 
 export async function parkJob(videoId: string) {
   await vdb()`update jobs set run_after = now() + interval '1 day'
-    where type = 'generate_video' and status = 'waiting' and payload->>'videoId' = ${videoId}`;
+    where type in ('generate_video', 'generate_talking') and status = 'waiting' and payload->>'videoId' = ${videoId}`;
 }
 
 export async function jobOf(videoId: string): Promise<{ id: string; status: string; last_error: string | null } | undefined> {
   const [j] = await vdb()<{ id: string; status: string; last_error: string | null }[]>`
-    select id, status, last_error from jobs where type = 'generate_video' and payload->>'videoId' = ${videoId}
+    select id, status, last_error from jobs where type in ('generate_video', 'generate_talking') and payload->>'videoId' = ${videoId}
     order by created_at desc limit 1`;
   return j;
 }
@@ -157,7 +157,10 @@ export async function seedVideo(u: VidUser, o: SeedVideo = {}): Promise<string> 
  * sweeps. The venv is %LOCALAPPDATA%\clipcart\<CLIPCART_E2E_VENV or venv-gpu-v2>, an editable install of THIS
  * checkout (venv-gpu-a points at another checkout without video support).
  */
-export async function runVideoWorker(jobId: string): Promise<{ code: number | null; tail: string }> {
+export async function runVideoWorker(
+  jobId: string,
+  opts: { types?: "generate_video" | "generate_talking" } = {},
+): Promise<{ code: number | null; tail: string }> {
   await vdb()`update jobs set run_after = now() where id = ${jobId} and status = 'waiting'`;
   const localGpu = path.resolve(__dirname, "../../../../python/local_gpu");
   const env = {
@@ -172,7 +175,7 @@ export async function runVideoWorker(jobId: string): Promise<{ code: number | nu
     "uv",
     [
       "run", "--frozen", "--no-sync", "clipcart-local-worker",
-      "--types", "generate_video", "--once", "--no-wait-tables",
+      "--types", opts.types ?? "generate_video", "--once", "--no-wait-tables",
       "--job-id", jobId,
       "--user-email-like", VID_EMAIL_LIKE,
     ],

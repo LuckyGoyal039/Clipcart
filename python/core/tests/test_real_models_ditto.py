@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from clipcart_core.realtalk import interface as ti
+from clipcart_core.talking import api as ti
 from clipcart_core.realtalk.ditto_modal import DittoModalTalker, wav_ms
 from clipcart_core.remote import calls
 from clipcart_core.timing import Deadline

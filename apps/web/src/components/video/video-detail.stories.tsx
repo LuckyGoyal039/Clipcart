@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { NOW, failedVideo, queuedVideo, sampleVideo } from "./__fixtures__/videos";
+import { NOW, failedVideo, queuedVideo, sampleVideo, talkingVideo } from "./__fixtures__/videos";
 import { VideoDetail } from "./video-detail";
 
 const meta = {
@@ -56,5 +56,63 @@ export const FromAPhotoWithTheSourceGone: Story = {
   args: { video: sampleVideo({ source: { kind: "character_photo", generationId: null, imageId: null, photoId: null, thumbnailUrl: null } }) },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByTestId("video-source")).toHaveAttribute("href", `/characters/${sampleVideo().characterId}`);
+  },
+};
+
+/** Talking (V4): the transcript, the voice rows, a short accessible name for the player and no motion. */
+export const TalkingDone: Story = {
+  args: { video: talkingVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const t = c.getByTestId("video-transcript");
+    await expect(t).toHaveTextContent("Hi! I'm Ada. Thanks for stopping by.");
+    await expect(t).toHaveAttribute("dir", "auto");
+    await expect(c.getByTestId("video-kind-badge")).toHaveTextContent("Talking");
+    const player = c.getByTestId("video-player");
+    await expect(player).toHaveAccessibleName("Talking video");
+    await expect(player).toHaveAttribute("aria-describedby", t.id);
+    await expect(player).not.toHaveAttribute("muted");
+    await expect(c.getByText("Voice")).toBeInTheDocument();
+    await expect(c.getByTitle("Female")).toBeInTheDocument();
+    await expect(c.getByTitle("3.4 s")).toBeInTheDocument();
+    await expect(c.getByTitle("tones@1")).toBeInTheDocument();
+    await expect(c.queryByText("Motion")).toBeNull();
+    await expect(c.queryByText(/· Auto/)).toBeNull();
+  },
+};
+
+export const TalkingQueuedSpeaking: Story = {
+  args: { video: talkingVideo({ status: "running", stage: "speaking", progress: 8, video: null, completedAt: null }) },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-step-speaking")).toHaveAttribute("aria-current", "step");
+    await expect(c.getByTestId("video-transcript")).toBeInTheDocument();
+    await expect(c.queryByTestId("video-player")).toBeNull();
+  },
+};
+
+export const TalkingFailedNoSpeech: Story = {
+  args: {
+    video: talkingVideo({
+      status: "failed",
+      stage: "speaking",
+      video: null,
+      error: { code: "NO_SPEECH", message: "The voice could not read this script. Use words in English.", retryable: false },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-error")).toHaveTextContent("Use words in English.");
+    await expect(c.getByTestId("video-error-code")).toHaveTextContent("NO_SPEECH");
+  },
+};
+
+/** Markup in a script is shown as text: no element is made from it. */
+export const TalkingMarkupIsText: Story = {
+  args: { video: talkingVideo({ prompt: "<b>hi</b><img src=x onerror=alert(1)>" }) },
+  play: async ({ canvasElement }) => {
+    const t = within(canvasElement).getByTestId("video-transcript");
+    await expect(t).toHaveTextContent("<b>hi</b><img src=x onerror=alert(1)>");
+    await expect(t.querySelector("b, img")).toBeNull();
   },
 };

@@ -3,7 +3,8 @@
  * the migrator ignores `idx` and applies an entry only when its `when` is greater than the newest
  * created_at in drizzle.__drizzle_migrations. An entry dated before a migration a DB already applied
  * is skipped on that DB forever, silently.
- * (Merged from dev's V2 version, which guarded 0007_videos, and lora-training's, which guards 0009_loras.)
+ * (Merged from dev's V2 version, which guarded 0007_videos, lora-training's, which guards 0009_loras, and V4's,
+ * which guards 0008_talking_videos.)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,8 +16,11 @@ const journal = JSON.parse(fs.readFileSync(path.join(dir, "meta", "_journal.json
   entries: { idx: number; when: number; tag: string }[];
 };
 
-/** Newest `when` the shared dev DB has applied: 0007_videos (it also applied the old 0006_loras, 1796729808587). */
-const DEV_DB_LAST_APPLIED = 1796796472859;
+/**
+ * Newest `when` the shared dev DB has applied: 0008_talking_videos (it also applied the old 0006_loras,
+ * 1796729808587, and 0007_videos; 0010's widening was applied there by hand, which is safe: it is idempotent).
+ */
+const DEV_DB_LAST_APPLIED = 1796810000000;
 /**
  * `when` values applied on the dev DB, or announced by open branches: the old 0006_loras (applied on dev, replaced
  * by 0009_loras), 0007_videos (in dev) and V4's 0008_talking_videos. Cloud-first's 0010_* (1796850000000) comes
@@ -57,14 +61,22 @@ describe("migrations journal", () => {
     }
   });
 
-  it("chains every snapshot on the one before it in journal order (0009 on 0007)", () => {
+  it("keeps the talking migration's hand-set `when` (V4)", () => {
+    const talking = journal.entries.find((e) => e.tag.endsWith("_talking_videos"));
+    expect(talking).toMatchObject({ idx: 8, tag: "0008_talking_videos", when: 1796810000000 });
+    expect(talking!.when).toBeGreaterThan(1796800000000); // after V3's reserved slot
+  });
+
+  it("chains every snapshot on the one before it in journal order (0008 on 0007, 0009 on 0008)", () => {
     let prev = "00000000-0000-0000-0000-000000000000";
     for (const e of journal.entries) {
       const snap = snapshotOf(e.tag);
       expect(snap.prevId, e.tag).toBe(prev);
       prev = snap.id;
     }
-    expect(snapshotOf("0009_loras").prevId).toBe(snapshotOf("0007_videos").id);
+    expect(snapshotOf("0008_talking_videos").prevId).toBe(snapshotOf("0007_videos").id);
+    expect(snapshotOf("0009_loras").prevId).toBe(snapshotOf("0008_talking_videos").id);
+    expect(snapshotOf("0010_usage_media_kinds").prevId).toBe(snapshotOf("0009_loras").id);
   });
 
   it("keeps 0009_loras idempotent: every CREATE is IF NOT EXISTS and every ALTER / trigger is guarded", () => {

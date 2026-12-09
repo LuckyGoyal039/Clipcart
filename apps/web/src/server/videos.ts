@@ -3,9 +3,10 @@
  * Ownership rule: another user's video, image or photo is 404, never 403 (existence is not leaked).
  */
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { characterPhotos, characters, generationImages, generations, jobs, videos } from "@/db/schema";
+import { characterPhotos, characters, generationImages, generations, jobs, VIDEO_JOB_TYPES, videos } from "@/db/schema";
 import type { CreateVideoBody } from "@/lib/video-schemas";
 import { VIDEO_STAGES, type Video, type VideoStage } from "@/lib/video-types";
+import { voiceLabel, type VoiceId } from "@/lib/voices";
 import { db } from "./db";
 import { ApiError, notFound } from "./http";
 import { presignGet } from "./storage";
@@ -67,13 +68,13 @@ export async function resolveSource(userId: string, source: VideoSource): Promis
   return { kind: source.kind, characterId: row.characterId, generationId: null, imageId: null, photoId: row.photoId, storageKey: row.storageKey };
 }
 
-/** 1 = next to run. Counts waiting generate_video jobs created before this video. */
+/** 1 = next to run. Counts waiting video jobs (both kinds share one worker queue) created before this video. */
 async function queuePosition(v: VideoRow): Promise<number | null> {
   if (v.status !== "queued") return null;
   const [{ n }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(jobs)
-    .where(and(eq(jobs.type, "generate_video"), eq(jobs.status, "waiting"), lt(jobs.createdAt, v.createdAt)));
+    .where(and(inArray(sql<string>`${jobs.type}`, [...VIDEO_JOB_TYPES]), eq(jobs.status, "waiting"), lt(jobs.createdAt, v.createdAt)));
   return n + 1;
 }
 
@@ -122,6 +123,7 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
           photoId: v.sourcePhotoId,
           thumbnailUrl: sourceThumb,
         },
+        kind: v.kind,
         prompt: v.prompt,
         durationS: v.durationS,
         motion: v.motion,
@@ -146,6 +148,15 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
               }
             : null,
         engine: v.engine,
+        talking:
+          v.kind === "talking"
+            ? {
+                voice: v.voice as VoiceId,
+                voiceLabel: voiceLabel(v.voice ?? ""),
+                audioDurationMs: v.audioDurationMs,
+                ttsEngine: v.ttsEngine,
+              }
+            : null,
         timings: {
           queueMs: v.queueMs ?? (v.startedAt ? v.startedAt.getTime() - v.createdAt.getTime() : null),
           runMs: v.runMs,

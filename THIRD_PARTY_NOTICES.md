@@ -54,6 +54,10 @@ into the Volume `clipcart-rm-weights`; never downloaded to the laptop and never 
 | onnxruntime, insightface (code), pydantic | MIT |
 | structlog | MIT or Apache-2.0 |
 | Pillow | MIT-CMU (HPND) |
+| comtypes (local worker only, Windows; the dev-only `sapi` voice engine) | MIT |
+
+The dev-only `sapi` voice engine speaks through the Windows SAPI desktop voices installed on the machine (an OS
+component); ClipCart does not ship or redistribute them, and they are never used in production.
 
 Exact versions are pinned in `python/uv.lock`; the Modal image installs `python/worker/requirements.modal.txt`,
 exported from that lock.

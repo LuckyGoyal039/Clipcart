@@ -1,5 +1,5 @@
 "use client";
-import { Clapperboard, Copy, ExternalLink } from "lucide-react";
+import { Clapperboard, Copy, ExternalLink, MessageSquareText } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { notify } from "@/components/ds/toast/toast";
 import { DeleteGenerationButton, GenerationError, GenerationStatusBadge, LiveProgress, PartialNotice } from "@/components/generation-card";
 import { LoadError } from "@/components/load-error";
-import { useVideosEnabled } from "@/components/video/video-feature";
+import { useTalkingEnabled, useVideosEnabled } from "@/components/video/video-feature";
 import { ImageScoreBadge, ScoreExplainer } from "@/components/score";
 import { useApi } from "@/hooks/use-api";
 import { fmtDuration, isActive, useGeneration } from "@/hooks/use-generation";
@@ -38,6 +38,7 @@ export default function GenerationPage() {
 function Detail({ initial }: { initial: Generation }) {
   const router = useRouter();
   const videosOn = useVideosEnabled();
+  const talkingOn = useTalkingEnabled();
   const [gen, setGen] = useGeneration(initial);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [canceling, setCanceling] = useState(false);
@@ -172,6 +173,11 @@ function Detail({ initial }: { initial: Generation }) {
             {img && videosOn && (
               <LinkButton href={`/videos/new?generationId=${gen.id}&imageId=${img.id}`} variant="ghost" size="sm" leadingIcon={Clapperboard} testId="animate-image">
                 Animate
+              </LinkButton>
+            )}
+            {img && talkingOn && (
+              <LinkButton href={`/videos/talk?generationId=${gen.id}&imageId=${img.id}`} variant="ghost" size="sm" leadingIcon={MessageSquareText} testId="talk-image">
+                Make it talk
               </LinkButton>
             )}
             {!active && (

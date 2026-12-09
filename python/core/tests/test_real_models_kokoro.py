@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from clipcart_core.realtalk import interface as ti
+from clipcart_core.talking import api as ti
+from clipcart_core.talking import voices
 from clipcart_core.realtalk.kokoro_modal import KokoroModalTts
 from clipcart_core.remote import calls
 from clipcart_core.timing import Deadline
@@ -53,7 +54,7 @@ def test_success_writes_wav(tmp_path: Path) -> None:
 
 
 def test_voices_cover_the_v4_catalogue() -> None:
-    assert tuple(v.id for v in KokoroModalTts(backend=FakeBackend([])).voices()) == ti.VOICES
+    assert tuple(v.id for v in KokoroModalTts(backend=FakeBackend([])).voices()) == voices.VOICES
 
 
 def test_no_opt_in(tmp_path: Path) -> None:

@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { jobs, videos } from "@/db/schema";
+import { jobs, VIDEO_JOB_TYPES_SQL, videos } from "@/db/schema";
 import { db } from "@/server/db";
 import { ApiError, authed, json, uuidParam } from "@/server/http";
 import { log } from "@/server/log";
@@ -17,7 +17,7 @@ export const POST = authed(async ({ user, params, requestId }) => {
     // SKIP LOCKED: if the worker is claiming this job right now, treat it as started.
     const claimed = await tx.execute<{ id: string }>(sql`
       select id from jobs
-      where status = 'waiting' and type = 'generate_video' and payload->>'videoId' = ${v.id}
+      where status = 'waiting' and type in ${sql.raw(VIDEO_JOB_TYPES_SQL)} and payload->>'videoId' = ${v.id}
       for update skip locked`);
     if (claimed.length === 0) return null;
     await tx

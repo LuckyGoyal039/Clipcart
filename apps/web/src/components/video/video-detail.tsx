@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Download, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Mic, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
@@ -42,14 +42,24 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
   const src = sourceHref(v);
   const file = v.video;
   const ratio = file?.width && file.height ? { width: file.width, height: file.height } : undefined;
+  const talk = v.kind === "talking" ? v.talking : null;
+  // A talking clip's accessible name is short; its script is the description (a 500-character name helps nobody).
+  const label = talk ? "Talking video" : v.prompt;
+  const transcriptId = `video-transcript-${v.id}`;
   const meta: [string, string][] = [
-    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${v.durationS} s`],
+    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${talk ? "~" : ""}${v.durationS} s`],
     ["Size", file?.width && file.height ? `${file.width}×${file.height}` : "-"],
     ["File", fmtBytes(file?.sizeBytes ?? null)],
     ["FPS", file?.fps != null ? String(file.fps) : "-"],
-    ["Motion", MOTION_LABEL[v.motion]],
+    ...(talk
+      ? ([
+          ["Voice", talk.voiceLabel],
+          ["Audio length", fmtMs(talk.audioDurationMs)],
+        ] as [string, string][])
+      : ([["Motion", MOTION_LABEL[v.motion]]] as [string, string][])),
     ["Aspect", ASPECT_LABEL[v.aspect]],
     ["Engine", v.engine ?? "-"],
+    ...(talk ? ([["Voice engine", talk.ttsEngine ?? "-"]] as [string, string][]) : []),
     ["Render time", fmtMs(v.timings.runMs)],
     ["Created", new Date(v.createdAt).toLocaleString()],
   ];
@@ -62,14 +72,15 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             poster={file.posterUrl}
             width={file.width}
             height={file.height}
-            label={v.prompt}
+            label={label}
+            describedBy={talk ? transcriptId : undefined}
             onExpired={onExpired}
             className="mx-auto w-full max-w-3xl"
           />
         ) : (
           <ImageFrame
             src={v.source.thumbnailUrl}
-            alt={v.prompt}
+            alt={label}
             ratio={ratio}
             aspect="square"
             state={active ? "loading" : v.status === "failed" ? "error" : v.source.thumbnailUrl ? "ready" : "empty"}
@@ -89,13 +100,37 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
                 <Badge className="hover:text-fg">{v.characterName}</Badge>
               </Link>
             )}
-            <Badge>{v.durationS} s · {MOTION_LABEL[v.motion]}</Badge>
+            {talk ? (
+              <>
+                <Badge icon={Mic} testId="video-kind-badge">
+                  Talking
+                </Badge>
+                <Badge>{v.durationS} s</Badge>
+              </>
+            ) : (
+              <Badge>{v.durationS} s · {MOTION_LABEL[v.motion]}</Badge>
+            )}
           </div>
-          <p className="text-base leading-relaxed text-fg wrap-anywhere" data-testid="video-prompt-text">
-            {v.prompt}
-          </p>
+          {talk ? (
+            <div>
+              <h2 className="mb-1 text-label uppercase text-muted">Script</h2>
+              <p
+                id={transcriptId}
+                dir="auto"
+                className="whitespace-pre-wrap break-words text-base leading-relaxed text-fg wrap-anywhere"
+                data-testid="video-transcript"
+              >
+                {v.prompt}
+              </p>
+            </div>
+          ) : (
+            <p className="text-base leading-relaxed text-fg wrap-anywhere" data-testid="video-prompt-text">
+              {v.prompt}
+            </p>
+          )}
           {active && (
             <VideoProgress
+              kind={v.kind}
               status={v.status}
               stage={v.stage}
               progress={v.progress}
