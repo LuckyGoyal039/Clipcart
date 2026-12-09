@@ -28,7 +28,7 @@ ClipCart is a portfolio project: an engineering exercise, not a business. It run
 | | Placeholder engine: ffmpeg Ken Burns zoom/pan on a CPU | Merged |
 | | Real engine: LTX-Video 0.9.8 2B distilled on a Modal L4 | Merged as an opt-in engine |
 | **V3 video controls** | 18 camera presets, an intensity slider, start + end frame | In progress (built on branch `video-v3`, in hostile testing, no PR yet) |
-| **V4 talking avatar** | Type a script, pick a voice, get a talking-head clip with sound | In review ([PR #32](https://github.com/LuckyGoyal039/Clipcart/pull/32); its DB migration is not applied yet) |
+| **V4 talking avatar** | Type a script, pick a voice, get a talking-head clip with sound | In review ([PR #32](https://github.com/LuckyGoyal039/Clipcart/pull/32)) |
 | | Placeholders: a test-tone voice + an ffmpeg waveform clip (Windows SAPI voices for local tests) | In review (PR #32) |
 | | Real models: Kokoro-82M speech + Ditto talking head on Modal | Merged as opt-in engines; wired into the talking flow by PR #32 |
 | **LoRA** | Per-character LoRA training on Modal, and the LoRA / LoRA + InstantID methods | In review ([PR #27](https://github.com/LuckyGoyal039/Clipcart/pull/27); needs one real training run before merge) |
