@@ -59,8 +59,9 @@ home_vol = modal.Volume.from_name(HOME_VOLUME, create_if_missing=True)
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("libglib2.0-0")
+    .apt_install("libglib2.0-0", "libxcb1", "libgl1")  # cv2 5.x imports libxcb even in the headless build
     .uv_pip_install(requirements=[str(_REQUIREMENTS)])
+    .run_commands('python -c "import cv2, torch, diffusers, onnxruntime, insightface"')
     .env({
         "PYTHONPATH": f"{REPO}/python/core/src:{REPO}/python/bench/src",
         "CLIPCART_MODELS_DIR": MODELS,
