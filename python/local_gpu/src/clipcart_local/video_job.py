@@ -224,6 +224,9 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
                 uploaded.append(key)
         except StorageError as exc:
             jlog.warning("upload_failed", error=str(exc))
+            # Nothing half-uploaded stays behind: a retry uploads all three again, and a final failure or a cancel
+            # while the retry waits would otherwise leave the mp4 under a row that never points at it.
+            _delete_quietly(rt, uploaded, jlog)
             return _fail(rt, repo, job, vid, policy.video_storage_failure("upload_failed"), jlog)
 
         stats = {
@@ -238,15 +241,20 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
         try:
             repo.finish_success(job, vid, stats)
         except LostLock:
-            for key in uploaded:  # canceled, erased or deleted meanwhile: leave nothing behind (best effort)
-                try:
-                    rt.storage.delete(key)
-                except Exception as exc:  # noqa: BLE001
-                    jlog.warning("cleanup_delete_failed", error=type(exc).__name__)
+            _delete_quietly(rt, uploaded, jlog)  # canceled, erased or deleted meanwhile: leave nothing behind
             raise
     rt.stats["succeeded"] += 1
     jlog.info("job_succeeded", engine=label, runMs=run_ms, bytes=len(mp4), width=vf.width, height=vf.height)
     return JobResult("succeeded")
+
+
+def _delete_quietly(rt: Runtime, keys: list[str], jlog: Any) -> None:
+    """Best-effort delete of this attempt's uploads; a failing delete never replaces the real outcome."""
+    for key in keys:
+        try:
+            rt.storage.delete(key)
+        except Exception as exc:  # noqa: BLE001
+            jlog.warning("cleanup_delete_failed", error=type(exc).__name__)
 
 
 def _posters(png: Path) -> tuple[bytes, bytes]:
