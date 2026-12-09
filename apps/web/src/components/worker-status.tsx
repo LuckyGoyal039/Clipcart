@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/misc";
+import { cn } from "@/components/ds/_internal/cn";
+import { Badge } from "@/components/ds/badge/badge";
 import type { WorkerStatus } from "@/lib/api-types";
-import { cn } from "@/lib/cn";
 import { WORKER_STATUS_LABEL, WORKER_STATUS_TITLE, type WorkerState } from "@/lib/worker-status";
 
 const POLL_MS = 60_000;
@@ -18,8 +18,8 @@ const TONE: Record<WorkerState, "ok" | "info" | "warn" | "neutral" | "accent"> =
 
 const DOT: Record<WorkerState, string> = {
   online: "bg-ok",
-  busy: "bg-info animate-pulse",
-  starting: "bg-info animate-pulse",
+  busy: "bg-info motion-safe:animate-pulse",
+  starting: "bg-info motion-safe:animate-pulse",
   paused: "bg-warn",
   offline: "bg-subtle",
   on_demand: "bg-accent",
@@ -74,14 +74,15 @@ export function WorkerStatusBadge({
   return (
     <Badge
       tone={TONE[state]}
+      size="md"
       className={className}
       title={WORKER_STATUS_TITLE[state]}
-      data-testid={testId}
+      testId={testId}
       data-state={state}
       role="status"
       aria-label={WORKER_STATUS_LABEL[state]}
     >
-      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", compact && "max-sm:h-2 max-sm:w-2", DOT[state])} />
+      <span aria-hidden className={cn("mr-1.5 inline-block h-1.5 w-1.5 rounded-pill align-middle", compact && "max-sm:mr-0 max-sm:h-2 max-sm:w-2", DOT[state])} />
       <span className={cn(compact && "max-sm:sr-only")}>{WORKER_STATUS_LABEL[state]}</span>
     </Badge>
   );

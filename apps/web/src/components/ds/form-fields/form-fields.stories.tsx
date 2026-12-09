@@ -42,6 +42,12 @@ const FIELDS: FieldConfig<Draft>[] = [
     inputMode: "numeric",
     placeholder: "random",
     testId: "seed-input",
+    controlClassName: "font-mono",
+    trailing: ({ set, disabled }) => (
+      <button type="button" disabled={disabled} onClick={() => set("42")} className="rounded px-1.5 text-caption text-muted hover:text-fg focus-ring">
+        42
+      </button>
+    ),
     invalid: (v) => (v.seed !== "" && (!/^\d+$/.test(v.seed) || Number(v.seed) + v.numImages - 1 > MAX_SEED) ? "Seed is too large for this many images." : false),
   },
   { name: "steps", kind: "number", label: "Steps", min: 10, max: 60, placeholder: "30" },
@@ -89,6 +95,16 @@ export const Keyboard: Story = {
     await expect(seed.className).not.toMatch(/border-bad/);
     await userEvent.click(c.getByRole("switch", { name: /Keep seed/ }));
     await expect(c.getByRole("switch", { name: /Keep seed/ })).toBeChecked();
+  },
+};
+
+/** A text field's `trailing` control can set the value (the composer's "Random seed" dice). */
+export const Trailing: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: "42" }));
+    await expect(c.getByTestId("seed-input")).toHaveValue("42");
+    await expect(c.getByTestId("seed-input")).toHaveClass(/font-mono/);
   },
 };
 

@@ -47,3 +47,13 @@ export const States: Story = {
     await expect(c.getByTestId("frame-nosrc").querySelector("img")).toBeNull();
   },
 };
+
+/** `imgProps` reach the <img>: an onLoad gate (show the score only once the photo is there) and data-* hooks. */
+export const ImgProps: Story = {
+  args: { slotProps: { img: { "data-testid": "frame-img" } }, imgProps: { "data-position": 3, loading: "lazy" } as never },
+  play: async ({ canvasElement }) => {
+    const img = within(canvasElement).getByTestId("frame-img");
+    await expect(img).toHaveAttribute("data-position", "3");
+    await expect(img).toHaveAttribute("loading", "lazy");
+  },
+};

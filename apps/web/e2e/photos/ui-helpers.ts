@@ -57,7 +57,7 @@ export const test = base.extend<
   theme: ["light", { option: true }],
   account: [
     async ({ playwright }, use, workerInfo) => {
-      const baseURL = "http://localhost:3001";
+      const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
       const ctx = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL } });
       const email = h2Email(`w${workerInfo.workerIndex}`);
       const res = await ctx.post("/api/auth/sign-up/email", { data: { email, password: "password123", name: "H2 Tester" } });
@@ -177,6 +177,9 @@ export async function seedCheckFailed(characterId: string, photoId: string, code
                  analysis = ${sql().json({ v: "a1", error: code })}
                where id = ${photoId} and character_id = ${characterId}`;
 }
+
+/** Deletes ask in a confirm dialog (role=alertdialog); this presses its Delete button. */
+export const confirmDelete = (page: Page) => page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
 
 export const photoLi = (page: Page, id: string) => page.locator(`[data-testid="photo-list"] li[data-photo-id="${id}"]`);
 export const statusOf = (page: Page, id: string) => photoLi(page, id).getByTestId("photo-status");

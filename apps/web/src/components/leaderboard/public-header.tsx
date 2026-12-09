@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
-import { cn } from "@/lib/cn";
+import { cn } from "@/components/ds/_internal/cn";
 import { activeNavId, PUBLIC_NAV } from "@/lib/ui-config/nav";
 
 /** Header for public pages (no login): logo, the public nav config, theme toggle, studio link. */
