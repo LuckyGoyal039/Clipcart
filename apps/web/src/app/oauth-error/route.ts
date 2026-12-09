@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/server/auth";
 import { env } from "@/server/env";
-import { isGoogleEnabled } from "@/server/google-auth";
+import { isGoogleEnabled, oauthErrorTarget } from "@/server/google-auth";
 
 /**
  * Better Auth's fallback error URL for Google (onAPIError.errorURL): used when a callback carries no usable
@@ -10,12 +10,10 @@ import { isGoogleEnabled } from "@/server/google-auth";
  * person to /create and hide the error. The pages turn the code into fixed text (src/lib/oauth-errors.ts).
  */
 export async function GET(request: Request) {
-  const raw = new URL(request.url).searchParams.get("error") ?? "";
-  // Keep only a plain code; the target page never echoes it anyway.
-  const code = /^[a-z_' ]{1,64}$/i.test(raw) ? raw : "unknown";
+  const raw = new URL(request.url).searchParams.get("error");
   const signedIn = !!(await getSession(request.headers));
-  const path = signedIn ? (isGoogleEnabled(env()) ? "/connect-google" : "/create") : "/sign-in";
-  const target = new URL(path, request.url);
-  if (path !== "/create") target.searchParams.set("error", code);
+  // Absolute URL from the configured origin only: request.url carries the server's own host and port (and a
+  // client can forge Host), so it must never decide where the redirect goes.
+  const target = oauthErrorTarget(env().BETTER_AUTH_URL, raw, signedIn, isGoogleEnabled(env()));
   return NextResponse.redirect(target, 303);
 }
