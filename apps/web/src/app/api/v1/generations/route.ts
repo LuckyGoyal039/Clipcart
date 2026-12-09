@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
-import { generations, jobs, usageEvents } from "@/db/schema";
+import { generations, jobs } from "@/db/schema";
 import { createGenerationSchema, listGenerationsQuerySchema } from "@/lib/schemas";
 import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
@@ -28,6 +28,7 @@ import {
 import { log } from "@/server/log";
 import { newestFirst, olderThan } from "@/server/pagination";
 import { assertReadyForMethod } from "@/server/photo-analysis";
+import { assertCapacity } from "@/server/capacity";
 import { scheduleWake } from "@/server/wake";
 
 export const GET = authed(async ({ req, user, requestId }) => {
@@ -59,8 +60,8 @@ export const GET = authed(async ({ req, user, requestId }) => {
  * Queue a generation. Any signed-in user may generate. Order of checks: signed in, kill switch,
  * body, character owned, idempotency replay, reference photo, then inside the per-user lock:
  * idempotency replay again, per-user queue limit (3 generations / 8 images), daily image cap
- * (DAILY_IMAGE_LIMIT_PER_USER), global daily budget.
- * Inserts the generation and its job in one transaction; the local worker polls `jobs`.
+ * (DAILY_IMAGE_LIMIT_PER_USER), the cloud capacity gate (owner pause, GPU unavailable, daily + monthly budget).
+ * Inserts the generation and its job in one transaction, then wakes the Modal cloud worker.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
   const e = env();
@@ -137,15 +138,8 @@ export const POST = authed(async ({ req, user, requestId }) => {
           { "Retry-After": String(secondsUntilUtcMidnight()) },
         );
       }
-      const startOfDay = new Date();
-      startOfDay.setUTCHours(0, 0, 0, 0);
-      const [{ spent }] = await tx
-        .select({ spent: sql<string>`coalesce(sum(${usageEvents.costUsd}), 0)::text` })
-        .from(usageEvents)
-        .where(gte(usageEvents.createdAt, startOfDay));
-      if (Number(spent) >= e.DAILY_BUDGET_USD) {
-        throw new ApiError(429, "GLOBAL_DAILY_BUDGET", "Daily budget used up", "Today's GPU budget is used up. It resets at 00:00 UTC.");
-      }
+      // The cloud gate: owner's pause, an unavailable cloud GPU, today's and this month's budget.
+      await assertCapacity(tx);
 
       const [gen] = await tx
         .insert(generations)

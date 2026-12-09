@@ -200,10 +200,14 @@ paths:
   /api/v1/worker-status:
     get:
       tags: [system]
-      summary: Is a GPU worker running? (the app shell badge polls this every 60 s)
+      summary: The cloud GPU badge (the app shell polls this every 60 s)
       description: |
-        Local mode: from worker_heartbeats rows of local workers that run generate jobs, seen in the last 120 s
-        (memoized 15 s per server). Modal mode: always on_demand. Any database error reads as offline.
+        Modal mode (the default): the capacity gate first (`paused_owner`, `unavailable`, `paused_budget`, the
+        same rules as `Me.capacity`), then the freshest heartbeat of a Modal GPU container seen in the last 120 s
+        (`starting`, `busy`, `warm`); with none, `on_demand` (a cloud GPU starts when an image is queued, about
+        1-2 minutes). Memoized 15 s per server; a database error reads as on_demand.
+        Local mode (being retired): from worker_heartbeats rows of local workers that run generate jobs
+        (`online`, `busy`, `starting`, `paused`, `offline`).
       responses:
         '200':
           description: OK (Cache-Control private, max-age=15)
@@ -958,7 +962,9 @@ components:
     LimitReached:
       description: |
         A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
-        `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
+        `GLOBAL_DAILY_BUDGET`, `GLOBAL_MONTHLY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
+        The two GLOBAL_* codes are the cloud budget (every user's spend together): today's resets at 00:00 UTC,
+        this month's on the 1st at 00:00 UTC; both carry `resetsAt` (ISO time) and match `Me.capacity`.
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
@@ -977,7 +983,10 @@ components:
             detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
-      description: Generation switched off by the kill switch (`GENERATION_DISABLED`) or a dependency is down.
+      description: |
+        Generation switched off by the kill switch (`GENERATION_DISABLED`), or the cloud worker cannot take work:
+        `SERVICE_PAUSED` with `reason` = `paused_owner` (the owner paused it; Retry-After 3600) or `unavailable`
+        (the cloud GPU failed to start; Retry-After 900). A dependency may also be down.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -988,7 +997,9 @@ components:
       required: [mode, state, lastSeenAt]
       properties:
         mode: { type: string, enum: [local, modal] }
-        state: { type: string, enum: [online, busy, starting, paused, offline, on_demand] }
+        state:
+          type: string
+          enum: [online, busy, starting, paused, offline, on_demand, warm, paused_budget, paused_owner, unavailable]
         lastSeenAt: { type: [string, 'null'], format: date-time }
     DeleteAccountResponse:
       type: object
@@ -1052,7 +1063,7 @@ components:
 
     Me:
       type: object
-      required: [id, name, email, generationEnabled, usageToday, limits]
+      required: [id, name, email, generationEnabled, usageToday, limits, capacity]
       properties:
         id: { type: string }
         name: { type: string }
@@ -1079,6 +1090,19 @@ components:
             loraTrainingsPerDay: { type: integer, example: 2 }
             characters: { type: integer, example: 5 }
             queuedJobs: { type: integer, example: 3 }
+        capacity: { $ref: '#/components/schemas/Capacity' }
+
+    Capacity:
+      type: object
+      description: |
+        Can new cloud work start now? The same gate POST /generations checks (memoized 10 s here), so the UI can
+        disable Generate before the form is filled.
+      required: [state, budget, resetsAt, message]
+      properties:
+        state: { type: string, enum: [ok, paused_budget, paused_owner, unavailable] }
+        budget: { type: [string, 'null'], enum: [daily, monthly, null], description: Which budget is used up. }
+        resetsAt: { type: [string, 'null'], format: date-time, description: When a used-up budget opens again. }
+        message: { type: [string, 'null'], description: One plain sentence for the UI (null when ok). }
 
     ModelCatalog:
       type: object

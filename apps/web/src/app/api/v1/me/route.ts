@@ -1,6 +1,7 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { Me } from "@/lib/api-types";
 import { usageEvents } from "@/db/schema";
+import { getCapacity } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { authed, json } from "@/server/http";
@@ -11,13 +12,14 @@ export const GET = authed(async ({ user }) => {
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
 
-  const [images, [cost]] = await Promise.all([
+  const [images, [cost], capacity] = await Promise.all([
     // Same helper as the create route's daily cap: sum(numImages), not a count of generations.
     imagesUsedToday(db, user.id),
     db
       .select({ usd: sql<string>`coalesce(sum(${usageEvents.costUsd}), 0)::text` })
       .from(usageEvents)
       .where(and(eq(usageEvents.userId, user.id), gte(usageEvents.createdAt, startOfDay))),
+    getCapacity(),
   ]);
 
   const body: Me = {
@@ -34,6 +36,7 @@ export const GET = authed(async ({ user }) => {
       characters: MAX_CHARACTERS_PER_USER,
       queuedJobs: MAX_ACTIVE_GENERATIONS,
     },
+    capacity,
   };
   return json(body);
 });

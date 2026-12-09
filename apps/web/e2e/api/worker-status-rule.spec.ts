@@ -11,10 +11,30 @@ test.describe("computeWorkerStatus (plan §0.2)", () => {
     expect(computeWorkerStatus([], "local")).toBe("offline");
   });
 
-  test("modal mode -> on_demand, whatever the rows say", () => {
+  test("modal mode: local rows never count -> on_demand", () => {
     expect(computeWorkerStatus([], "modal")).toBe("on_demand");
     expect(computeWorkerStatus([row({ state: "busy" })], "modal")).toBe("on_demand");
     expect(computeWorkerStatus([row({ state: "stopped" })], "modal")).toBe("on_demand");
+  });
+
+  test("modal mode: fresh Modal GPU rows map starting/busy/idle -> starting/busy/warm; stale or stopped do not", () => {
+    const m = (p: Partial<HeartbeatRow>) => row({ kind: "modal", ...p });
+    expect(computeWorkerStatus([m({ state: "starting" })], "modal")).toBe("starting");
+    expect(computeWorkerStatus([m({ state: "busy" })], "modal")).toBe("busy");
+    expect(computeWorkerStatus([m({ state: "idle" })], "modal")).toBe("warm");
+    expect(computeWorkerStatus([m({ state: "idle", ageS: 120 })], "modal")).toBe("on_demand");
+    expect(computeWorkerStatus([m({ state: "stopped" })], "modal")).toBe("on_demand");
+    expect(computeWorkerStatus([m({ state: "busy", jobTypes: ["analyze_photos"] })], "modal")).toBe("on_demand");
+    expect(computeWorkerStatus([m({ state: "idle", ageS: 50 }), m({ state: "busy", ageS: 3 })], "modal")).toBe("busy");
+  });
+
+  test("modal mode: a closed capacity gate wins over any heartbeat", () => {
+    const busy = [row({ kind: "modal", state: "busy" })];
+    for (const cap of ["paused_budget", "paused_owner", "unavailable"] as const) {
+      expect(computeWorkerStatus(busy, "modal", cap)).toBe(cap);
+      expect(WORKER_STATUS_LABEL[cap].length).toBeGreaterThan(0);
+      expect(WORKER_STATUS_TITLE[cap].length).toBeGreaterThan(0);
+    }
   });
 
   test("fresh boundary: 119 s counts, 120 s and 121 s do not (ageS < 120)", () => {
