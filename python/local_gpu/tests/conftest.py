@@ -128,7 +128,7 @@ class FakeRepo:
         self._own(job).update(status="done", result={"skipped": why})
 
     def release(self, job, gid=None) -> None:
-        if job.get("type") == "generate_video":
+        if job.get("type") in ("generate_video", "generate_talking"):
             j = self._own(job)
             j.update(status="waiting", locked_by=None, attempts=j["attempts"] - 1)
             v = self.videos.get((job.get("payload") or {}).get("videoId"))
