@@ -43,6 +43,10 @@ PresetName = Literal["quick", "standard"]
 PRESET_NAMES: Final[tuple[str, ...]] = ("quick", "standard")
 
 # s_per_step: A10 estimate (bf16, gradient checkpointing, batch 1). Re-measured at runbook step 6.
+# soft_deadline_s is a hard stop (TIMEOUT/soft_deadline, never retried). standard = 2000 s on purpose, not 2200 s:
+# its reserve ($0.827) leaves ~$0.17 of DAILY_BUDGET_USD 1.00 for images, 2200 s would leave ~$0.09. 800 steps fit
+# at up to ~2.27 s/step. Raise it here AND in lora-presets.json if the real run is slower than ~2.0 s/step
+# (docs/02-system-design.md section 5, "Training deadline").
 PRESETS: Final[dict[str, dict[str, Any]]] = {
     "quick": {
         "steps": 400, "resolution": 768, "rank": 8, "alpha": 8, "learning_rate": 1e-4, "warmup_steps": 40,

@@ -72,11 +72,14 @@ def test_reserve_formula_by_hand_and_every_reserve_fits_the_default_budget():
         # A default-config day can always start one training of either preset (nothing else spent yet).
         assert p.reserve_usd(name) < DEFAULT_DAILY_BUDGET_USD
         assert p.est_usd(name) < p.reserve_usd(name)
-    # Standard leaves room for some generation spend on the same day at the $1.00 default.
+    # Standard leaves room for some generation spend on the same day at the $1.00 default. This is why its soft
+    # deadline is 2000 s and not 2200 s (reserve $0.906, ~$0.09 left): docs/02-system-design.md section 5.
     assert DEFAULT_DAILY_BUDGET_USD - p.reserve_usd("standard") >= Decimal("0.15")
 
 
 def test_soft_deadline_has_headroom_over_the_estimate():
+    # The other side of the 2000 s trade-off: at least 20% over the estimate (standard: 2000 s vs ~1620 s).
+    assert p.PRESETS["standard"]["soft_deadline_s"] == 2000
     for name in p.PRESET_NAMES:
         assert p.PRESETS[name]["soft_deadline_s"] >= 1.2 * p.est_seconds(name)
 

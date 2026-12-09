@@ -192,6 +192,11 @@ Presets (A10 **estimates** until step 6 below; one fixed caption `a photo of ohw
 | quick | 400 | 768 | 8 | 1200 s | ~10 min | ~$0.20 | $0.508 | ~10-12 GB |
 | standard | 800 | 1024 | 16 | 2000 s | ~27 min | ~$0.55 | $0.827 | ~14-17 GB |
 
+The soft deadline is a hard stop for the training: past it the run fails for good with `TIMEOUT/soft_deadline`
+(no retry) and its seconds are still charged. Standard is 2000 s on purpose, not 2200 s: a 2200 s reserve ($0.906)
+would leave only ~$0.09 of the default $1.00 budget for images on a training day. 800 steps fit in 2000 s at up to
+~2.27 s/step (estimate 1.8). If step 6 measures more than ~2.0 s/step, raise it (design doc §5 "Training deadline").
+
 1. Run the free suites first (workspace + laptop): `uv run --frozen pytest` in `python/`,
    `pytest` in `python/local_gpu`, then `pnpm --filter web test:e2e:modal` (fake wake on loopback).
 2. Check the Volume exists (section 4 step 0): `uv run modal volume ls clipcart-loras` (empty is fine).

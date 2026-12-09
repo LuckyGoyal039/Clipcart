@@ -393,6 +393,17 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
     it fails stale (15 min without heartbeat), overdue (90 min waiting) and orphan trainings, spawns
     `train_worker` when needed and deletes LoRA files whose lora row is not queued/training/ready (character or
     account deleted -> file gone within 30 min).
+  - Training deadline (decided 2026-12-09): the standard preset's soft deadline is **2000 s**, not the 2200 s of the
+    first plan. Why: every queued/running training reserves its worst case (soft deadline + 60 s cleanup + 15 s boot
+    at the worst A10 rate, ~$0.000398/s). At 2000 s that is $0.827, so the default `DAILY_BUDGET_USD = 1.00` still
+    leaves ~$0.17 for images on a training day; 2200 s would reserve $0.906 and leave ~$0.09 (barely one 4-image
+    job). The cost: less headroom. The estimate is 180 s load + 800 steps x 1.8 s/step = ~1620 s (27 min), 19%
+    under 2000 s; the run still fits at up to ~2.27 s/step. Past the deadline the training fails for good
+    (`TIMEOUT/soft_deadline`, `max_attempts = 1`) and its seconds are charged. The hard Modal timeout stays 2700 s
+    (>= 2000 + 300 s for load, save and commit). If the first real run (runbook section 10 step 6) measures more
+    than ~2.0 s/step, raise `soft_deadline_s` in `clipcart_core/lora/presets.py` and `lora-presets.json` together
+    (a parity test keeps them equal; `test_lora_presets.py` fails if a reserve passes the budget), plus
+    `TRAIN_MAX_SOFT_DEADLINE_S`, and redo the budget line in runbook step 4. Quick stays 1200 s (~10 min est.).
 
 ## 6. Live progress
 
@@ -426,7 +437,7 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 | App | Kill switch env `GENERATION_ENABLED` | true |
 | App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
 | App | Per user per day (same for every signed-in user; no allowlist) | 50 images (`DAILY_IMAGE_LIMIT_PER_USER`; counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 LoRA trainings (counted from `jobs`, any state, also after the character is deleted) |
-| App | LoRA training (M4, `LORA_ENABLED`) | 1 queued/running training per user and per character; steps <= 1500; soft deadline quick 1200 s / standard 2000 s; every queued/running training reserves its worst case (quick $0.508, standard $0.827) and the POST refuses when today's spend + reserves + the new reserve > `DAILY_BUDGET_USD`; the training and generation POSTs share the per-user advisory lock `gen:<userId>` and the generation check also counts the reserves; the worker re-checks spend + reserve before it claims |
+| App | LoRA training (M4, `LORA_ENABLED`) | 1 queued/running training per user and per character; steps <= 1500; soft deadline quick 1200 s / standard 2000 s (why 2000: §5 "Training deadline"); every queued/running training reserves its worst case (quick $0.508, standard $0.827) and the POST refuses when today's spend + reserves + the new reserve > `DAILY_BUDGET_USD`; the training and generation POSTs share the per-user advisory lock `gen:<userId>` and the generation check also counts the reserves; the worker re-checks spend + reserve before it claims |
 | App | Queued jobs per user | 3 generations and 8 images (queued + running) |
 | App | Characters per user | 5 |
 | App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
