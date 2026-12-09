@@ -13,7 +13,7 @@ process.env.CLIPCART_ENV_FILE = path.join(here, ".no-env");
 
 export default defineMain({
   framework: { name: "@storybook/nextjs-vite", options: {} },
-  stories: ["../src/components/ds/**/*.stories.tsx", "../src/components/leaderboard/**/*.stories.tsx"],
+  stories: ["../src/components/ds/**/*.stories.tsx", "../src/components/leaderboard/**/*.stories.tsx", "../src/components/*.stories.tsx"],
   addons: ["@storybook/addon-docs", "@storybook/addon-a11y", "@storybook/addon-vitest", "@storybook/addon-themes"],
   core: { disableTelemetry: true },
   async viteFinal(config) {
