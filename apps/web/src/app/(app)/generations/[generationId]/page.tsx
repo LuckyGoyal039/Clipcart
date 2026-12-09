@@ -1,5 +1,5 @@
 "use client";
-import { Copy, ExternalLink } from "lucide-react";
+import { Clapperboard, Copy, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -166,6 +166,11 @@ function Detail({ initial }: { initial: Generation }) {
               <a href={img.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "ghost", size: "sm" })}>
                 <ExternalLink aria-hidden /> Full size
               </a>
+            )}
+            {img && (
+              <LinkButton href={`/videos/new?generationId=${gen.id}&imageId=${img.id}`} variant="ghost" size="sm" leadingIcon={Clapperboard} testId="animate-image">
+                Animate
+              </LinkButton>
             )}
             {!active && (
               <DeleteGenerationButton
