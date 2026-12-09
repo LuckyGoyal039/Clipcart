@@ -12,10 +12,11 @@ from datetime import timedelta
 from typing import Any
 
 from clipcart_local.policy import Failure
+from clipcart_local.sweeper_sql import FAIL_VIDEO_SQL, REQUEUE_VIDEO_SQL
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
-JOB_TYPES = ("generate", "analyze_photos")
+JOB_TYPES = ("generate", "analyze_photos", "generate_video")
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 # analyze_photos first (seconds of CPU, it unblocks the user); never a second analyze job for a
@@ -138,6 +139,10 @@ class PgRepo:
             if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
                 # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
                 self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
+        elif r["type"] == "generate_video":
+            vid = payload.get("videoId")
+            if isinstance(vid, str) and _UUID.match(vid):
+                self.conn.execute(REQUEUE_VIDEO_SQL if r["status"] == "waiting" else FAIL_VIDEO_SQL, (vid,))
         elif r["type"] == "generate":
             gid = payload.get("generationId")
             if not gid:
@@ -323,7 +328,8 @@ class PgRepo:
     def release(self, job: dict[str, Any], generation_id: Any | None = None) -> None:
         """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted.
 
-        The subject row is found from the job type (a generate job's payload.generationId). The
+        The subject row is found from the job type (a generate job's payload.generationId, a
+        generate_video job's payload.videoId: back to queued, stage queued, progress 0). The
         optional `generation_id` is kept for older callers (the Modal drain) and wins when given."""
         payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
         with self.conn.transaction():
@@ -335,6 +341,15 @@ class PgRepo:
                 """,
                 (job["id"], self.worker_id),
             )
+            if job.get("type") == "generate_video":
+                vid = payload.get("videoId")
+                if isinstance(vid, str) and _UUID.match(vid):
+                    self.conn.execute(
+                        "UPDATE videos SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
+                        "WHERE id = %s AND status = 'running'",
+                        (vid,),
+                    )
+                return
             gid = generation_id if generation_id is not None else (
                 payload.get("generationId") if job.get("type", "generate") == "generate" else None)
             if gid is not None:

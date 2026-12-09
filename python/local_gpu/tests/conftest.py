@@ -37,6 +37,7 @@ class FakeRepo:
         self.generations: dict[str, dict[str, Any]] = {}
         self.photos: list[dict[str, Any]] = []
         self.images: dict[tuple[str, int], dict[str, Any]] = {}
+        self.videos: dict[str, dict[str, Any]] = {}  # shared with test_video_job.FakeVideoRepo
         self.progress: list[tuple[str, int]] = []
         self.calls: list[str] = []
         self.fail_claim: Exception | None = None
@@ -127,6 +128,13 @@ class FakeRepo:
         self._own(job).update(status="done", result={"skipped": why})
 
     def release(self, job, gid=None) -> None:
+        if job.get("type") == "generate_video":
+            j = self._own(job)
+            j.update(status="waiting", locked_by=None, attempts=j["attempts"] - 1)
+            v = self.videos.get((job.get("payload") or {}).get("videoId"))
+            if v is not None and v["status"] == "running":
+                v.update(status="queued", stage="queued", progress=0)
+            return
         if gid is None and job.get("type", "generate") == "generate":
             gid = (job.get("payload") or {}).get("generationId")
         j = self._own(job)
@@ -179,3 +187,18 @@ def runtime(repo, storage, world):
 
     return Runtime(repo=repo, storage=storage, engine=fakes.FakeEngine(world), faces=fakes.FakeFaceAnalyzer(world),
                    cold_start_ms=1234, progress_interval=0.0)
+
+
+@pytest.fixture(autouse=True)
+def _ffmpeg_gate(request):
+    """`ffmpeg`-marked tests skip when ffmpeg/ffprobe are missing; CLIPCART_REQUIRE_FFMPEG=1 (CI) fails them instead."""
+    if request.node.get_closest_marker("ffmpeg") is None:
+        return
+    import os
+    import shutil
+
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        return
+    if os.environ.get("CLIPCART_REQUIRE_FFMPEG") == "1":
+        pytest.fail("ffmpeg/ffprobe not on PATH and CLIPCART_REQUIRE_FFMPEG=1")
+    pytest.skip("ffmpeg/ffprobe not on PATH")
