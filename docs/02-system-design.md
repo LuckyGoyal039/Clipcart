@@ -690,9 +690,11 @@ unreadable, too large or too small end image → final `VALIDATION_FAILED / end_
   never refused). The worker is the last word: an unsupported camera, end frame, duration or aspect is a final
   `VALIDATION_FAILED / unsupported_setting` before any download; unsupported intensity is logged
   (`intensity_ignored`) and rendered at 50.
-- A real engine (e.g. LTX's `make_keyframe_video`) plugs in by declaring `capabilities` (end_frame=True when it can
-  condition on a last frame) and reading `VideoSettings.camera / intensity / end_image` in `plan()`/`make_video()`;
-  the worker, the web app and the UI follow its declaration with no change.
+- A real engine plugs in by declaring `capabilities` and reading `VideoSettings.camera / intensity / end_image` in
+  `plan()`/`make_video()`; the worker, the web app and the UI follow its declaration with no change. The test-only
+  `ltx_modal` engine does exactly this: every camera becomes a prompt phrase, `intensity=False` (a phrase cannot scale;
+  such jobs render at 50 with `intensity_ignored`), `end_frame=True` (make_video sends `end_image_png`, the same call
+  as `make_keyframe_video`).
 
 **Why no migration** (ids in `settings` instead of FK columns):
 

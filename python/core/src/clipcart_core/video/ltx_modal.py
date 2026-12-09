@@ -9,9 +9,12 @@ the deployed app `clipcart-real-models` (python/real_models/rm_app.py) and write
   engine reports ENGINE_UNAVAILABLE, so `--types generate_video` exits 3 and the default types just drop
   generate_video. The default engine stays `kenburns`.
 - Sizes (LTX rules): multiples of 32, frames = 8k+1 nearest to 24 x duration (73, 97 or 121).
-- `motion` becomes a camera phrase added to the prompt. The prompt goes to Modal (the model needs it)
-  but is never logged here or there.
-- Start + end frame: `make_keyframe_video(first, last, ...)` conditions frame 0 and the last frame.
+- The camera preset (V3: any of the 18, see CAMERA) becomes a camera phrase added to the prompt. The prompt goes
+  to Modal (the model needs it) but is never logged here or there. Intensity cannot be expressed in a phrase, so
+  the engine declares `intensity=False` (the worker renders such jobs at the default and logs it).
+- Start + end frame: a V3 request's end image rides on `VideoSettings.end_image`; make_video then conditions
+  frame 0 and the last frame (`make_keyframe_video(first, last, ...)` is the same call, kept for smoke.py).
+  The engine declares `end_frame=True`, so the web app offers end frames while this engine is the live one.
 """
 
 from __future__ import annotations
@@ -28,10 +31,13 @@ from clipcart_core.video.api import (
     ASPECTS,
     MAX_FRAMES,
     MAX_VIDEO_BYTES,
-    MOTIONS,
+    CAMERA_TO_MOTION,
+    CAMERAS,
     EngineFailed,
     RunContext,
+    VideoCapabilities,
     VideoFile,
+    VideoRequest,
     VideoSettings,
 )
 from clipcart_core.video.prepare import fit, output_size
@@ -49,7 +55,23 @@ CAMERA: Final[dict[str, str]] = {
     "zoom_out": "slow camera pull back",
     "pan_left": "slow camera pan to the left",
     "pan_right": "slow camera pan to the right",
+    # V3 presets
+    "static": "static camera, locked-off shot",
+    "slow_push": "very slow steady camera push in",
+    "dolly_in": "camera dollies in toward the face",
+    "dolly_out": "camera dollies out away from the face",
+    "crash_zoom": "fast crash zoom in",
+    "whip_pan": "fast whip pan from left to right",
+    "tilt_up": "camera tilts up",
+    "tilt_down": "camera tilts down",
+    "crane_up": "camera cranes up and pulls back",
+    "crane_down": "camera cranes down and pushes in",
+    "orbit_left": "camera orbits around the subject to the left",
+    "orbit_right": "camera orbits around the subject to the right",
+    "handheld": "subtle handheld camera shake",
 }
+# Every preset maps to a phrase (auto = the model's own move); no intensity; start + end frame conditioning.
+LTX_CAPABILITIES: Final[VideoCapabilities] = VideoCapabilities(frozenset(CAMERAS), intensity=False, end_frame=True)
 DEFAULT_PROMPT: Final[str] = "natural subtle motion, cinematic, high quality"
 
 
@@ -60,9 +82,9 @@ def ltx_frames(duration_s: int, fps: int = FPS) -> int:
     return 8 * k + 1
 
 
-def compose_prompt(prompt: str, motion: str) -> str:
+def compose_prompt(prompt: str, camera: str) -> str:
     text = " ".join(str(prompt or "").split())[:1000] or DEFAULT_PROMPT
-    phrase = CAMERA.get(motion)
+    phrase = CAMERA.get(camera)
     return f"{text}, {phrase}" if phrase else text
 
 
@@ -76,6 +98,7 @@ class LtxModalEngine:
     name = "ltx_modal"
     version = "0.9.8-2b-distilled"
     needs_gpu = False  # the GPU is on Modal
+    capabilities: VideoCapabilities = LTX_CAPABILITIES
 
     def __init__(self, backend: Any = None, long_side: int = LONG_SIDE, environ: Any = None) -> None:
         if backend is None:
@@ -101,22 +124,25 @@ class LtxModalEngine:
     def unload(self) -> None:
         return None
 
-    def plan(self, src_w: int, src_h: int, aspect: str, duration_s: int, motion: str, seed: int) -> VideoSettings:
-        if aspect not in ASPECTS:
-            raise ValueError(f"unknown aspect {aspect!r}")
-        if motion not in MOTIONS:
-            raise ValueError(f"unknown motion {motion!r}")
-        resolved = "zoom_in" if motion == "auto" else motion
-        w, h = output_size(aspect, src_w, src_h, self.long_side, MULTIPLE)
-        frames = ltx_frames(duration_s)
+    def plan(self, src_w: int, src_h: int, request: VideoRequest) -> VideoSettings:
+        if request.aspect not in ASPECTS:
+            raise ValueError(f"unknown aspect {request.aspect!r}")
+        if not isinstance(request.camera, str) or request.camera not in CAMERAS:
+            raise ValueError(f"unknown camera {request.camera!r}")
+        camera = "zoom_in" if request.camera == "auto" else request.camera  # auto: a gentle push in, as in V2
+        legacy = CAMERA_TO_MOTION[request.camera]
+        w, h = output_size(request.aspect, src_w, src_h, self.long_side, MULTIPLE)
+        frames = ltx_frames(request.duration_s)
         if not 9 <= frames <= MAX_FRAMES:
             raise ValueError(f"duration gives {frames} frames (allowed 9..{MAX_FRAMES})")
-        return VideoSettings(width=w, height=h, fps=FPS, frames=frames, duration_s=int(duration_s),
-                             motion=resolved, seed=int(seed))
+        return VideoSettings(width=w, height=h, fps=FPS, frames=frames, duration_s=int(request.duration_s),
+                             motion="zoom_in" if legacy == "auto" else legacy, seed=int(request.seed),
+                             camera=camera, intensity=int(request.intensity), end_image=request.end_image)
 
     def make_video(self, image: Image.Image, prompt: str, settings: VideoSettings, out_path: Path,
                    ctx: RunContext) -> VideoFile:
-        return self._run(image, None, prompt, settings, out_path, ctx)
+        # V3: an end image on the settings means start + end frame conditioning.
+        return self._run(image, settings.end_image, prompt, settings, out_path, ctx)
 
     def make_keyframe_video(self, first: Image.Image, last: Image.Image, prompt: str, settings: VideoSettings,
                             out_path: Path, ctx: RunContext) -> VideoFile:
@@ -130,7 +156,7 @@ class LtxModalEngine:
         kwargs = {
             "image_png": png_bytes(fit(first, w, h)),
             "end_image_png": png_bytes(fit(last, w, h)) if last is not None else None,
-            "prompt": compose_prompt(prompt, settings.motion),
+            "prompt": compose_prompt(prompt, settings.camera or settings.motion),
             "width": w,
             "height": h,
             "num_frames": settings.frames,
