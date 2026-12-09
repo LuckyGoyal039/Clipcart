@@ -164,12 +164,11 @@ export function decodeCursor(cursor: string | undefined): Cursor | null {
   if (!cursor) return null;
   try {
     const v = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (
-      typeof v?.t === "string" &&
-      z.uuid().safeParse(v?.id).success &&
-      !Number.isNaN(Date.parse(v.t))
-    )
-      return { t: v.t, id: v.id };
+    // The time must be one Postgres can read back: a forged year outside 1..9999 (e.g. "275760-09-13" or
+    // "-001000-01-01") parses in JS but would fail in SQL (a 500), so it is a validation error here.
+    const ms = typeof v?.t === "string" ? Date.parse(v.t) : NaN;
+    const year = Number.isNaN(ms) ? NaN : new Date(ms).getUTCFullYear();
+    if (z.uuid().safeParse(v?.id).success && year >= 1 && year <= 9999) return { t: new Date(ms).toISOString(), id: v.id };
   } catch {
     /* fall through */
   }
