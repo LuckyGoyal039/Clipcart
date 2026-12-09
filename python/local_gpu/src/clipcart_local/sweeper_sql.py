@@ -6,7 +6,11 @@ Ownership of each cleanup (who does what, so two cleaners never fight):
 - This sweeper: stuck `generate` jobs of any dead non-Modal worker, the same overdue rule (the text is a
   verbatim copy of Modal's, so running both is harmless), old pending uploads, old heartbeat rows, and
   stored files whose rows are gone.
-- Other job types (analyze_photos, train_lora) are never touched here.
+- Stuck `generate_video` jobs of any dead non-Modal worker (stuck_videos, the same rule as `stuck`). reset_stale
+  runs only at startup and only on jobs locked over 10 minutes ago, so a crash plus a quick restart would
+  otherwise leave the video `running` forever. Overdue video jobs are NOT failed here: the web app's lazy
+  expiry (expireOverdueVideosForUser) does that on every video list, detail and create.
+- Other job types (analyze_photos, train_lora) are never touched here. Modal never touches video jobs.
 """
 
 from __future__ import annotations
@@ -103,6 +107,17 @@ UPDATE jobs j SET {_RESET_SET}
 RETURNING j.id, j.status, j.payload
 """
 
+# The same rule for generate_video jobs: progress is videos.updated_at. On a DB without the videos table this
+# step fails inside its own try (sweep_step_failed) and the other steps still run.
+STUCK_VIDEO_SQL = STUCK_SQL.replace(
+    "LEFT JOIN generations g ON g.id::text = j.payload->>'generationId'",
+    "LEFT JOIN videos v ON v.id::text = j.payload->>'videoId'",
+).replace("j.type = 'generate'", "j.type = 'generate_video'").replace("COALESCE(g.updated_at", "COALESCE(v.updated_at")
+STUCK_VIDEO_SQL_NO_HB = STUCK_SQL_NO_HB.replace(
+    "LEFT JOIN generations g ON g.id::text = j.payload->>'generationId'",
+    "LEFT JOIN videos v ON v.id::text = j.payload->>'videoId'",
+).replace("j.type = 'generate'", "j.type = 'generate_video'").replace("COALESCE(g.updated_at", "COALESCE(v.updated_at")
+
 # The generation writes of PgRepo.reset_stale, unchanged.
 REQUEUE_GENERATION_SQL = (
     "UPDATE generations SET status='queued', stage='queued', progress=0, updated_at=now() "
@@ -146,3 +161,4 @@ USER_COUNT_SQL = 'SELECT count(*)::int AS n FROM "user"'
 USERS_EXIST_SQL = 'SELECT id FROM "user" WHERE id = ANY(%s)'
 PHOTOS_EXIST_SQL = "SELECT id::text AS id, character_id::text AS char FROM character_photos WHERE id = ANY(%s::uuid[])"
 GENERATIONS_EXIST_SQL = "SELECT id::text AS id, character_id::text AS char FROM generations WHERE id = ANY(%s::uuid[])"
+VIDEOS_EXIST_SQL = "SELECT id::text AS id, character_id::text AS char FROM videos WHERE id = ANY(%s::uuid[])"

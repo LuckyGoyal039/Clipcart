@@ -31,6 +31,8 @@ class FakeSweepRepo:
         self.users: set[str] = {U1, U2}
         self.photos: set[tuple[str, str]] = set()
         self.gens: set[tuple[str, str]] = set()
+        self.videos: set[tuple[str, str]] = set()
+        self.stuck_video_rows: list[dict[str, Any]] = []
         self.pending: list[dict[str, Any]] = []
         self.stuck_rows: list[dict[str, Any]] = []
         self.overdue_ids: list[str] = []
@@ -51,6 +53,12 @@ class FakeSweepRepo:
         if apply:
             self.applied.append("stuck")
         return list(self.stuck_rows)
+
+    def reset_stuck_videos(self, apply: bool) -> list[dict[str, Any]]:
+        self._maybe_fail("stuck_videos")
+        if apply:
+            self.applied.append("stuck_videos")
+        return list(self.stuck_video_rows)
 
     def fail_overdue(self, apply: bool) -> list[str]:
         self._maybe_fail("overdue")
@@ -94,6 +102,9 @@ class FakeSweepRepo:
 
     def existing_generations(self, ids: list[str]) -> set[tuple[str, str]]:
         return {g for g in self.gens if g[0] in ids}
+
+    def existing_videos(self, ids: list[str]) -> set[tuple[str, str]]:
+        return {v for v in self.videos if v[0] in ids}
 
 
 class FakeListStorage:
