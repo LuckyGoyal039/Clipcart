@@ -249,3 +249,17 @@ test("list: newest first, status and character filters, cursor pages, failed err
   await expectProblem(await u.ctx.get("/api/v1/videos?status=done"), 422, "VALIDATION_FAILED");
   await expectProblem(await u.ctx.get("/api/v1/videos?cursor=garbage"), 422, "VALIDATION_FAILED");
 });
+
+test("cancel of a video waiting for a retry removes the files an earlier attempt left", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "cancelfiles");
+  const id = (await (await createVideo(u)).json()).id as string;
+  // the first attempt failed after uploading the mp4: the job waits for its retry, the video is queued again
+  await vdb()`update jobs set attempts = 1, last_error = 'STORAGE_ERROR/upload_failed: x' where payload->>'videoId' = ${id}`;
+  const { putObject } = await import("../support/account-seed");
+  const prefix = `u/${u.userId}/c/${u.charId}/vid/${id}/`;
+  await putObject(prefix + "video.mp4");
+  expect(await countPrefix(prefix)).toBe(1);
+  const res = await u.ctx.post(`/api/v1/videos/${id}/cancel`);
+  expect(res.status(), await res.text()).toBe(200);
+  expect(await countPrefix(prefix)).toBe(0);
+});
