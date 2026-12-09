@@ -27,6 +27,17 @@ manifest and `READY.json` are never touched). Pinned in `python/bench/src/clipca
 | Subject maker (synthetic bench people) | `h94/IP-Adapter` @ `018e402774aeeddd60609b4ecdb7e298259dc729` | `sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors`, `models/image_encoder/{config.json,model.safetensors}` (OpenCLIP ViT-H-14) | Apache-2.0 (model card); OpenCLIP code MIT. Used only to make `subjects-v1`; never benchmarked as a method on those subjects. |
 | Bench subjects and calibration sheets | made locally with SDXL base 1.0 (+ IP-Adapter for subjects) | synthetic people only | Our SDXL outputs (CreativeML Open RAIL++-M use restrictions respected: no real people, no impersonation) |
 
+## Real-model plug-ins on Modal (TEST ONLY, `CLIPCART_REAL_MODELS=1`)
+
+Downloaded by `python/real_models/rm_app.py` (`fetch_ltx`, `fetch_kokoro`, `fetch_ditto`) **inside Modal**
+into the Volume `clipcart-rm-weights`; never downloaded to the laptop and never redistributed.
+
+| Part | Source (pinned) | Files used | Licence |
+|---|---|---|---|
+| LTX-Video 0.9.8 2B distilled | `Lightricks/LTX-Video` @ `8984fa25007f376c1a299016d0957a37a2f797bb` | `ltxv-2b-0.9.8-distilled.safetensors` (sha256 `76aa8c4786af752fa6f951947129d5290c3c6c0b2fadcadea6b5e114ae2cad8f`), `text_encoder/*` (T5-XXL, converted to bf16 in Modal), `tokenizer/*` | LTX-Video Open Weights License 0.X: free use for entities under $10M revenue; use restrictions (including labelling AI output) apply. Portfolio / demo use fits. |
+| LTX-Video configs | `Lightricks/LTX-Video-0.9.5` @ `e58e28c39631af4d1468ee57a853764e11c1d37e` (`transformer/config.json`, `vae/config.json`); `Lightricks/LTX-Video-0.9.8-13B-distilled` @ `7c64400e1861cc0d7b98d570a1926d5408ec60cd` (`scheduler/*`) | config JSON only | same licence as above |
+| Kokoro-82M (ONNX export) | `thewh1teagle/kokoro-onnx` release `model-files-v1.1` | `kokoro-v1.0.onnx` (sha256 `beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a`), `voices-v1.0.bin` (sha256 `bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d`) | Kokoro-82M weights Apache-2.0; kokoro-onnx MIT. Its G2P (phonemizer-fork + espeak-ng via espeakng-loader) is **GPL-3.0**; it runs only inside the Modal container (not linked into or shipped with ClipCart). |
+
 ## Python libraries (runtime)
 
 | Library | Licence |
