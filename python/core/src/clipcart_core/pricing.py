@@ -8,8 +8,8 @@ from __future__ import annotations
 from decimal import ROUND_CEILING, Decimal
 from typing import Final
 
-RATES_DATE: Final[str] = "2026-12-07"
-GPU_USD_S: Final[dict[str, Decimal]] = {"A10": Decimal("0.000275")}
+RATES_DATE: Final[str] = "2026-12-09"
+GPU_USD_S: Final[dict[str, Decimal]] = {"A10": Decimal("0.000275"), "L4": Decimal("0.000206")}  # L4 $0.74/h
 CORE_USD_S: Final[Decimal] = Decimal("0.0000131")  # per physical core per second
 GIB_USD_S: Final[Decimal] = Decimal("0.00000222")  # per GiB of memory per second
 VOLUME_USD_GIB_MONTH: Final[Decimal] = Decimal("0.09")  # 1 TiB/month free

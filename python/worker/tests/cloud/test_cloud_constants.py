@@ -23,10 +23,33 @@ def _schema() -> str:
 
 
 def test_shared_values_equal_m0_config():
-    for name in ("APP_NAME", "VOLUME_NAME", "WEIGHTS_MOUNT", "GPU", "CPU_REQUEST", "CPU_LIMIT", "MEMORY_MIB",
+    # The cloud worker moved to an L4 with a 60 s scaledown (cloud-first); the M0 trial app keeps its A10.
+    for name in ("APP_NAME", "VOLUME_NAME", "WEIGHTS_MOUNT", "CPU_REQUEST", "CPU_LIMIT", "MEMORY_MIB",
                  "SOFT_DEADLINE_S", "CONTAINER_ENV", "REQUIREMENTS_PATH"):
         assert getattr(c, name) == getattr(m0, name), name
-    assert c.SCALEDOWN_WINDOW_S == m0.SCALEDOWN_WINDOW_S and c.RETRIES == m0.RETRIES == 0
+    assert c.GPU == "L4" and c.SCALEDOWN_WINDOW_S == 60 and c.RETRIES == m0.RETRIES == 0
+
+
+def test_pools_are_disjoint_and_prefixes_never_match_each_other():
+    from clipcart_worker.cloud.queue_sql import like_prefix
+
+    types = [t for p in c.POOLS for t in p.types]
+    assert len(types) == len(set(types)) and set(types) == {"generate", "analyze_photos"}
+    assert [p.function for p in c.POOLS] == ["run_gpu", "run_analyze"]
+    for a in c.POOLS:
+        for b in c.POOLS:
+            if a is not b:
+                # LIKE 'modal:%' must never reset a 'modal-cpu:' job and the other way round
+                assert not b.prefix.startswith(a.prefix), (a.prefix, b.prefix)
+    assert like_prefix("modal:") == "modal:%" and not "modal-cpu:x".startswith("modal:")
+    assert c.ANALYZE_POOL.gpu is None and c.ANALYZE_POOL.label == "cpu"
+    assert c.ANALYZE_POOL.timeout_s >= c.ANALYZE_POOL.drain_stop_s + c.ANALYZE_POOL.job_max_s
+    assert c.GPU_POOL.timeout_s == c.RUN_WORKER_TIMEOUT_S
+
+
+def test_stage_names():
+    assert c.ENVIRONMENTS == ("dev", "main") and c.PROD_ENVIRONMENT == "main" == c.WEIGHTS_ENVIRONMENT
+    assert c.STAGE_OF_ENV == {"dev": "dev", "main": "prod"} and c.SECRET_NAME == "clipcart"
 
 
 def test_timing_relations():
@@ -105,21 +128,24 @@ def test_constants_imports_only_stdlib():
 
 def test_cost_functions_by_hand():
     mem = Decimal(16384) / Decimal(1024)
-    expected = Decimal("0.000275") + Decimal("2.0") * Decimal("0.0000131") + mem * Decimal("0.00000222")
-    worst = Decimal("0.000275") + Decimal("4.0") * Decimal("0.0000131") + mem * 2 * Decimal("0.00000222")
-    assert costs.rate() == expected == Decimal("0.00033672")
-    assert costs.worst_rate() == worst == Decimal("0.00039844")
-    assert costs.worst_call_usd() == worst * (2520 + 120)
-    assert costs.worst_budget_overshoot_usd() == worst * (1260 + 120)
-    assert Decimal("1.05") < costs.worst_call_usd() < Decimal("1.06")
-    assert Decimal("0.54") < costs.worst_budget_overshoot_usd() < Decimal("0.56")
+    expected = Decimal("0.000206") + Decimal("2.0") * Decimal("0.0000131") + mem * Decimal("0.00000222")
+    worst = Decimal("0.000206") + Decimal("4.0") * Decimal("0.0000131") + mem * 2 * Decimal("0.00000222")
+    assert costs.rate() == expected == Decimal("0.00026772")
+    assert costs.worst_rate() == worst == Decimal("0.00032944")
+    assert costs.worst_call_usd() == worst * (2520 + 60)
+    cpu = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * Decimal("0.00000222")
+    cpu_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * 2 * Decimal("0.00000222")
+    assert costs.rate(c.ANALYZE_POOL) == cpu == Decimal("0.00003508")
+    assert costs.worst_budget_overshoot_usd() == worst * (1260 + 60) + cpu_worst * (300 + 30)
+    assert Decimal("0.84") < costs.worst_call_usd() < Decimal("0.86")
+    assert Decimal("0.44") < costs.worst_budget_overshoot_usd() < Decimal("0.46")
 
 
 def test_cost_of_rounds_up_and_never_negative():
     assert costs.cost_of(0) == Decimal("0.000000")
     assert costs.cost_of(-5) == Decimal("0.000000")
-    assert costs.cost_of(1) == Decimal("0.000337")  # 0.00033672 rounded up
+    assert costs.cost_of(1) == Decimal("0.000268")  # 0.00026772 rounded up
     assert costs.seconds_3dp(1.0001) == Decimal("1.001")
-    assert costs.cost_of(100) == (Decimal("0.00033672") * 100).quantize(Decimal("0.000001"))
+    assert costs.cost_of(100) == (Decimal("0.00026772") * 100).quantize(Decimal("0.000001"))
     lines = costs.lines()
     assert any("worst single call" in ln for ln in lines) and any("overshoot" in ln for ln in lines)

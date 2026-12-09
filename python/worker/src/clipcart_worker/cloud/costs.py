@@ -1,10 +1,11 @@
 """Cost math for the cloud worker (GPU and ops side only: imports clipcart_core.pricing).
 
-rate()                      what one second of run_worker costs (billed at the request)
-worst_rate()                CPU at its limit, memory at 2x the request
-worst_call_usd()            one run_worker input that hits its timeout, plus the scaledown tail
-worst_budget_overshoot_usd() how far past DAILY_BUDGET_USD the ledger can go: the budget is checked
-                            before every claim, so at most one job (JOB_MAX_S) plus the tail runs after it
+rate(pool)                  what one second of a pool's container costs (billed at the request)
+worst_rate(pool)            CPU at its limit, memory at 2x the request
+worst_call_usd(pool)        one drain input that hits its timeout, plus the scaledown tail
+worst_budget_overshoot_usd() how far past the budget the ledger can go: the budget is checked before every
+                            claim, so at most one job per pool (job_max_s) plus each tail runs after it
+Every function defaults to the GPU pool (run_gpu).
 """
 
 from __future__ import annotations
@@ -19,24 +20,24 @@ _SIX_DP = Decimal("0.000001")
 _THREE_DP = Decimal("0.001")
 
 
-def mem_gib() -> Decimal:
-    return Decimal(c.MEMORY_MIB) / Decimal(1024)
+def mem_gib(pool: c.Pool = c.GPU_POOL) -> Decimal:
+    return Decimal(pool.memory_mib) / Decimal(1024)
 
 
-def rate() -> Decimal:
-    return pricing.expected_rate(c.GPU, c.CPU_REQUEST, mem_gib())
+def rate(pool: c.Pool = c.GPU_POOL) -> Decimal:
+    return pricing.expected_rate(pool.gpu, pool.cpu_request, mem_gib(pool))
 
 
-def worst_rate() -> Decimal:
-    return pricing.worst_rate(c.GPU, c.CPU_LIMIT, mem_gib())
+def worst_rate(pool: c.Pool = c.GPU_POOL) -> Decimal:
+    return pricing.worst_rate(pool.gpu, pool.cpu_limit, mem_gib(pool))
 
 
-def worst_call_usd() -> Decimal:
-    return worst_rate() * (c.RUN_WORKER_TIMEOUT_S + c.SCALEDOWN_WINDOW_S)
+def worst_call_usd(pool: c.Pool = c.GPU_POOL) -> Decimal:
+    return worst_rate(pool) * (pool.timeout_s + pool.scaledown_s)
 
 
 def worst_budget_overshoot_usd() -> Decimal:
-    return c.RUN_WORKER_MAX_CONTAINERS * worst_rate() * (c.JOB_MAX_S + c.SCALEDOWN_WINDOW_S)
+    return sum((worst_rate(p) * (p.job_max_s + p.scaledown_s) for p in c.POOLS), Decimal(0))
 
 
 def seconds_3dp(seconds: float | Decimal) -> Decimal:
@@ -45,20 +46,25 @@ def seconds_3dp(seconds: float | Decimal) -> Decimal:
     return s.quantize(_THREE_DP, rounding=ROUND_CEILING)
 
 
-def cost_of(seconds: float | Decimal) -> Decimal:
+def cost_of(seconds: float | Decimal, pool: c.Pool = c.GPU_POOL) -> Decimal:
     """usage_events.cost_usd (numeric(10,6)), rounded up: the ledger is an upper bound."""
-    return (rate() * seconds_3dp(seconds)).quantize(_SIX_DP, rounding=ROUND_CEILING)
+    return (rate(pool) * seconds_3dp(seconds)).quantize(_SIX_DP, rounding=ROUND_CEILING)
 
 
 def lines() -> list[str]:
-    return [
-        f"rates checked on {pricing.RATES_DATE} (re-check modal.com/pricing before spending)",
-        f"run_worker {c.GPU}, cpu {c.CPU_REQUEST}-{c.CPU_LIMIT}, {c.MEMORY_MIB} MiB: "
-        f"expected {pricing.money(rate())} USD/s, worst {pricing.money(worst_rate())} USD/s",
-        f"worst single call ({c.RUN_WORKER_TIMEOUT_S}s timeout + {c.SCALEDOWN_WINDOW_S}s idle): "
-        f"{pricing.money(worst_call_usd())} USD",
-        f"worst overshoot past DAILY_BUDGET_USD (one job of {c.JOB_MAX_S}s + {c.SCALEDOWN_WINDOW_S}s idle): "
-        f"{pricing.money(worst_budget_overshoot_usd())} USD",
-        f"max GPU containers: {c.RUN_WORKER_MAX_CONTAINERS}; sweep every {c.SWEEP_PERIOD_MIN} min (CPU only); "
-        f"default daily budget {c.DEFAULT_DAILY_BUDGET_USD} USD",
-    ]
+    out = [f"rates checked on {pricing.RATES_DATE} (re-check with `modal billing rates` before spending)"]
+    for p in c.POOLS:
+        out.append(
+            f"{p.function} ({p.gpu or 'CPU only'}, cpu {p.cpu_request}-{p.cpu_limit}, {p.memory_mib} MiB): "
+            f"expected {pricing.money(rate(p))} USD/s, worst {pricing.money(worst_rate(p))} USD/s; "
+            f"worst single call ({p.timeout_s}s timeout + {p.scaledown_s}s idle) {pricing.money(worst_call_usd(p))} USD"
+        )
+    out.append(
+        f"worst overshoot past the budget (one job per pool + idle tails): "
+        f"{pricing.money(worst_budget_overshoot_usd())} USD"
+    )
+    out.append(
+        f"max containers per pool: {c.RUN_WORKER_MAX_CONTAINERS}; no keep-warm; sweep every {c.SWEEP_PERIOD_MIN} min "
+        f"(CPU only); default budgets {c.DEFAULT_DAILY_BUDGET_USD} USD/day, {c.DEFAULT_MONTHLY_BUDGET_USD} USD/month"
+    )
+    return out
