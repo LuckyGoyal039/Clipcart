@@ -274,14 +274,15 @@ test.describe("methods and CSRF", () => {
     await intact();
   });
 
-  test("evil-origin DELETE with the victim's cookie but no password -> 422, no CORS grant", async ({ playwright }) => {
+  // QA round 1: a cookie-bearing write from another origin is refused before the body or the password is looked at.
+  test("evil-origin DELETE with the victim's cookie -> 403 INVALID_ORIGIN before any check, no CORS grant", async ({ playwright }) => {
     const st = await A.ctx.storageState();
     const evil = await playwright.request.newContext({ baseURL: BASE, storageState: st, extraHTTPHeaders: { Origin: "https://evil.example" } });
     const r = await delAccount(evil, { confirmEmail: A.email });
-    await expectProblem(r, 422, "VALIDATION_FAILED");
+    await expectProblem(r, 403, "INVALID_ORIGIN");
     expect(r.headers()["access-control-allow-origin"] ?? "").not.toBe("https://evil.example");
-    const r2 = await delAccount(evil, { confirmEmail: A.email, password: "guess-password" });
-    await expectProblem(r2, 403, "INVALID_PASSWORD");
+    const r2 = await delAccount(evil, { confirmEmail: A.email, password: PW });
+    await expectProblem(r2, 403, "INVALID_ORIGIN");
     await evil.dispose();
     await intact();
   });

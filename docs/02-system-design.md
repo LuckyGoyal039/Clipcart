@@ -433,6 +433,12 @@ and the same (`/connect-google`); it never joins one on its own (pre-hijack), no
 after the email is verified. A Google sign-up whose email Google has not verified is refused. Setup:
 [`runbooks/google-oauth.md`](runbooks/google-oauth.md).
 
+Web hardening (QA round 1): signed-in `/api/v1` writes from another origin get 403 `INVALID_ORIGIN` (Better
+Auth's own rule for `/api/auth/*`, on top of SameSite=Lax cookies); every response carries a CSP with
+`frame-ancestors 'none'` (no `script-src` yet: Next.js inline scripts would need nonces), `X-Frame-Options`,
+`nosniff`, `Referrer-Policy` and HSTS; upload URLs sign `Content-Type` and `Content-Length`; sign-up and
+profile updates cap the name at 100 characters and take only an https image link.
+
 Worker (Modal Secret `clipcart-dev`; `clipcart-prod` later): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,
 `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_TOKEN`, `DAILY_BUDGET_USD` (same value
 as the web app's).

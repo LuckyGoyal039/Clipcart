@@ -17,6 +17,10 @@ info:
     - Lists use cursor pagination: `?limit=20&cursor=<opaque>` -> `{ data, nextCursor }`.
     - Long work (photo analysis, LoRA training, generation) returns `202 Accepted`.
       The client then polls the resource until its status is terminal.
+    - Signed-in writes (anything but GET/HEAD) sent by a browser from another origin (an untrusted or `null`
+      `Origin`, or `Sec-Fetch-Site: cross-site`) are refused with `403 INVALID_ORIGIN` before the session is read,
+      the same rule Better Auth applies to `/api/auth/*`. Clients that send no `Origin` (not browsers) are unaffected.
+    - Upload URLs sign the declared `Content-Type` and size, so the store refuses (403) any other body.
 servers:
   - url: http://localhost:3000
     description: Local development
