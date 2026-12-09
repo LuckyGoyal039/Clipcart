@@ -4,6 +4,11 @@ The web app reads it to show "GPU worker online / busy / paused / offline", and 
 dead worker's job from a live one. It runs on a daemon thread with its OWN connection (never the claim
 connection), never raises, logs once per failure streak, and reconnects. When the table does not exist yet
 (migration not applied), it turns itself off and the worker runs as before.
+
+Honesty: the row says the worker can take jobs, so the thread only writes while the job loop is alive. The loop
+proves it by calling `touch()` (and every `set()` counts); `hold()` (the loop lost the database) stops the writes
+at once. A loop that has not checked in for STALL_S[state] seconds (hung, or offline) gets no writes either, so
+the row goes stale and the app shows "offline" instead of a confident "online" from a worker that cannot claim.
 """
 
 from __future__ import annotations
@@ -21,6 +26,9 @@ log = get_logger(component="clipcart-local-heartbeat")
 STATES = ("starting", "idle", "busy", "paused", "stopped")
 KINDS = ("local", "modal", "bench")
 INFO_KEYS = ("offload", "version", "pausedReason")  # nothing else is ever written to info
+# How long the job loop may stay silent (no touch/set) before the thread stops vouching for it. Idle polls every
+# 2 s; model loading and one job can take many minutes (a job also touches on every progress write).
+STALL_S = {"starting": 1800.0, "busy": 1800.0, "idle": 180.0, "paused": 180.0}
 
 UPSERT_SQL = """
 INSERT INTO worker_heartbeats (worker_id, kind, host, job_types, state, current_job_id, info, started_at, last_seen_at)
@@ -45,7 +53,8 @@ def _is_undefined_table(exc: BaseException) -> bool:
 
 class Heartbeat:
     def __init__(self, connect: Callable[[], Any], worker_id: str, host: str, job_types: tuple[str, ...] | list[str],
-                 *, kind: str = "local", interval_s: float = 30.0, info: dict[str, Any] | None = None) -> None:
+                 *, kind: str = "local", interval_s: float = 30.0, info: dict[str, Any] | None = None,
+                 clock: Callable[[], float] = time.monotonic, stall_s: dict[str, float] | None = None) -> None:
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}")
         self.connect = connect
@@ -66,6 +75,12 @@ class Heartbeat:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self.clock = clock
+        self.stall_s = dict(STALL_S if stall_s is None else stall_s)
+        self._touched = clock()
+        self._held = False
+        self._withheld = False
+        self._reset = False
 
     @staticmethod
     def _filter(info: dict[str, Any]) -> dict[str, Any]:
@@ -89,6 +104,9 @@ class Heartbeat:
         with self._state_lock:
             params = {"id": self.worker_id, "kind": self.kind, "host": self.host, "types": list(self.job_types),
                       "state": self.state, "job": self.current_job_id, "info": _encode_info(self.info)}
+        if self._reset:  # after a sleep/resume: the old socket is most likely dead, never wait on it
+            self._reset = False
+            self._close()
         try:
             if self._conn is None:
                 self._conn = self.connect()
@@ -117,10 +135,41 @@ class Heartbeat:
             except Exception:  # noqa: BLE001
                 pass
 
+    # ------------------------------------------------------------------ liveness
+    def touch(self) -> None:
+        """The job loop is alive and reaching the database (ends a hold)."""
+        self._touched = self.clock()
+        self._held = False
+
+    def hold(self) -> None:
+        """The job loop lost the database: write nothing until the next touch()/set(), so the row goes stale."""
+        self._held = True
+
+    def reset_connection(self) -> None:
+        """Drop the heartbeat's connection before the next write (the laptop slept: it is most likely dead)."""
+        self._reset = True
+        self._wake.set()
+
+    def vouch(self) -> bool:
+        """Should the thread write now? False while held or when the loop has been silent too long."""
+        with self._state_lock:
+            state = self.state
+        limit = self.stall_s.get(state)
+        stalled = limit is not None and self.clock() - self._touched > limit
+        ok = not self._held and not stalled
+        if not ok and not self._withheld:
+            log.warning("heartbeat_withheld", reason="db_lost" if self._held else "loop_stalled", state=state,
+                        hint="the row goes stale until the job loop is healthy again")
+        elif ok and self._withheld:
+            log.info("heartbeat_resumed")
+        self._withheld = not ok
+        return ok
+
     def set(self, state: str, current_job_id: Any = None, **info: Any) -> None:
         """Change the state and write it now (on the heartbeat thread when it runs, else right here)."""
         if state not in STATES:
             raise ValueError(f"state must be one of {STATES}")
+        self.touch()
         job = str(current_job_id) if current_job_id else None
         new_info = dict(self.info)
         new_info.pop("pausedReason", None)
@@ -145,7 +194,8 @@ class Heartbeat:
     def _run(self) -> None:
         while not self._stop.is_set() and not self.disabled:
             try:
-                self.beat()
+                if self.vouch():
+                    self.beat()
             except Exception as exc:  # noqa: BLE001 - belt and braces: the thread must never die
                 log.warning("heartbeat_failed", error=type(exc).__name__)
             self._wake.wait(self.interval_s)

@@ -520,7 +520,12 @@ GPU. The worker and the bench share one lock file (`%LOCALAPPDATA%\clipcart\gpu.
 [runbooks/local-worker-ops.md](runbooks/local-worker-ops.md).
 
 **Account deletion** (`DELETE /api/v1/account`, `apps/web/src/server/account-erasure.ts`). Email typed again + password
-(Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). Order:
+(Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). A user with no
+password (signed up with Google) sends no password; instead the session must be fresh: created within the last 10
+minutes (`session.createdAt`, read from the database because writes skip the cookie cache; Better Auth's `freshAge` is set
+to the same window). A session refresh moves only `expiresAt`, so an old or stolen cookie stays stale and gets 403
+`REAUTH_REQUIRED`; the dialog then offers "Sign in with Google again", which makes a new session and returns to
+`/account?deleting=1` with the dialog open. The rule lives in `apps/web/src/lib/account-delete.ts`. Order:
 storage pass 1 (`u/{userId}/`, retried 3 times in the request; if it still fails: 503 `STORAGE_UNAVAILABLE`, database untouched, a retry is safe) → one transaction (the user's jobs of every type by
 `generationId` / `characterId`, verification rows, then the user row, which cascades to sessions, accounts, characters,
 photos with face embeddings, generations and images) → storage pass 2 (catches an image a worker uploaded meanwhile) →
