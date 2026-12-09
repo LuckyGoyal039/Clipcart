@@ -12,11 +12,22 @@ from datetime import timedelta
 from typing import Any
 
 from clipcart_local.policy import Failure
-from clipcart_local.sweeper_sql import FAIL_VIDEO_SQL, REQUEUE_VIDEO_SQL
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
 JOB_TYPES = ("generate", "analyze_photos", "generate_video")
+
+# The video writes of PgRepo.reset_stale and the sweeper (sweeper_sql re-exports them) (generate_video jobs), the same values as for
+# generations, on `videos`.
+REQUEUE_VIDEO_SQL = (
+    "UPDATE videos SET status='queued', stage='queued', progress=0, updated_at=now() "
+    "WHERE id=%s AND status IN ('queued','running')"
+)
+FAIL_VIDEO_SQL = (
+    "UPDATE videos SET status='failed', error_code='WORKER_CRASHED', "
+    "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
+    "WHERE id=%s AND status IN ('queued','running')"
+)
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 # analyze_photos first (seconds of CPU, it unblocks the user); never a second analyze job for a

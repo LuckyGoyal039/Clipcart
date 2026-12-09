@@ -129,17 +129,9 @@ FAIL_GENERATION_SQL = (
     "WHERE id=%s AND status IN ('queued','running')"
 )
 
-# The video writes of PgRepo.reset_stale and VideoRepo (generate_video jobs), the same values as for
-# generations, on `videos`.
-REQUEUE_VIDEO_SQL = (
-    "UPDATE videos SET status='queued', stage='queued', progress=0, updated_at=now() "
-    "WHERE id=%s AND status IN ('queued','running')"
-)
-FAIL_VIDEO_SQL = (
-    "UPDATE videos SET status='failed', error_code='WORKER_CRASHED', "
-    "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
-    "WHERE id=%s AND status IN ('queued','running')"
-)
+# The video writes of PgRepo.reset_stale (generate_video jobs), the same values as for generations, on `videos`.
+# Defined in db.py: Modal's light image imports clipcart_local.db and must not pull in this module.
+from clipcart_local.db import FAIL_VIDEO_SQL, REQUEUE_VIDEO_SQL  # noqa: E402,F401
 
 # ------------------------------------------------------------------ pending uploads
 PENDING_UPLOAD_LIMIT = 200
