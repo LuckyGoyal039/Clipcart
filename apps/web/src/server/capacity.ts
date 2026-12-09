@@ -71,9 +71,13 @@ export async function getCapacity(now = Date.now()): Promise<Capacity> {
  * 429 GLOBAL_MONTHLY_BUDGET / GLOBAL_DAILY_BUDGET with Retry-After; 503 SERVICE_PAUSED for the owner's pause
  * and for an unavailable cloud GPU.
  */
-export async function assertCapacity(ex: Exec, now = new Date()): Promise<void> {
+export async function assertCapacity(ex: Exec, now = new Date(), reserveUsd = 0): Promise<void> {
   const e = env();
-  const cap = decideCapacity(await readInputs(ex), { daily: e.DAILY_BUDGET_USD, monthly: e.MONTHLY_BUDGET_USD }, now);
+  const inputs = await readInputs(ex);
+  // A reserve (videos: VIDEO_RESERVE_USD) must still fit under both budgets, so a costly job never starts on the
+  // last cents and runs far past the budget.
+  const cap = decideCapacity({ ...inputs, today: inputs.today + reserveUsd, month: inputs.month + reserveUsd },
+    { daily: e.DAILY_BUDGET_USD, monthly: e.MONTHLY_BUDGET_USD }, now);
   if (cap.state === "ok") return;
   if (cap.state === "paused_budget") {
     const retry = String(Math.max(1, Math.ceil((Date.parse(cap.resetsAt!) - now.getTime()) / 1000)));

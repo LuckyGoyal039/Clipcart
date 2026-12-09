@@ -51,6 +51,9 @@ const schema = z.object({
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
   // The cloud worker's monthly gate (same value as the Modal Secret's MONTHLY_BUDGET_USD): prod 16, dev 10.
   MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(10),
+  // A video is only queued while this much of today's and this month's budget is still left (one LTX clip on
+  // an L4 is a few cents; Ken Burns is less). 0 turns the reserve off.
+  VIDEO_RESERVE_USD: z.coerce.number().nonnegative().default(0.1),
   // Who drains the jobs queue. "modal" (the default): the Modal cloud worker, woken over HTTP after every
   // enqueue. "local" (being retired): the laptop worker polls; wakes are no-ops.
   WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("modal")),

@@ -732,8 +732,10 @@ paths:
         `accepted`: 409 `SOURCE_NOT_READY`), lazy expiry. Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again, active cap (`USER_QUEUE_LIMIT`: 2 videos queued or running), daily cap
         (`USER_DAILY_LIMIT`: 10 queued, running or succeeded videos per UTC day; failed and canceled ones do not
-        count). There is no global budget check for videos: the local placeholder costs nothing (a paid or cloud
-        engine must add one). The video and its job are inserted; the local worker picks the job up.
+        count), then the cloud gate with a reserve: today's and this month's spend plus `VIDEO_RESERVE_USD`
+        (default 0.10) must stay under the budgets (`GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`), and the
+        owner must not have paused the service (503 `SERVICE_PAUSED`). The video and its job are inserted and the
+        Modal cloud worker is woken (media pool); a video still queued after 60 s is woken again on a poll.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -764,7 +766,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/LimitReached' }
         '503':
-          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`).
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }

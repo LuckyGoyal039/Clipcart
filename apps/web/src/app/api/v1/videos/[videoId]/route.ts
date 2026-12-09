@@ -6,12 +6,14 @@ import { ApiError, authed, json, noContent, uuidParam } from "@/server/http";
 import { log } from "@/server/log";
 import { deletePrefix, keys } from "@/server/storage";
 import { getOwnedVideo, serializeVideos } from "@/server/videos";
+import { maybeRewakeQueued } from "@/server/wake";
 
 /** Live progress endpoint: the UI polls this every 2 s (4 s after 30 s). Never cached. */
 export const GET = authed(async ({ user, params, requestId }) => {
   const id = uuidParam(params.videoId, "Video");
   await expireOverdueVideosForUser(user.id, requestId);
   const v = await getOwnedVideo(user.id, id);
+  maybeRewakeQueued("video", v, requestId);
   const [out] = await serializeVideos([v], { withQueuePosition: true });
   return json(out);
 });

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { jobs, videos } from "@/db/schema";
 import { createVideoSchema, listVideosQuerySchema } from "@/lib/video-schemas";
+import { assertCapacity } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { DAILY_VIDEO_LIMIT_PER_USER, MAX_ACTIVE_VIDEOS, activeVideos, secondsUntilUtcMidnight, videosUsedToday } from "@/server/guards";
@@ -19,6 +20,7 @@ import {
 import { log } from "@/server/log";
 import { newestFirst, olderThan } from "@/server/pagination";
 import { resolveSource, serializeVideos, type VideoRow } from "@/server/videos";
+import { scheduleQueueWake } from "@/server/wake";
 
 export const GET = authed(async ({ req, user, requestId }) => {
   const q = parseQuery(req, listVideosQuerySchema);
@@ -119,9 +121,9 @@ export const POST = authed(async ({ req, user, requestId }) => {
           { "Retry-After": String(secondsUntilUtcMidnight()) },
         );
       }
-      // No global DAILY_BUDGET_USD check here, on purpose (owner decision): local videos cost $0 and Modal never
-      // runs them. A paid or cloud video plug-in MUST add the same usage_events budget check as the image route
-      // (429 GLOBAL_DAILY_BUDGET) before it ships.
+      // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
+      // must still fit under today's and this month's budget (VIDEO_RESERVE_USD).
+      await assertCapacity(tx, new Date(), e.VIDEO_RESERVE_USD);
 
       const [video] = await tx
         .insert(videos)
@@ -163,6 +165,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
   if ("replayOf" in created) return replay(created.replayOf);
 
   log.info("video_queued", { requestId, userId: user.id, videoId: created.video.id, jobId: created.jobId });
+  scheduleQueueWake("video", created.video.id, requestId);
   const [out] = await serializeVideos([created.video], { withQueuePosition: true });
   return json(out, 202, { Location: `/api/v1/videos/${created.video.id}` });
 });

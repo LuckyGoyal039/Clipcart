@@ -81,7 +81,7 @@ test("photo check and image both run on Modal and the image shows", async ({ pag
     const jobs = await db<{ type: string; status: string; locked_by: string | null; result: Record<string, unknown> | null }[]>`
       select j.type, j.status, j.locked_by, j.result from jobs j
        where (j.payload->>'generationId') = ${gen.id}
-          or (j.payload->>'characterId') in (select id::text from characters c join "user" u on u.id = c.user_id where u.email = ${email})`;
+          or (j.payload->>'characterId') in (select c.id::text from characters c join "user" u on u.id = c.user_id where u.email = ${email})`;
     const analyze = jobs.filter((j) => j.type === "analyze_photos" && j.status === "done");
     const generate = jobs.find((j) => j.type === "generate");
     expect(analyze.length).toBeGreaterThan(0);

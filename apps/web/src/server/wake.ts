@@ -87,6 +87,22 @@ export function scheduleQueueWake(kind: WakeKind, subjectId: string, requestId: 
 }
 
 /**
+ * Status poll of a queued video (or another subject without a last_wake_at column): one more wake once it has
+ * waited 60 s, at most once per 60 s per subject and server instance. The call runs after the response.
+ */
+const subjectRewakes = new Map<string, number>();
+export function maybeRewakeQueued(kind: WakeKind, s: { id: string; status: string; createdAt: Date }, requestId: string,
+  now = Date.now()): void {
+  if (workerMode() !== "modal" || s.status !== "queued" || now - s.createdAt.getTime() < PHOTO_REWAKE_MS) return;
+  const key = `${kind}:${s.id}`;
+  const last = subjectRewakes.get(key);
+  if (last !== undefined && now - last < PHOTO_REWAKE_MS) return;
+  subjectRewakes.set(key, now);
+  if (subjectRewakes.size > 5000) subjectRewakes.clear();
+  after(() => postWake(s.id, requestId, "rewake", kind));
+}
+
+/**
  * Photo-list poll: a photo check still waiting after 60 s gets one more wake (per character, at most once per
  * 60 s per server instance). The wake call itself runs after the response.
  */
