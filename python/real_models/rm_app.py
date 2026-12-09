@@ -1,0 +1,606 @@
+"""Modal app `clipcart-real-models`: real open models for ClipCart's plug-ins. TEST ONLY.
+
+Separate from the cloud worker (python/worker, app `clipcart-worker`), which this file never imports or
+changes. It uses its own opt-in, CLIPCART_REAL_MODELS=1, and never reads the cloud worker's paid gate.
+
+Classes (each: max 1 container, no min_containers / keep-warm, no schedule, short scaledown, strict timeout):
+- LtxVideo    L4 GPU   LTX-Video 0.9.8 2B distilled, image -> video (and start + end frame)
+- KokoroTts   CPU      Kokoro-82M (kokoro-onnx), text -> 24 kHz wav
+- DittoTalker L4 GPU   Ditto talking head (PyTorch backend), image + wav -> mp4   (see DITTO_* below)
+
+Setup functions (CPU, the only ones that download; each is idempotent and writes READY.json last):
+- fetch_ltx, fetch_kokoro, fetch_ditto -> the Volume `clipcart-rm-weights` (pinned revisions + sha256).
+
+Usage (from the repo root, with the Modal CLI that is already logged in):
+    set CLIPCART_REAL_MODELS=1
+    modal run python/real_models/rm_app.py::fetch_ltx       # once: weights into the Volume
+    modal deploy python/real_models/rm_app.py               # idle = $0 (no warm containers)
+    ... CLIPCART_VIDEO_ENGINE=ltx_modal on the local worker ...
+    modal app stop clipcart-real-models                      # when done testing
+
+Remote methods never raise: they return {"ok": True, ...} or {"ok": False, "code", "reason"}. They never
+log prompts or scripts. Progress goes to the Modal Dict `clipcart-rm-progress` under the caller's token.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+import modal
+
+APP_NAME = "clipcart-real-models"
+VOLUME_NAME = "clipcart-rm-weights"
+PROGRESS_DICT = "clipcart-rm-progress"
+MOUNT = "/models"
+OPT_IN_ENV = "CLIPCART_REAL_MODELS"
+
+if modal.is_local() and os.environ.get(OPT_IN_ENV) != "1":
+    raise RuntimeError(f"rm_app is test-only and costs money: set {OPT_IN_ENV}=1 in your own shell to use it")
+
+# ---------------------------------------------------------------------------------------------- pins
+LTX_REPO = "Lightricks/LTX-Video"
+LTX_REV = "8984fa25007f376c1a299016d0957a37a2f797bb"
+LTX_FILE = "ltxv-2b-0.9.8-distilled.safetensors"
+LTX_SHA256 = "76aa8c4786af752fa6f951947129d5290c3c6c0b2fadcadea6b5e114ae2cad8f"
+# diffusers detects this checkpoint as the 0.9.5-family layout; take its configs from that repo, pinned.
+LTX_CONFIG_REPO = "Lightricks/LTX-Video-0.9.5"
+LTX_CONFIG_REV = "e58e28c39631af4d1468ee57a853764e11c1d37e"
+# The distilled scheduler config (same family as 0.9.8 distilled).
+LTX_SCHED_REPO = "Lightricks/LTX-Video-0.9.8-13B-distilled"
+LTX_SCHED_REV = "7c64400e1861cc0d7b98d570a1926d5408ec60cd"
+LTX_DIR = f"{MOUNT}/ltx-2b-0.9.8-distilled"  # diffusers layout, bf16 (T5 converted from fp32 once)
+LTX_TIMESTEPS = [1000, 993, 987, 981, 975, 909, 725, 0.03]  # documented distilled schedule (8 steps)
+
+KOKORO_RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1"
+KOKORO_FILES = {
+    "kokoro-v1.0.onnx": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
+    "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+}
+KOKORO_DIR = f"{MOUNT}/kokoro-v1.0"
+KOKORO_VOICES = {"en_us_female": "af_heart", "en_us_male": "am_michael"}  # V4 slots -> Kokoro voices
+SCRIPT_MAX = 500
+
+DITTO_GIT = "https://github.com/antgroup/ditto-talkinghead"
+DITTO_COMMIT = "c3e47eee2e626500017a0556b470d6d4182f85e8"
+DITTO_REPO = "digital-avatar/ditto-talkinghead"
+DITTO_REV = "e4a2f60328ee7c32af585ac4b3cce299e4c8e254"
+DITTO_FILES = {  # the PyTorch backend only (no TensorRT), sha256 from the HF LFS pointers at DITTO_REV
+    "ditto_cfg/v0.4_hubert_cfg_pytorch.pkl": "8e4c9ecb8dbb5aa4d22cb3f9b2c6ceabc62499b04af5fe074826d5b1044c4146",
+    "ditto_pytorch/models/appearance_extractor.pth": "5279bb8654293dbdf327030b397f107237dd9212fb11dd75b83dfb635211ceb5",
+    "ditto_pytorch/models/decoder.pth": "4780afc7909a9f84e24c01d73b31a555ef651521a1fe3b2429bd04534d992aee",
+    "ditto_pytorch/models/lmdm_v0.4_hubert.pth": "40ef5aa80b76e9fc45a0f606cdd507bbeb09d3d078b016ac61fc47e369be8c94",
+    "ditto_pytorch/models/motion_extractor.pth": "251e6a94ad667a1d0c69526d292677165110ef7f0cf0f6d199f0e414e8aa0ca5",
+    "ditto_pytorch/models/stitch_network.pth": "3652d5a3f95099141a56986aaddec92fadf0a73c87a20fac9a2c07c32b28b611",
+    "ditto_pytorch/models/warp_network.pth": "2f61a6f265fe344f14132364859a78bdbbc2068577170693da57fb96d636e282",
+    "ditto_pytorch/aux_models/2d106det.onnx": "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
+    "ditto_pytorch/aux_models/det_10g.onnx": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+    "ditto_pytorch/aux_models/face_landmarker.task": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+    "ditto_pytorch/aux_models/hubert_streaming_fix_kv.onnx":
+        "04cd6c7c388aaf99cdea8d4599cefede9930e60d6051abd5a33c791aeb931697",
+    "ditto_pytorch/aux_models/landmark203.onnx": "31d22a5041326c31f19b78886939a634a5aedcaa5ab8b9b951a1167595d147db",
+}
+DITTO_DIR = f"{MOUNT}/ditto-v0.4"
+DITTO_FPS = 25
+MAX_WAV_BYTES = 16 * 2**20
+
+# ---------------------------------------------------------------------------------------------- limits
+LTX_GPU = "L4"
+LTX_TIMEOUT_S = 420
+STARTUP_TIMEOUT_S = 300
+SCALEDOWN_S = 60  # a few clips in a row reuse the loaded model; then the container stops
+LTX_SOFT_S = LTX_TIMEOUT_S - 45
+DITTO_TIMEOUT_S = 300
+MAX_IMAGE_BYTES = 8 * 2**20
+OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
+
+app = modal.App(APP_NAME)
+weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
+progress_store = modal.Dict.from_name(PROGRESS_DICT, create_if_missing=True)
+
+ltx_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg")
+    .uv_pip_install(
+        "torch==2.15.0", "diffusers==0.43.0", "transformers==5.26.0", "accelerate==1.16.0",
+        "safetensors==0.8.0", "huggingface-hub==2.6.0", "sentencepiece==0.2.3", "protobuf==7.36.2",
+        "numpy==2.4.6", "pillow==13.0.0",
+    )
+    .run_commands('python -c "import torch, diffusers, transformers; from diffusers import LTXConditionPipeline"')
+)
+
+kokoro_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .uv_pip_install("kokoro-onnx==0.6.1", "onnxruntime==1.32.0", "numpy==2.4.6", "espeakng-loader==0.2.4",
+                    "phonemizer-fork==3.3.2")
+    .run_commands('python -c "import kokoro_onnx"')
+)
+
+
+# Ditto's tested stack (torch 2.5.1; distutils + Cython for its blend kernel) on Python 3.11 (Modal 1.7 needs
+# 3.11+). CPU onnxruntime runs its ONNX helpers (HuBERT once per clip; face detection once per image).
+# "-march=native" is removed from the Cython flags so the kernel built here also runs on another CPU.
+ditto_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "git", "build-essential", "libgl1", "libglib2.0-0")
+    .uv_pip_install(
+        "torch==2.5.1", "numpy==2.0.1", "librosa==0.10.2.post1", "numba==0.60.0", "opencv-python-headless==4.10.0.84",
+        "scikit-image==0.25.0", "scipy==1.15.0", "soundfile==0.13.0", "cython==3.0.11", "setuptools==75.1.0",
+        "imageio==2.36.1", "imageio-ffmpeg==0.5.1", "filetype==1.2.0", "tqdm==4.67.1", "onnxruntime==1.20.1",
+        "mediapipe==0.10.31", "einops==0.8.1", "pillow==11.0.0",
+    )
+    .run_commands(
+        f"git clone --quiet {DITTO_GIT} /opt/ditto && cd /opt/ditto && git checkout --quiet {DITTO_COMMIT}"
+        " && rm -rf .git example",
+        "sed -i 's/, \"-march=native\"//' /opt/ditto/core/utils/blend/blend.pyxbld",
+        "cd /opt/ditto && python -c 'import core.utils.blend; from stream_pipeline_offline import StreamSDK'",
+    )
+)
+
+# ---------------------------------------------------------------------------------------------- helpers
+def _note(token: str | None, stage: str, p: float) -> None:
+    if not token:
+        return
+    try:
+        progress_store[token] = {"stage": stage, "p": round(float(p), 3), "t": time.time()}
+    except Exception:  # noqa: BLE001 - progress is best effort
+        pass
+
+
+def _fail(code: str, reason: str, **extra: Any) -> dict:
+    return {"ok": False, "code": code, "reason": reason, **extra}
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8 * 2**20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _decode_image(data: Any, w: int, h: int) -> Any:
+    import io
+
+    from PIL import Image
+
+    if not isinstance(data, (bytes, bytearray)) or not 0 < len(data) <= MAX_IMAGE_BYTES:
+        raise ValueError("image_bytes")
+    im = Image.open(io.BytesIO(bytes(data)))
+    if im.width * im.height > 4096 * 4096:
+        raise ValueError("image_too_large")
+    im = im.convert("RGB")
+    if im.size != (w, h):
+        im = im.resize((w, h), Image.Resampling.LANCZOS)
+    return im
+
+
+def encode_mp4(frames: Any, fps: int, out: Path, crf: int = 20) -> None:
+    """uint8 frames (N, H, W, 3) -> H.264 yuv420p faststart mp4 with no audio (the worker re-checks all of it)."""
+    import subprocess
+
+    n, h, w, _ = frames.shape
+    argv = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
+            "-frames:v", str(n), "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+            "-profile:v", "high", "-level:v", "4.0", "-pix_fmt", "yuv420p", "-g", str(2 * fps),
+            "-movflags", "+faststart", "-an", "-map_metadata", "-1", str(out)]
+    r = subprocess.run(argv, input=frames.tobytes(), capture_output=True, timeout=120, check=False)
+    if r.returncode != 0 or not out.is_file():
+        raise RuntimeError("ffmpeg_failed: " + r.stderr.decode("utf-8", "replace")[-400:])
+
+
+# ---------------------------------------------------------------------------------------------- LTX setup
+@app.function(image=ltx_image, cpu=4, memory=40960, timeout=3600, max_containers=1, retries=0,
+              volumes={MOUNT: weights})
+def fetch_ltx(force: bool = False) -> dict:
+    """Download the pinned LTX files, check the sha256, convert to a bf16 diffusers folder on the Volume."""
+    import json
+    import shutil
+
+    import torch
+    from diffusers import (
+        AutoencoderKLLTXVideo,
+        FlowMatchEulerDiscreteScheduler,
+        LTXConditionPipeline,
+        LTXVideoTransformer3DModel,
+    )
+    from huggingface_hub import hf_hub_download, snapshot_download
+    from transformers import T5EncoderModel, T5TokenizerFast
+
+    out = Path(LTX_DIR)
+    if (out / "READY.json").is_file() and not force:
+        return {"status": "already_ready", **json.loads((out / "READY.json").read_text())}
+    t0 = time.time()
+    cache = Path("/tmp/hf")
+    ckpt = Path(hf_hub_download(LTX_REPO, LTX_FILE, revision=LTX_REV, cache_dir=cache))
+    sha = _sha256(ckpt)
+    if sha != LTX_SHA256:
+        return {"status": "sha_mismatch", "got": sha}
+    cfg_dir = Path(snapshot_download(LTX_CONFIG_REPO, revision=LTX_CONFIG_REV, cache_dir=cache,
+                                     allow_patterns=["transformer/config.json", "vae/config.json"]))
+    sched_dir = Path(snapshot_download(LTX_SCHED_REPO, revision=LTX_SCHED_REV, cache_dir=cache,
+                                       allow_patterns=["scheduler/*"]))
+    te_dir = Path(snapshot_download(LTX_REPO, revision=LTX_REV, cache_dir=cache,
+                                    allow_patterns=["text_encoder/*", "tokenizer/*"]))
+    t_dl = time.time()
+    bf16 = torch.bfloat16
+    transformer = LTXVideoTransformer3DModel.from_single_file(str(ckpt), config=str(cfg_dir), subfolder="transformer",
+                                                              torch_dtype=bf16)
+    vae = AutoencoderKLLTXVideo.from_single_file(str(ckpt), config=str(cfg_dir), subfolder="vae", torch_dtype=bf16)
+    scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(str(sched_dir), subfolder="scheduler")
+    text_encoder = T5EncoderModel.from_pretrained(str(te_dir), subfolder="text_encoder", torch_dtype=bf16)
+    tokenizer = T5TokenizerFast.from_pretrained(str(te_dir), subfolder="tokenizer")
+    pipe = LTXConditionPipeline(scheduler=scheduler, vae=vae, text_encoder=text_encoder, tokenizer=tokenizer,
+                                transformer=transformer)
+    tmp_out = Path(MOUNT) / ".ltx-tmp"
+    shutil.rmtree(tmp_out, ignore_errors=True)
+    pipe.save_pretrained(str(tmp_out), safe_serialization=True)
+    shutil.rmtree(out, ignore_errors=True)
+    tmp_out.rename(out)
+    manifest = {
+        "source": {"repo": LTX_REPO, "revision": LTX_REV, "file": LTX_FILE, "sha256": LTX_SHA256},
+        "config": {"repo": LTX_CONFIG_REPO, "revision": LTX_CONFIG_REV},
+        "scheduler": {"repo": LTX_SCHED_REPO, "revision": LTX_SCHED_REV},
+        "dtype": "bfloat16",
+        "bytes": sum(p.stat().st_size for p in out.rglob("*") if p.is_file()),
+        "download_s": round(t_dl - t0, 1),
+        "total_s": round(time.time() - t0, 1),
+    }
+    (out / "READY.json").write_text(json.dumps(manifest, indent=1))
+    weights.commit()
+    return {"status": "ready", **manifest}
+
+
+# ---------------------------------------------------------------------------------------------- LTX runtime
+@app.cls(image=ltx_image, gpu=LTX_GPU, cpu=4, memory=32768, timeout=LTX_TIMEOUT_S, startup_timeout=STARTUP_TIMEOUT_S,
+         scaledown_window=SCALEDOWN_S, max_containers=1, retries=0, volumes={MOUNT: weights}, env=OFFLINE_ENV)
+class LtxVideo:
+    @modal.enter()
+    def load(self) -> None:
+        """Never raises: a failure is kept and returned by every call."""
+        t0 = time.perf_counter()
+        self.pipe: Any = None
+        self.load_error: str | None = None
+        self.cold = True
+        try:
+            if not (Path(LTX_DIR) / "READY.json").is_file():
+                self.load_error = "weights_missing"
+                return
+            import torch
+            from diffusers import LTXConditionPipeline
+
+            pipe = LTXConditionPipeline.from_pretrained(LTX_DIR, torch_dtype=torch.bfloat16)
+            pipe.to("cuda")
+            pipe.vae.enable_tiling()
+            pipe.set_progress_bar_config(disable=True)
+            self.pipe = pipe
+        except Exception as exc:  # noqa: BLE001
+            self.load_error = f"load_failed:{type(exc).__name__}"
+        finally:
+            self.load_ms = int((time.perf_counter() - t0) * 1000)
+
+    @modal.method()
+    def generate(self, image_png: bytes, end_image_png: bytes | None, prompt: str, width: int, height: int,
+                 num_frames: int, fps: int, seed: int, progress_token: str | None = None) -> dict:
+        t0 = time.perf_counter()
+        cold, self.cold = self.cold, False
+        timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
+        if self.load_error is not None:
+            return _fail("ENGINE_UNAVAILABLE", self.load_error, timings=timings)
+        try:
+            w, h, n, f, s = int(width), int(height), int(num_frames), int(fps), int(seed)
+            if not (256 <= w <= 1280 and 256 <= h <= 1280 and w % 32 == 0 and h % 32 == 0):
+                return _fail("VALIDATION_FAILED", "bad_size")
+            if not (9 <= n <= 257 and n % 8 == 1 and 1 <= f <= 60):
+                return _fail("VALIDATION_FAILED", "bad_frames")
+            first = _decode_image(image_png, w, h)
+            last = _decode_image(end_image_png, w, h) if end_image_png is not None else None
+        except Exception:  # noqa: BLE001
+            return _fail("VALIDATION_FAILED", "bad_input")
+        import tempfile
+
+        import numpy as np
+        import torch
+        from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
+
+        steps = len(LTX_TIMESTEPS)
+        deadline = time.monotonic() + LTX_SOFT_S - (time.perf_counter() - t0)
+        timed_out = {"v": False}
+
+        def on_step(pipe: Any, i: int, t: Any, kw: dict) -> dict:
+            _note(progress_token, "rendering", 0.85 * (i + 1) / steps)
+            if time.monotonic() > deadline:
+                timed_out["v"] = True
+                pipe._interrupt = True
+            return kw
+
+        conditions = [LTXVideoCondition(image=first, frame_index=0)]
+        if last is not None:
+            conditions.append(LTXVideoCondition(image=last, frame_index=n - 1))
+        _note(progress_token, "rendering", 0.0)
+        try:
+            t_inf = time.perf_counter()
+            out = self.pipe(
+                conditions=conditions,
+                prompt=str(prompt)[:1200],
+                negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted",
+                width=w, height=h, num_frames=n, frame_rate=f,
+                timesteps=LTX_TIMESTEPS,
+                guidance_scale=1.0, guidance_rescale=0.7,
+                decode_timestep=0.05, decode_noise_scale=0.025, image_cond_noise_scale=0.0,
+                generator=torch.Generator(device="cuda").manual_seed(s),
+                output_type="np",
+                callback_on_step_end=on_step,
+            )
+            timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
+            if timed_out["v"]:
+                return _fail("TIMEOUT", "remote_soft_deadline", timings=timings)
+            frames = np.asarray(out.frames[0])
+            if frames.dtype != np.uint8:
+                frames = (np.clip(frames, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+            timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
+        except torch.cuda.OutOfMemoryError:
+            torch.cuda.empty_cache()
+            return _fail("GPU_OUT_OF_MEMORY", "cuda_oom", timings=timings)
+        except Exception as exc:  # noqa: BLE001
+            return _fail("INTERNAL", f"infer_failed:{type(exc).__name__}", timings=timings)
+        _note(progress_token, "rendering", 0.95)
+        try:
+            t_enc = time.perf_counter()
+            with tempfile.TemporaryDirectory() as td:
+                mp4_path = Path(td) / "out.mp4"
+                encode_mp4(frames, f, mp4_path)
+                mp4 = mp4_path.read_bytes()
+            timings["encode_ms"] = int((time.perf_counter() - t_enc) * 1000)
+        except Exception as exc:  # noqa: BLE001
+            return _fail("INTERNAL", f"encode_failed:{type(exc).__name__}", timings=timings)
+        timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
+        _note(progress_token, "rendering", 1.0)
+        return {"ok": True, "mp4": mp4, "frames": int(frames.shape[0]), "width": w, "height": h, "fps": f,
+                "gpu": LTX_GPU, "timings": timings}
+
+
+# ---------------------------------------------------------------------------------------------- Kokoro
+@app.function(image=kokoro_image, cpu=1, memory=1024, timeout=900, max_containers=1, retries=0,
+              volumes={MOUNT: weights})
+def fetch_kokoro(force: bool = False) -> dict:
+    import json
+    import urllib.request
+
+    out = Path(KOKORO_DIR)
+    if (out / "READY.json").is_file() and not force:
+        return {"status": "already_ready"}
+    out.mkdir(parents=True, exist_ok=True)
+    got = {}
+    for name, sha in KOKORO_FILES.items():
+        dest = out / name
+        part = out / (name + ".part")
+        with urllib.request.urlopen(f"{KOKORO_RELEASE}/{name}", timeout=300) as r, open(part, "wb") as f:
+            while chunk := r.read(4 * 2**20):
+                f.write(chunk)
+        digest = _sha256(part)
+        if digest != sha:
+            part.unlink(missing_ok=True)
+            return {"status": "sha_mismatch", "file": name, "got": digest}
+        part.replace(dest)
+        got[name] = {"sha256": digest, "bytes": dest.stat().st_size}
+    (out / "READY.json").write_text(json.dumps({"release": KOKORO_RELEASE, "files": got}, indent=1))
+    weights.commit()
+    return {"status": "ready", "files": got}
+
+
+@app.cls(image=kokoro_image, cpu=2, memory=2048, timeout=120, startup_timeout=120, scaledown_window=30,
+         max_containers=1, retries=0, volumes={MOUNT: weights})
+class KokoroTts:
+    @modal.enter()
+    def load(self) -> None:
+        t0 = time.perf_counter()
+        self.tts: Any = None
+        self.load_error: str | None = None
+        self.cold = True
+        try:
+            if not (Path(KOKORO_DIR) / "READY.json").is_file():
+                self.load_error = "weights_missing"
+                return
+            from kokoro_onnx import Kokoro
+
+            self.tts = Kokoro(f"{KOKORO_DIR}/kokoro-v1.0.onnx", f"{KOKORO_DIR}/voices-v1.0.bin")
+        except Exception as exc:  # noqa: BLE001
+            self.load_error = f"load_failed:{type(exc).__name__}"
+        finally:
+            self.load_ms = int((time.perf_counter() - t0) * 1000)
+
+    @modal.method()
+    def speak(self, text: str, voice: str, rate: float = 1.0, progress_token: str | None = None) -> dict:
+        import io
+        import wave
+
+        import numpy as np
+
+        t0 = time.perf_counter()
+        cold, self.cold = self.cold, False
+        timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
+        if self.load_error is not None:
+            return _fail("ENGINE_UNAVAILABLE", self.load_error, timings=timings)
+        native = KOKORO_VOICES.get(str(voice))
+        if native is None:
+            return _fail("VOICE_UNAVAILABLE", "unknown_voice")
+        text = str(text or "")
+        if not text.strip():
+            return _fail("NO_SPEECH", "empty_script")
+        if len(text) > SCRIPT_MAX:
+            return _fail("SCRIPT_TOO_LONG", "script_too_long")
+        speed = min(2.0, max(0.5, float(rate)))
+        _note(progress_token, "speaking", 0.0)
+        try:
+            samples, sr = self.tts.create(text, voice=native, speed=speed, lang="en-us")
+        except Exception as exc:  # noqa: BLE001
+            return _fail("INTERNAL", f"tts_failed:{type(exc).__name__}", timings=timings)
+        pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0) * 32767.0).astype("<i2")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(int(sr))
+            wf.writeframes(pcm.tobytes())
+        timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
+        _note(progress_token, "speaking", 1.0)
+        return {"ok": True, "wav": buf.getvalue(), "sample_rate": int(sr), "samples": int(pcm.shape[0]),
+                "voice": native, "timings": timings}
+
+
+# ---------------------------------------------------------------------------------------------- Ditto
+@app.function(image=ltx_image, cpu=2, memory=4096, timeout=1800, max_containers=1, retries=0,
+              volumes={MOUNT: weights})
+def fetch_ditto(force: bool = False) -> dict:
+    """The PyTorch-backend files only, pinned revision, each checked by sha256."""
+    import json
+    import shutil
+
+    from huggingface_hub import hf_hub_download
+
+    out = Path(DITTO_DIR)
+    if (out / "READY.json").is_file() and not force:
+        return {"status": "already_ready"}
+    t0 = time.time()
+    got = {}
+    for rel, sha in DITTO_FILES.items():
+        src = Path(hf_hub_download(DITTO_REPO, rel, revision=DITTO_REV, cache_dir="/tmp/hf"))
+        digest = _sha256(src)
+        if digest != sha:
+            return {"status": "sha_mismatch", "file": rel, "got": digest}
+        dest = out / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
+        got[rel] = dest.stat().st_size
+    (out / "READY.json").write_text(json.dumps({"repo": DITTO_REPO, "revision": DITTO_REV, "code": DITTO_COMMIT,
+                                                "files": got, "total_s": round(time.time() - t0, 1)}, indent=1))
+    weights.commit()
+    return {"status": "ready", "bytes": sum(got.values())}
+
+
+@app.cls(image=ditto_image, gpu=LTX_GPU, cpu=4, memory=16384, timeout=DITTO_TIMEOUT_S,
+         startup_timeout=STARTUP_TIMEOUT_S, scaledown_window=SCALEDOWN_S, max_containers=1, retries=0,
+         volumes={MOUNT: weights})
+class DittoTalker:
+    @modal.enter()
+    def load(self) -> None:
+        t0 = time.perf_counter()
+        self.sdk: Any = None
+        self.load_error: str | None = None
+        self.cold = True
+        try:
+            self._new_sdk()
+        except Exception as exc:  # noqa: BLE001
+            self.load_error = f"load_failed:{type(exc).__name__}"
+        finally:
+            self.load_ms = int((time.perf_counter() - t0) * 1000)
+
+    def _new_sdk(self) -> None:
+        import sys
+
+        if not (Path(DITTO_DIR) / "READY.json").is_file():
+            self.load_error = "weights_missing"
+            return
+        if "/opt/ditto" not in sys.path:
+            sys.path.insert(0, "/opt/ditto")
+        os.chdir("/opt/ditto")
+        from stream_pipeline_offline import StreamSDK
+
+        self.sdk = StreamSDK(f"{DITTO_DIR}/ditto_cfg/v0.4_hubert_cfg_pytorch.pkl", f"{DITTO_DIR}/ditto_pytorch")
+
+    @modal.method()
+    def animate(self, image_png: bytes, wav: bytes, width: int, height: int, seed: int = 0,
+                progress_token: str | None = None) -> dict:
+        import math
+        import subprocess
+        import tempfile
+
+        t0 = time.perf_counter()
+        cold, self.cold = self.cold, False
+        timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
+        if self.load_error is not None or self.sdk is None:
+            return _fail("ENGINE_UNAVAILABLE", self.load_error or "not_loaded", timings=timings)
+        try:
+            w, h = int(width), int(height)
+            if not (256 <= w <= 1280 and 256 <= h <= 1280 and w % 2 == 0 and h % 2 == 0):
+                return _fail("VALIDATION_FAILED", "bad_size")
+            if not isinstance(wav, (bytes, bytearray)) or not 44 < len(wav) <= MAX_WAV_BYTES:
+                return _fail("VALIDATION_FAILED", "bad_wav")
+            img = _decode_image(image_png, w, h)
+        except Exception:  # noqa: BLE001
+            return _fail("VALIDATION_FAILED", "bad_input")
+        import librosa
+        import numpy as np
+        import torch
+
+        torch.manual_seed(int(seed))
+        np.random.seed(int(seed) % (2**32))
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            src, wav_path, raw, out = tdp / "src.png", tdp / "speech.wav", tdp / "raw.mp4", tdp / "out.mp4"
+            img.save(src)
+            wav_path.write_bytes(bytes(wav))
+            _note(progress_token, "rendering", 0.05)
+            try:
+                audio, _ = librosa.core.load(str(wav_path), sr=16000)
+            except Exception:  # noqa: BLE001
+                return _fail("VALIDATION_FAILED", "bad_wav", timings=timings)
+            frames = math.ceil(len(audio) / 16000 * DITTO_FPS)
+            if not 2 <= frames <= 1500:
+                return _fail("SCRIPT_TOO_LONG" if frames > 1500 else "NO_SPEECH", "bad_audio_length")
+            try:
+                self.sdk.setup(str(src), str(raw))
+            except Exception as exc:  # noqa: BLE001 - registration = face detection + landmarks on the source
+                self._reset()
+                return _fail("NO_FACE", f"setup_failed:{type(exc).__name__}", timings=timings)
+            try:
+                t_inf = time.perf_counter()
+                self.sdk.setup_Nd(N_d=frames, fade_in=-1, fade_out=-1, ctrl_info={})
+                feat = self.sdk.wav2feat.wav2feat(audio)
+                self.sdk.audio2motion_queue.put(feat)
+                _note(progress_token, "rendering", 0.2)
+                self.sdk.close()
+                timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
+                timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
+            except torch.cuda.OutOfMemoryError:
+                self._reset()
+                return _fail("GPU_OUT_OF_MEMORY", "cuda_oom", timings=timings)
+            except Exception as exc:  # noqa: BLE001
+                self._reset()
+                return _fail("INTERNAL", f"ditto_failed:{type(exc).__name__}", timings=timings)
+            _note(progress_token, "rendering", 0.9)
+            raw_path = Path(self.sdk.tmp_output_path)
+            dur = f"{frames / DITTO_FPS:.3f}"
+            argv = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(raw_path),
+                    "-i", str(wav_path), "-map", "0:v:0", "-map", "1:a:0",
+                    "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p", "-r", str(DITTO_FPS),
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-level:v", "4.0",
+                    "-pix_fmt", "yuv420p", "-g", str(2 * DITTO_FPS),
+                    "-af", f"aresample=48000,aformat=channel_layouts=mono,apad=whole_dur={dur}",
+                    "-c:a", "aac", "-b:a", "96k", "-ar", "48000", "-ac", "1", "-t", dur,
+                    "-movflags", "+faststart", "-map_metadata", "-1", str(out)]
+            t_enc = time.perf_counter()
+            r = subprocess.run(argv, capture_output=True, timeout=120, check=False)
+            raw_path.unlink(missing_ok=True)
+            if r.returncode != 0 or not out.is_file():
+                return _fail("INTERNAL", "mux_failed", timings=timings)
+            timings["encode_ms"] = int((time.perf_counter() - t_enc) * 1000)
+            mp4 = out.read_bytes()
+        timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
+        _note(progress_token, "rendering", 1.0)
+        return {"ok": True, "mp4": mp4, "frames": frames, "width": w, "height": h, "fps": DITTO_FPS,
+                "gpu": LTX_GPU, "timings": timings}
+
+    def _reset(self) -> None:
+        """After a failure the SDK's threads/queues may be half-used: build a fresh one for the next call."""
+        try:
+            self._new_sdk()
+        except Exception as exc:  # noqa: BLE001
+            self.sdk = None
+            self.load_error = f"reload_failed:{type(exc).__name__}"

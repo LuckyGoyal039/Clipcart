@@ -3,9 +3,9 @@
 Swapping the talking engine is one line: CLIPCART_TALKING_ENGINE=<name> (or --talking-engine NAME).
 
 - audiopulse    the default: ffmpeg only, CPU (a slow zoom and a waveform strip).
-- ditto_modal   the real talking head (Ditto) on Modal. Its engine lives in clipcart_core.realtalk (branch
-                real-models-modal) and is wired during the cloud-first work; until then choosing it fails the
-                startup check with a clear message.
+- ditto_modal   the real talking head (Ditto) on Modal (clipcart_core.realtalk.ditto_modal). Opt-in and never a
+                default: it costs money and needs CLIPCART_REAL_MODELS=1, otherwise its check fails with
+                real_models_disabled.
 """
 
 from __future__ import annotations

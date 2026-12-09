@@ -118,6 +118,15 @@ class VoiceUnavailable(VideoError):
     retryable = False
 
 
+class NoFace(VideoError):
+    """A talking-head model found no face in the source image (final). The placeholder never raises it."""
+
+    code = "NO_FACE"
+    default_reason = "no_face"
+    default_message = "No face found in this image."
+    retryable = False
+
+
 class InvalidScript(VideoError):
     """The worker's re-check of the API's script rules failed (defence in depth)."""
 
@@ -129,6 +138,6 @@ class InvalidScript(VideoError):
 
 __all__ = [
     "MAX_AUDIO_MS", "MAX_WAV_BYTES", "MIN_AUDIO_MS", "SCRIPT_MAX", "SILENCE_DBFS", "STAGES", "AudioFile",
-    "InvalidScript", "NoSpeech", "RunContext", "ScriptTooLong", "TalkingEngine", "TalkingSettings", "TtsEngine",
+    "InvalidScript", "NoFace", "NoSpeech", "RunContext", "ScriptTooLong", "TalkingEngine", "TalkingSettings", "TtsEngine",
     "TtsSettings", "VideoFile", "Voice", "VoiceUnavailable",
 ]

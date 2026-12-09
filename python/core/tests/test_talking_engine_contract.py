@@ -70,3 +70,15 @@ def test_the_kokoro_modal_slot_is_reserved_for_the_cloud_engine():
     except ModuleNotFoundError:
         with pytest.raises(ValueError, match="not part of this build"):
             tts_registry.load_engine("kokoro_modal")
+
+
+def test_the_modal_engines_registry_entries_match():
+    from clipcart_core.realtalk import ditto_modal, kokoro_modal
+    from clipcart_core.talking import animate_registry
+
+    for name, target in kokoro_modal.REGISTRY_ENTRIES.items():
+        assert tts_registry.ENGINES[name] == target
+    for name, target in ditto_modal.REGISTRY_ENTRIES.items():
+        assert animate_registry.ENGINES[name] == target
+    # Opt-in only: the defaults stay the CPU placeholders.
+    assert (tts_registry.DEFAULT_ENGINE, animate_registry.DEFAULT_ENGINE) == ("tones", "audiopulse")

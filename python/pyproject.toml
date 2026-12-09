@@ -44,7 +44,7 @@ testpaths = ["core/tests", "worker/tests", "bench/tests"]
 pythonpath = ["core/tests", "worker/tests", "bench/tests"]
 timeout = 60
 timeout_method = "thread"
-addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report and not benchgpu and not neon and not sapi\""
+addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report and not benchgpu and not neon and not modal_real and not sapi\""
 markers = [
     "cli: T1 subprocess tests of the CLI (free paths only; default selection)",
     "tiny: T0 tests that run the tiny-random InstantID pipeline on CPU (default selection)",
@@ -53,6 +53,7 @@ markers = [
     "benchgpu: real bench smoke on the laptop GPU (opt-in: -m benchgpu; stop the local worker first)",
     "neon: bench sync into a throwaway schema of the dev database (opt-in: -m neon; needs psycopg)",
     "expects_network_attempt: the test deliberately triggers the socket guard (guard self-test)",
+    "modal_real: real calls to the deployed Modal app clipcart-real-models (opt-in: -m modal_real with CLIPCART_REAL_MODELS=1; costs money)",
     "ffmpeg: needs ffmpeg + ffprobe on PATH (skipped when absent; CLIPCART_REQUIRE_FFMPEG=1 makes that a failure)",
     "sapi: needs the Windows SAPI desktop voices and comtypes (skipped when absent; CLIPCART_REQUIRE_SAPI=1 makes that a failure)",
 ]

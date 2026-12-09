@@ -88,15 +88,13 @@ def test_default_types_drop_only_talking_when_its_check_fails(faked, monkeypatch
     assert "talking_disabled" in err and "unknown_engine" in err
 
 
-def test_the_kokoro_modal_slot_is_not_in_this_build_yet(faked, monkeypatch, capsys):  # noqa: F811
+def test_the_modal_engines_are_opt_in(faked, monkeypatch, capsys):  # noqa: F811
+    # Without CLIPCART_REAL_MODELS=1 the paid cloud engines fail their check (no network call is made).
     _real(monkeypatch)
-    try:
-        import clipcart_core.realtalk.kokoro_modal  # noqa: F401
-    except ModuleNotFoundError:
-        assert W.main(["--types", "generate_talking", "--tts-engine", "kokoro_modal"]) == W.EXIT_CONFIG
-        assert "not part of this build" in capsys.readouterr().err
-    else:
-        pytest.skip("the Modal engines are in this build")
+    monkeypatch.delenv("CLIPCART_REAL_MODELS", raising=False)
+    assert W.main(["--types", "generate_talking", "--tts-engine", "kokoro_modal"]) == W.EXIT_CONFIG
+    assert "real_models_disabled" in capsys.readouterr().err
+    assert W.main(["--types", "generate_talking", "--talking-engine", "ditto_modal"]) == W.EXIT_CONFIG
 
 
 def test_ffmpeg_missing_drops_both_video_types_and_images_keep_running(faked, monkeypatch, capsys):  # noqa: F811

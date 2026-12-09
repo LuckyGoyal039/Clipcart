@@ -5,9 +5,9 @@ Swapping the voice engine is one line: CLIPCART_TTS_ENGINE=<name> (or --tts-engi
 - tones         the default: a deterministic tone per word, pure Python, CPU. Tests, CI and the placeholder.
 - sapi          the Windows desktop voices (Zira, David). DEV/TEST ONLY: it needs the owner's laptop, so it is
                 never a default and never set in prod config.
-- kokoro_modal  the production voice: Kokoro-82M on a Modal CPU container. Its engine lives in
-                clipcart_core.realtalk (branch real-models-modal) and is wired during the cloud-first work; until
-                that module is in this build, choosing it fails the startup check with a clear message.
+- kokoro_modal  the cloud voice: Kokoro-82M on a Modal CPU container (clipcart_core.realtalk.kokoro_modal). Opt-in
+                and never a default: it costs money and needs CLIPCART_REAL_MODELS=1, otherwise its check fails
+                with real_models_disabled. The cloud-first work makes it the production voice.
 """
 
 from __future__ import annotations
