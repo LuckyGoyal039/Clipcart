@@ -185,3 +185,83 @@ describe("hostile-round regressions", () => {
     expect(run.finishedAt).toBe("2001-01-01T00:00:00.000Z");
   });
 });
+
+describe("toPublicRun: provisional calibration (the owner's recorded override of a failed gate)", () => {
+  const OVERRIDE = {
+    reason: "Synthetic SDXL faces have heavy-tailed impostor similarity; CI width did not shrink from 30 to 42 identities (0.100 both).",
+    date: "2026-12-09",
+    approvedBy: "owner",
+  };
+  /** The fixture turned into what the bench writes for a provisional calibration (ArcFace 0.0998, SFace 0.0874 wide). */
+  function provisional(edit: (s: Record<string, any>) => void = () => {}) {
+    const s = clone(fixture) as Record<string, any>;
+    s.threshold.arcfaceCi95 = [0.4295, 0.5293];
+    s.threshold.sfaceCi95 = [0.5673, 0.6547];
+    s.threshold.tauCiWidth = { arcface: 0.0998, sface: 0.0874 };
+    s.threshold.calibrationStatus = "provisional";
+    s.threshold.calibrationOverride = { ...OVERRIDE };
+    s.flags = [...s.flags, "provisional_calibration"];
+    edit(s);
+    return s;
+  }
+
+  it("accepts it and keeps the status, the widths and the override", () => {
+    const run = okRun(stored({}, provisional()));
+    expect(run.threshold.calibrationStatus).toBe("provisional");
+    expect(run.threshold.tauCiWidth).toEqual({ arcface: 0.0998, sface: 0.0874 });
+    expect(run.threshold.calibrationOverride).toEqual(OVERRIDE);
+  });
+
+  it("reads a summary from before the field as passed (only a passed gate could run then)", () => {
+    const s = clone(fixture) as Record<string, any>;
+    delete s.threshold.calibrationStatus;
+    delete s.threshold.tauCiWidth;
+    delete s.threshold.calibrationOverride;
+    expect(okRun(stored({}, s)).threshold.calibrationStatus).toBe("passed");
+  });
+
+  it.each([
+    // hostile: a provisional calibration dressed up as passed
+    ["claims passed while its interval is wider than the gate", (s: Record<string, any>) => {
+      s.threshold.calibrationStatus = "passed";
+      s.threshold.calibrationOverride = null;
+      s.flags = s.flags.filter((f: string) => f !== "provisional_calibration");
+    }],
+    ["claims passed while carrying the owner's override", (s: Record<string, any>) => {
+      s.threshold.calibrationStatus = "passed";
+      s.threshold.arcfaceCi95 = [0.45, 0.52];
+      s.threshold.tauCiWidth = { arcface: 0.07, sface: 0.0874 };
+      s.flags = s.flags.filter((f: string) => f !== "provisional_calibration");
+    }],
+    ["claims passed while flagged provisional_calibration", (s: Record<string, any>) => {
+      s.threshold.calibrationStatus = "passed";
+      s.threshold.calibrationOverride = null;
+      s.threshold.arcfaceCi95 = [0.45, 0.52];
+      s.threshold.tauCiWidth = { arcface: 0.07, sface: 0.0874 };
+    }],
+    ["claims passed and hides the width (states a narrow one)", (s: Record<string, any>) => {
+      s.threshold.calibrationStatus = "passed";
+      s.threshold.calibrationOverride = null;
+      s.threshold.tauCiWidth = { arcface: 0.05, sface: 0.05 };
+      s.flags = s.flags.filter((f: string) => f !== "provisional_calibration");
+    }],
+    ["is provisional without the override", (s: Record<string, any>) => (s.threshold.calibrationOverride = null)],
+    ["is provisional with an empty reason", (s: Record<string, any>) => (s.threshold.calibrationOverride.reason = "   ")],
+    ["is provisional without the flag", (s: Record<string, any>) => (s.flags = s.flags.filter((f: string) => f !== "provisional_calibration"))],
+    ["says 'none' (no calibration at all)", (s: Record<string, any>) => (s.threshold.calibrationStatus = "none")],
+    ["has a bad override date", (s: Record<string, any>) => (s.threshold.calibrationOverride.date = "yesterday")],
+    ["has a negative width", (s: Record<string, any>) => (s.threshold.tauCiWidth.arcface = -1)],
+  ])("refuses a summary that %s", (_name, edit) => {
+    expect(toPublicRun(stored({}, provisional(edit)))).toEqual({ ok: false, reason: "bad_summary" });
+  });
+
+  it("does not let a summary move the gate (a stated maxTauCiWidth is ignored)", () => {
+    const s = provisional((x) => {
+      x.threshold.calibrationStatus = "passed";
+      x.threshold.calibrationOverride = null;
+      x.threshold.maxTauCiWidth = 1;
+      x.flags = x.flags.filter((f: string) => f !== "provisional_calibration");
+    });
+    expect(toPublicRun(stored({}, s))).toEqual({ ok: false, reason: "bad_summary" });
+  });
+});

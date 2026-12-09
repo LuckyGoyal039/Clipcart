@@ -458,6 +458,15 @@ Code and runbook: `python/bench` (`clipcart-bench`, see `python/bench/README.md`
   Consented people live outside the repo; their consent record sets what may be published.
 - Versioned prompt set v1 (24 prompts, 8 categories, frozen by a lock file), seeds 1001-4004.
 - Every method on the same subjects, prompts and seeds, cell by cell (paired).
+- Calibration (tau): 32 out-of-pool identities (C000.., own seed namespace, never benchmarked; one
+  pre-declared top-up of 16). **Method changed 2026-12-08 from 2x2 SDXL sheets to IP-Adapter
+  siblings:** each identity is now one plain seed face + 4 separate IP-Adapter Plus-Face photos at
+  768 px, the path `subjects pilot`/`build` already proved. Reason: on the RTX 4050 SDXL drew grids of
+  ~20 tiny faces or grey 3D busts instead of a 2x2 sheet; 1 of 11 sheets was usable (~220-340 s per
+  sheet). Downstream is unchanged (4 usable photos that `decide` accepts as one person, K = 3
+  gallery, tau at 1 % FAR, identity bootstrap CI, gate: >= 24 identities, >= 2 000 impostors, CI
+  width <= 0.08). Cost: 5 renders x ~40 s per identity, ~1.8 h for 32, ~0.9 h for the top-up; the
+  pool is saved after every identity so a crash resumes. Old recipe kept as `--recipe sheet`.
 - Metrics: identity pass rate against the HOLDOUT centroid at a calibrated tau (out-of-pool, FAR 1 %,
   CI from resampling identities, counts stated), ArcFace/SFace means, face-detect rate, CLIP score,
   pose-copy rate (+ "copies the reference" flag and no-copy pass rate), floor and ceiling rows,
