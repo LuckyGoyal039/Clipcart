@@ -178,6 +178,15 @@ export function decodeCursor(cursor: string | undefined): Cursor | null {
   });
 }
 
+/** Postgres unique_violation (23505) on `constraint`, also when wrapped by drizzle (`cause`). */
+export function isUniqueViolation(err: unknown, constraint: string): boolean {
+  for (let e = err as { code?: string; constraint_name?: string; cause?: unknown } | undefined, i = 0; e && i < 5; i++) {
+    if (e.code === "23505" && (e.constraint_name === undefined || e.constraint_name === constraint)) return true;
+    e = e.cause as typeof e;
+  }
+  return false;
+}
+
 export const uuidParam = (value: string | undefined, what: string): string => {
   if (!value || !z.uuid().safeParse(value).success) throw notFound(what);
   return value;
