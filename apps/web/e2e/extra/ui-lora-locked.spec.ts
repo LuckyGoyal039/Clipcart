@@ -3,13 +3,13 @@
  * presets still show their estimates, and the composer offers no LoRA method.
  */
 import { expect, test } from "@playwright/test";
-import { deleteTestUsers } from "../support/cleanup";
+import { deleteTestUsers, testEmail } from "../support/cleanup";
 import { PAGE_LOAD, newUser } from "./ui-support";
 
 let user: Awaited<ReturnType<typeof newUser>>;
 
 test.beforeAll(async ({ browser, baseURL }) => {
-  user = await newUser(browser, baseURL!, "lora-locked", ["Locked LoRA"]);
+  user = await newUser(browser, baseURL!, "lora-locked", ["Locked LoRA"], testEmail("lora-locked-ui-"));
 });
 
 test.afterAll(async () => {
