@@ -54,6 +54,42 @@ export const Warnings: Story = {
   },
 };
 
+/** A failed calibration gate the owner accepted as provisional: the page says so, with the interval widths. */
+const provisionalRun = () =>
+  storyRun((s) => {
+    const th = s.threshold as Record<string, unknown>;
+    th.arcface = 0.4885;
+    th.arcfaceCi95 = [0.4295, 0.5293];
+    th.sfaceCi95 = [0.5673, 0.6547];
+    th.tauCiWidth = { arcface: 0.0998, sface: 0.0874 };
+    th.calibrationStatus = "provisional";
+    th.calibrationOverride = {
+      reason: "Synthetic SDXL faces have heavy-tailed impostor similarity; CI width did not shrink from 30 to 42 identities (0.100 both).",
+      date: "2026-12-09",
+      approvedBy: "owner",
+    };
+    s.flags = [...s.flags, "provisional_calibration"];
+  });
+
+export const ProvisionalCalibration: Story = {
+  render: () => (
+    <Frame>
+      <div className="space-y-6">
+        <LeaderboardOverview run={provisionalRun()} />
+        <Methodology run={provisionalRun()} />
+      </div>
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const note = c.getByTestId("notice-provisional-calibration");
+    await expect(note).toHaveTextContent("Provisional threshold");
+    await expect(note).toHaveTextContent("ArcFace 0.100, SFace 0.087; the gate allows 0.080");
+    await expect(c.getByText("Threshold τ, provisional")).toBeInTheDocument();
+    await expect(c.getByTestId("method-threshold")).toHaveTextContent("Failed, accepted as provisional by the owner on 2026-12-09");
+  },
+};
+
 export const Empty: Story = {
   render: () => (
     <Frame>

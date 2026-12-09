@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "./fixture-run.json";
 import { toPublicRun } from "./public-run";
 import type { BenchmarkRun } from "./schema";
-import { benchRows, categoryChart, costBasisText, costText, headline, LENIENT_NOTE, modeText, notices, pairedDiffs, passNote, rankMethods, sampleMatrix, settingsText } from "./view";
+import { benchRows, categoryChart, costBasisText, costText, headline, LENIENT_NOTE, modeText, notices, pairedDiffs, passNote, provisionalCalibration, rankMethods, sampleMatrix, settingsText, tauWidthText } from "./view";
 
 function fixtureRun(edit: (s: typeof fixture) => void = () => {}): BenchmarkRun {
   const s = JSON.parse(JSON.stringify(fixture));
@@ -187,5 +187,33 @@ describe("run text", () => {
     expect(costBasisText("local_gpu (RTX 4050 Laptop)")).toBe("Local GPU (RTX 4050 Laptop), not billed");
     expect(costBasisText("")).toBe("—");
     expect(modeText(run)).toBe("Quick · draft settings");
+  });
+});
+
+describe("provisional calibration", () => {
+  const prov = () =>
+    fixtureRun((s) => {
+      const th = s.threshold as Record<string, unknown>;
+      th.arcfaceCi95 = [0.4295, 0.5293];
+      th.sfaceCi95 = [0.5673, 0.6547];
+      th.tauCiWidth = { arcface: 0.0998, sface: 0.0874 };
+      th.calibrationStatus = "provisional";
+      th.calibrationOverride = { reason: "Heavy-tailed impostors.", date: "2026-12-09", approvedBy: "owner" };
+      s.flags = [...s.flags, "provisional_calibration"];
+    });
+
+  it("shows a Provisional threshold notice with the interval widths, the gate, the date and the reason", () => {
+    const run = prov();
+    const n = notices(run).find((x) => x.id === "provisional-calibration")!;
+    expect(n).toMatchObject({ tone: "warn", title: "Provisional threshold" });
+    expect(n.body).toContain("ArcFace 0.100, SFace 0.087; the gate allows 0.080");
+    expect(n.body).toContain("owner on 2026-12-09: Heavy-tailed impostors.");
+    expect(tauWidthText(run)).toBe("ArcFace 0.100, SFace 0.087; the gate allows 0.080");
+  });
+
+  it("shows nothing for a passed calibration", () => {
+    const run = fixtureRun();
+    expect(provisionalCalibration(run)).toBeNull();
+    expect(notices(run).map((x) => x.id)).not.toContain("provisional-calibration");
   });
 });

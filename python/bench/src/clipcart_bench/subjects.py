@@ -52,7 +52,8 @@ RENDER_CORR_MAX: Final[float] = 0.95
 THUMB: Final[int] = 64
 DRIFT_MAX_ATTEMPTS: Final[int] = 3  # first render + 2 replacements per slot
 
-SYNTHETIC_CODE: Final[re.Pattern[str]] = re.compile(r"^S0[1-9]$|^S[2-9][0-9]$")
+# Two digits S01-S99 (S10-S19 included: the maker's identities run S01..S12); consented are three digits.
+SYNTHETIC_CODE: Final[re.Pattern[str]] = re.compile(r"^S(0[1-9]|[1-9][0-9])$")
 CONSENTED_CODE: Final[re.Pattern[str]] = re.compile(r"^S1[0-9]{2}$")
 ANY_CODE: Final[re.Pattern[str]] = re.compile(r"^S[0-9]{2,3}$")
 Scope = Literal["local", "public-numbers", "public-images"]

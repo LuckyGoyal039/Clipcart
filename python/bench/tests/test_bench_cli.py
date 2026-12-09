@@ -123,3 +123,19 @@ def test_help_lists_every_command(capsys):
     text = capsys.readouterr().out
     for c in ("fetch-models", "calibrate", "subjects", "run", "resume", "status", "report", "sync", "publish"):
         assert c in text
+
+
+def test_a_runtime_cost_basis_reaches_the_summary(bench):
+    """A run made off the laptop (e.g. on a Modal GPU) says so in costBasis; the default stays the laptop."""
+    assert bench.main(["run", "--mode", "smoke", "--name", "smoke-laptop", "--no-warmup"]) == 0
+    s = json.loads((bench.home / "runs" / "smoke-laptop" / "summary.json").read_text())
+    assert s["costBasis"].startswith("local_gpu")
+
+    def cloud(args, need_engine):
+        rt = bench.factory(args, need_engine)
+        rt.cost_basis = "modal_gpu (NVIDIA L4)"
+        return rt
+
+    assert cli.main(["run", "--mode", "smoke", "--name", "smoke-cloud", "--no-warmup"], factory=cloud) == 0
+    s = json.loads((bench.home / "runs" / "smoke-cloud" / "summary.json").read_text())
+    assert s["costBasis"] == "modal_gpu (NVIDIA L4)"

@@ -52,7 +52,8 @@ export const POST = authed(async ({ req, user, params }) => {
   const uploads: UploadTicket[] = await Promise.all(
     rows.map(async (r) => ({
       photoId: r.id,
-      uploadUrl: await presignPut(r.storageKey, r.contentType),
+      // Signed type and size: the store itself refuses any other body (see presignPut).
+      uploadUrl: await presignPut(r.storageKey, r.contentType, r.sizeBytes),
       method: "PUT" as const,
       headers: { "Content-Type": r.contentType },
       expiresAt,

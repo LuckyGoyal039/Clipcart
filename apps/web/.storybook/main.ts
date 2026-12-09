@@ -16,6 +16,7 @@ export default defineMain({
   stories: [
     "../src/components/ds/**/*.stories.tsx",
     "../src/components/leaderboard/**/*.stories.tsx",
+    "../src/components/*.stories.tsx",
     "../src/components/video/**/*.stories.tsx",
   ],
   addons: ["@storybook/addon-docs", "@storybook/addon-a11y", "@storybook/addon-vitest", "@storybook/addon-themes"],

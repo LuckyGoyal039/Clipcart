@@ -84,24 +84,71 @@ export const methodRowSchema = z.object({
 });
 export type MethodRow = z.infer<typeof methodRowSchema>;
 
-export const thresholdSchema = z.object({
-  arcface: z.number().min(SIM[0]).max(SIM[1]),
-  arcfaceCi95: simCi(),
-  sface: sim(),
-  sfaceCi95: simCi(),
-  far: z.number().min(0).max(1).default(0.01),
-  farObserved: rate(),
-  farObservedCi95: rateCi(),
-  tarCeiling: rate(),
-  tarCeilingCi95: rateCi(),
-  nImpostor: count().default(0),
-  nGenuine: count().default(0),
-  nIdentities: count().default(0),
-  provisional: z.boolean().default(false),
-  warning: z.boolean().default(false),
-  subjectFar: rate(),
-  floorFar: z.record(FACE_METHOD, z.number().min(0).max(1).nullable()).default({}),
+/**
+ * The calibration gate's limit on the width of tau's 95 % interval (python calibrate.MAX_TAU_CI_WIDTH).
+ * A constant here, never read from the summary, so a summary cannot move the bar it is judged by.
+ */
+export const GATE_MAX_TAU_CI_WIDTH = 0.08;
+/** Interval ends are rounded to 4 decimals by the bench: two roundings of 0.00005 each, with room. */
+const WIDTH_SLACK = 0.0005;
+
+/** The owner's recorded decision to keep a failed gate's tau (calibrationStatus "provisional"). */
+const overrideSchema = z.object({
+  reason: z.string().trim().min(1).max(1000),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  approvedBy: z.string().trim().min(1).max(64),
 });
+
+const ciWidth = (v: readonly [number, number] | null) => (v ? v[1] - v[0] : null);
+
+export const thresholdSchema = z
+  .object({
+    arcface: z.number().min(SIM[0]).max(SIM[1]),
+    arcfaceCi95: simCi(),
+    sface: sim(),
+    sfaceCi95: simCi(),
+    far: z.number().min(0).max(1).default(0.01),
+    farObserved: rate(),
+    farObservedCi95: rateCi(),
+    tarCeiling: rate(),
+    tarCeilingCi95: rateCi(),
+    nImpostor: count().default(0),
+    nGenuine: count().default(0),
+    nIdentities: count().default(0),
+    provisional: z.boolean().default(false),
+    /**
+     * passed: the calibration gate passed. provisional: it failed and the owner accepted tau anyway
+     * (calibrationOverride says who, when and why). "none" (no calibration, smoke only) is refused.
+     * Summaries from before the field existed could only come from a passed gate.
+     */
+    calibrationStatus: z.enum(["passed", "provisional"]).default("passed"),
+    tauCiWidth: z.object({ arcface: num(0, 2), sface: num(0, 2) }).default({ arcface: null, sface: null }),
+    calibrationOverride: overrideSchema.nullish().transform((v) => v ?? null),
+    warning: z.boolean().default(false),
+    subjectFar: rate(),
+    floorFar: z.record(FACE_METHOD, z.number().min(0).max(1).nullable()).default({}),
+  })
+  .superRefine((t, ctx) => {
+    // A stated width must agree with the interval it describes.
+    for (const k of ["arcface", "sface"] as const) {
+      const fromCi = ciWidth(k === "arcface" ? t.arcfaceCi95 : t.sfaceCi95);
+      const stated = t.tauCiWidth[k];
+      if (fromCi != null && stated != null && Math.abs(fromCi - stated) > WIDTH_SLACK) {
+        ctx.addIssue({ code: "custom", message: `tauCiWidth.${k} does not match its interval` });
+      }
+    }
+    const arcWidth = ciWidth(t.arcfaceCi95) ?? t.tauCiWidth.arcface;
+    if (t.calibrationStatus === "passed") {
+      // The gate is on ArcFace: a "passed" calibration whose ArcFace interval is wider than the gate, or
+      // that carries an owner override, is a provisional one claiming more than it is.
+      if (arcWidth != null && arcWidth > GATE_MAX_TAU_CI_WIDTH + WIDTH_SLACK) {
+        ctx.addIssue({ code: "custom", message: "a passed calibration cannot have a tau interval wider than the gate" });
+      }
+      if (t.calibrationOverride) ctx.addIssue({ code: "custom", message: "a passed calibration has no override" });
+    } else if (!t.calibrationOverride) {
+      ctx.addIssue({ code: "custom", message: "a provisional calibration needs the owner's recorded override" });
+    }
+  });
 export type Threshold = z.infer<typeof thresholdSchema>;
 
 export const DIFF_METRICS = ["identityPassRate", "identityPassRateNoCopy", "arcfaceMean", "clipMean"] as const;
@@ -206,7 +253,11 @@ export const benchmarkRunSchema = z.object({
     .default([]),
   samples: z.array(sampleSchema).default([]),
   flags: z.array(z.string()).default([]),
-});
+})
+  // The bench flags a provisional calibration; the flag and the status must tell the same story.
+  .refine((r) => r.flags.includes("provisional_calibration") === (r.threshold.calibrationStatus === "provisional"), {
+    message: "calibration status and flags disagree",
+  });
 export type BenchmarkRun = z.infer<typeof benchmarkRunSchema>;
 
 /** The list item of GET /api/v1/benchmarks/runs (openapi `BenchmarkRunSummary`). */
