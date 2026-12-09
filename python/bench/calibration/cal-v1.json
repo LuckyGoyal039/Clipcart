@@ -1,0 +1,156 @@
+{
+  "analyzerVersion": "a1",
+  "arcface": {
+    "bootstrap": {
+      "b": 2000,
+      "seed": 20261207,
+      "tailPoints": 68,
+      "unit": "identity"
+    },
+    "far_observed": 0.00987,
+    "far_observed_ci95": [
+      0.0016,
+      0.0231
+    ],
+    "far_target": 0.01,
+    "gallery_k": 3,
+    "metric": "arcface",
+    "n_genuine": 42,
+    "n_identities": 42,
+    "n_impostor": 6888,
+    "passed": false,
+    "problems": [
+      "tau CI width 0.100 > 0.08"
+    ],
+    "tar_ceiling": 1.0,
+    "tar_ceiling_ci95": [
+      1.0,
+      1.0
+    ],
+    "tau": 0.488529,
+    "tau_ci95": [
+      0.4295,
+      0.5293
+    ]
+  },
+  "gate": {
+    "maxTauCiWidth": 0.08,
+    "minIdentities": 24,
+    "minImpostors": 2000,
+    "tauCiWidth": {
+      "arcface": 0.0998,
+      "sface": 0.0874
+    }
+  },
+  "notes": [
+    "Impostor pairs share identities; CIs resample identities, so they reflect the real information.",
+    "Genuine photos are separate renders but share one seed face (the IP-Adapter image): the TAR is an optimistic ceiling.",
+    "Never refit on bench results."
+  ],
+  "override": {
+    "approvedBy": "owner",
+    "date": "2026-12-09",
+    "failedChecks": {
+      "arcface": [
+        "tau CI width 0.100 > 0.08"
+      ],
+      "sface": [
+        "tau CI width 0.087 > 0.08"
+      ]
+    },
+    "kind": "provisional",
+    "maxTauCiWidth": 0.08,
+    "reason": "Synthetic SDXL faces have heavy-tailed impostor similarity; CI width did not shrink from 30 to 42 identities (0.100 both). Accepted as provisional by the owner on 2026-12-09 so the pipeline can ship; revisit with real or more diverse faces.",
+    "tauCiWidth": {
+      "arcface": 0.0998,
+      "sface": 0.0874
+    }
+  },
+  "passed": false,
+  "pool": {
+    "identitiesMade": 48,
+    "ipAdapterScale": 0.6,
+    "maker": "sdxl+ip-adapter-plus-face",
+    "photosPerIdentity": 4,
+    "recipe": "siblings",
+    "refused": [
+      {
+        "identity": "C003",
+        "reason": "a photo has no usable face (ok, ok, multiple_faces, ok)",
+        "seed": 8503000
+      },
+      {
+        "identity": "C027",
+        "reason": "seed face has no single clear face (no_face); its 4 siblings were not rendered",
+        "seed": 8527000
+      },
+      {
+        "identity": "C040",
+        "reason": "seed face has no single clear face (no_face); its 4 siblings were not rendered",
+        "seed": 8540000
+      },
+      {
+        "identity": "C041",
+        "reason": "a photo has no usable face (ok, ok, ok, no_face)",
+        "seed": 8541000
+      },
+      {
+        "identity": "C042",
+        "reason": "a photo has no usable face (ok, ok, multiple_faces, ok)",
+        "seed": 8542000
+      },
+      {
+        "identity": "C047",
+        "reason": "seed face has no single clear face (no_face); its 4 siblings were not rendered",
+        "seed": 8547000
+      }
+    ],
+    "seedBase": 8500000,
+    "size": 768,
+    "slots": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "steps": 16,
+    "toppedUp": true,
+    "usableIdentities": 42
+  },
+  "sface": {
+    "bootstrap": {
+      "b": 2000,
+      "seed": 20261207,
+      "tailPoints": 69,
+      "unit": "identity"
+    },
+    "far_observed": 0.01002,
+    "far_observed_ci95": [
+      0.0015,
+      0.0239
+    ],
+    "far_target": 0.01,
+    "gallery_k": 3,
+    "metric": "sface",
+    "n_genuine": 42,
+    "n_identities": 42,
+    "n_impostor": 6888,
+    "passed": false,
+    "problems": [
+      "tau CI width 0.087 > 0.08"
+    ],
+    "tar_ceiling": 1.0,
+    "tar_ceiling_ci95": [
+      1.0,
+      1.0
+    ],
+    "tau": 0.619979,
+    "tau_ci95": [
+      0.5673,
+      0.6547
+    ]
+  },
+  "statistic": "cos(probe, unit mean of 3 gallery photos), same as the bench's holdout centroid",
+  "status": "provisional",
+  "version": "cal-v1"
+}

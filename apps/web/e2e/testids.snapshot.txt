@@ -2,8 +2,11 @@
 account-delete-cancel
 account-delete-email
 account-delete-error
+account-delete-fresh-note
 account-delete-open
 account-delete-password
+account-delete-reauth
+account-delete-reauth-note
 account-delete-submit
 account-email
 advanced-toggle

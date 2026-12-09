@@ -8,6 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { loadEnvFile } from "../../src/server/load-env";
+import { presignPut } from "../../src/server/storage";
 import { deleteTestUsers } from "../support/cleanup";
 import {
   IMAGES, REJECT_REASONS, UUID_RE, analyze, arcfaceRef, cancelGeneration, character, complete, expectProblem,
@@ -273,8 +275,15 @@ test.describe("POST /photos/complete", () => {
       data: { files: [{ fileName: "x.png", contentType: "image/png", sizeBytes: PNG.data.length + 7 }] },
     });
     const { uploads } = await res.json();
+    // The upload URL signs the declared size, so the store itself refuses other bytes (QA round 1)...
     const put = await a.fetch(uploads[0].uploadUrl, { method: "PUT", data: PNG.data, headers: uploads[0].headers });
-    expect(put.ok()).toBeTruthy();
+    expect(put.status()).toBe(403);
+    await expectProblem(await complete(a, charId, [uploads[0].photoId]), 422, "UPLOAD_NOT_FOUND");
+    // ...and if such bytes get there anyway (written with another URL), complete still refuses them.
+    const [row] = await sql<{ storage_key: string }[]>`select storage_key from character_photos where id = ${uploads[0].photoId}`;
+    loadEnvFile();
+    const other = await presignPut(row.storage_key, "image/png");
+    expect((await fetch(other, { method: "PUT", body: new Uint8Array(PNG.data), headers: { "Content-Type": "image/png" } })).ok).toBe(true);
     await expectProblem(await complete(a, charId, [uploads[0].photoId]), 422, "UPLOAD_MISMATCH");
     expect(await jobsFor(charId)).toHaveLength(0);
   });

@@ -17,6 +17,10 @@ info:
     - Lists use cursor pagination: `?limit=20&cursor=<opaque>` -> `{ data, nextCursor }`.
     - Long work (photo analysis, LoRA training, generation) returns `202 Accepted`.
       The client then polls the resource until its status is terminal.
+    - Signed-in writes (anything but GET/HEAD) sent by a browser from another origin (an untrusted or `null`
+      `Origin`, or `Sec-Fetch-Site: cross-site`) are refused with `403 INVALID_ORIGIN` before the session is read,
+      the same rule Better Auth applies to `/api/auth/*`. Clients that send no `Origin` (not browsers) are unaffected.
+    - Upload URLs sign the declared `Content-Type` and size, so the store refuses (403) any other body.
 servers:
   - url: http://localhost:3000
     description: Local development
@@ -1673,7 +1677,25 @@ components:
                 nImpostor: { type: integer }
                 nGenuine: { type: integer }
                 nIdentities: { type: integer }
-                provisional: { type: boolean }
+                provisional: { type: boolean, description: 'No calibration at all: the fixed smoke tau (never public).' }
+                calibrationStatus:
+                  type: string
+                  enum: [passed, provisional, none]
+                  description: 'passed = the calibration gate passed; provisional = it failed (see tauCiWidth) and the owner accepted tau anyway (calibrationOverride); none = no calibration (smoke only).'
+                tauCiWidth:
+                  type: object
+                  description: Width of the 95 % interval of tau per scorer; the gate allows maxTauCiWidth.
+                  properties:
+                    arcface: { type: [number, 'null'] }
+                    sface: { type: [number, 'null'] }
+                maxTauCiWidth: { type: number, example: 0.08 }
+                calibrationOverride:
+                  type: [object, 'null']
+                  description: Set only when calibrationStatus is provisional.
+                  properties:
+                    reason: { type: string }
+                    date: { type: string, format: date }
+                    approvedBy: { type: string }
                 warning: { type: boolean, description: tau may be lenient on generated images (subjectFar or floorFar above 3 %). }
                 subjectFar: { type: [number, 'null'] }
                 floorFar: { type: object, additionalProperties: { type: [number, 'null'] } }

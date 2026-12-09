@@ -434,6 +434,12 @@ and the same (`/connect-google`); it never joins one on its own (pre-hijack), no
 after the email is verified. A Google sign-up whose email Google has not verified is refused. Setup:
 [`runbooks/google-oauth.md`](runbooks/google-oauth.md).
 
+Web hardening (QA round 1): signed-in `/api/v1` writes from another origin get 403 `INVALID_ORIGIN` (Better
+Auth's own rule for `/api/auth/*`, on top of SameSite=Lax cookies); every response carries a CSP with
+`frame-ancestors 'none'` (no `script-src` yet: Next.js inline scripts would need nonces), `X-Frame-Options`,
+`nosniff`, `Referrer-Policy` and HSTS; upload URLs sign `Content-Type` and `Content-Length`; sign-up and
+profile updates cap the name at 100 characters and take only an https image link.
+
 Worker (Modal Secret `clipcart-dev`; `clipcart-prod` later): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`,
 `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_TOKEN`, `DAILY_BUDGET_USD` (same value
 as the web app's).
@@ -453,6 +459,15 @@ Code and runbook: `python/bench` (`clipcart-bench`, see `python/bench/README.md`
   Consented people live outside the repo; their consent record sets what may be published.
 - Versioned prompt set v1 (24 prompts, 8 categories, frozen by a lock file), seeds 1001-4004.
 - Every method on the same subjects, prompts and seeds, cell by cell (paired).
+- Calibration (tau): 32 out-of-pool identities (C000.., own seed namespace, never benchmarked; one
+  pre-declared top-up of 16). **Method changed 2026-12-08 from 2x2 SDXL sheets to IP-Adapter
+  siblings:** each identity is now one plain seed face + 4 separate IP-Adapter Plus-Face photos at
+  768 px, the path `subjects pilot`/`build` already proved. Reason: on the RTX 4050 SDXL drew grids of
+  ~20 tiny faces or grey 3D busts instead of a 2x2 sheet; 1 of 11 sheets was usable (~220-340 s per
+  sheet). Downstream is unchanged (4 usable photos that `decide` accepts as one person, K = 3
+  gallery, tau at 1 % FAR, identity bootstrap CI, gate: >= 24 identities, >= 2 000 impostors, CI
+  width <= 0.08). Cost: 5 renders x ~40 s per identity, ~1.8 h for 32, ~0.9 h for the top-up; the
+  pool is saved after every identity so a crash resumes. Old recipe kept as `--recipe sheet`.
 - Metrics: identity pass rate against the HOLDOUT centroid at a calibrated tau (out-of-pool, FAR 1 %,
   CI from resampling identities, counts stated), ArcFace/SFace means, face-detect rate, CLIP score,
   pose-copy rate (+ "copies the reference" flag and no-copy pass rate), floor and ceiling rows,
@@ -517,7 +532,12 @@ GPU. The worker and the bench share one lock file (`%LOCALAPPDATA%\clipcart\gpu.
 [runbooks/local-worker-ops.md](runbooks/local-worker-ops.md).
 
 **Account deletion** (`DELETE /api/v1/account`, `apps/web/src/server/account-erasure.ts`). Email typed again + password
-(Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). Order:
+(Better Auth's own verifier, `$context.password.verify`; a wrong password waits 1 s and deletes nothing). A user with no
+password (signed up with Google) sends no password; instead the session must be fresh: created within the last 10
+minutes (`session.createdAt`, read from the database because writes skip the cookie cache; Better Auth's `freshAge` is set
+to the same window). A session refresh moves only `expiresAt`, so an old or stolen cookie stays stale and gets 403
+`REAUTH_REQUIRED`; the dialog then offers "Sign in with Google again", which makes a new session and returns to
+`/account?deleting=1` with the dialog open. The rule lives in `apps/web/src/lib/account-delete.ts`. Order:
 storage pass 1 (`u/{userId}/`, retried 3 times in the request; if it still fails: 503 `STORAGE_UNAVAILABLE`, database untouched, a retry is safe) → one transaction (the user's jobs of every type by
 `generationId` / `characterId`, verification rows, then the user row, which cascades to sessions, accounts, characters,
 photos with face embeddings, generations and images) → storage pass 2 (catches an image a worker uploaded meanwhile) →

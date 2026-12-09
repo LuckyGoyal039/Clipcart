@@ -4,7 +4,7 @@ import { Card } from "@/components/ds/card/card";
 import { fixed, int, pct, pctRange, range } from "@/lib/leaderboard/format";
 import { MEASURED } from "@/lib/leaderboard/metrics";
 import type { BenchmarkRun } from "@/lib/leaderboard/schema";
-import { costBasisText, settingsText } from "@/lib/leaderboard/view";
+import { costBasisText, settingsText, tauWidthText } from "@/lib/leaderboard/view";
 
 function Section({ icon: Icon, title, children, id, wide }: { icon: typeof Users; title: string; children: ReactNode; id: string; wide?: boolean }) {
   return (
@@ -70,13 +70,19 @@ export function Methodology({ run }: { run: BenchmarkRun | null }) {
           τ is the ArcFace score that strangers reach only 1% of the time, calibrated on a separate pool of identities that are never benchmarked. It is
           fixed before the run and never refitted on results.
         </p>
-        {th ? (
+        {run && th ? (
           <Facts
             items={[
               ["τ (ArcFace)", `${fixed(th.arcface)} [${range(th.arcfaceCi95)}]`],
               ["τ (SFace)", th.sface == null ? "—" : `${fixed(th.sface)} [${range(th.sfaceCi95)}]`],
               ["False-match rate", `${pct(th.far)} target, ${pct(th.farObserved, 1)} observed [${pctRange(th.farObservedCi95, 1)}]`],
               ["Calibration", `${int(th.nIdentities)} identities, ${int(th.nImpostor)} impostor, ${int(th.nGenuine)} genuine scores`],
+              [
+                "Calibration gate",
+                th.calibrationStatus === "provisional" && th.calibrationOverride
+                  ? `Failed, accepted as provisional by the ${th.calibrationOverride.approvedBy} on ${th.calibrationOverride.date} (interval widths: ${tauWidthText(run)})`
+                  : "Passed",
+              ],
               ["True-match ceiling", `${pct(th.tarCeiling, 1)} [${pctRange(th.tarCeilingCi95, 1)}], optimistic`],
               ["Transfer check", `subjects ${pct(th.subjectFar, 1)}, outputs ${Object.values(th.floorFar).map((v) => pct(v, 1)).join(" / ") || "—"}`],
             ]}
