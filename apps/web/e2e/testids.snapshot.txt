@@ -100,6 +100,7 @@ photo-list
 photo-recheck
 photo-ref
 photo-status
+photo-talk
 prompt-input
 public-nav-leaderboard
 queue-position
@@ -124,6 +125,18 @@ seed-input
 stage-label
 stat-pass-*
 status-badge
+talk-aspect
+talk-aspect-*
+talk-count
+talk-error
+talk-form
+talk-image
+talk-notice
+talk-script
+talk-source
+talk-submit
+talk-voice
+talking-off
 theme-toggle
 theme-toggle-mobile
 upload-grid
@@ -140,6 +153,7 @@ video-error-code
 video-filter
 video-grid
 video-item
+video-kind-badge
 video-play-icon
 video-player
 video-progress
@@ -152,8 +166,11 @@ video-stage
 video-status
 video-step-*
 video-stepper
+video-talking-badge
+video-transcript
 videos-empty
 videos-load-more
 videos-off
+voice-option-*
 worker-status
 worker-status-mobile
