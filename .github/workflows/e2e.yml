@@ -56,20 +56,18 @@ jobs:
       - name: Install Chromium system packages
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: pnpm --filter web exec playwright install-deps chromium
-      # The shards use `next dev`, as the suites do locally: a production server turns on Better Auth's
-      # sign-in/sign-up rate limit, and every test signs up from the same IP (429s). Only the leaderboard
-      # suite needs a production build (see playwright.config.ts).
       - name: Restore Next.js build cache
-        if: matrix.shard == 'leaderboard'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/web/.next/cache
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/web/next.config.ts') }}
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Build (no secrets)
-        if: matrix.shard == 'leaderboard'
         run: pnpm --filter web build
-      - name: Start the server (next start for the leaderboard, next dev for the shards)
+      # A production server, as the suites expect (dev mode's double effects break the polling tests). Better Auth
+      # rate-limits sign-up per client IP there, and every request here comes from one fast machine, so a small
+      # proxy on :3000 gives each request without x-forwarded-for its own fake client IP (scripts/ci/client-ip-proxy.mjs).
+      - name: Start the production server behind the client-IP proxy
         # The DEV secrets reach only the steps that start the server or run tests (never install or build).
         env: &dev-env
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -85,14 +83,14 @@ jobs:
           DAILY_BUDGET_USD: "1.00"
           # No Google keys: the app runs with Google sign-in off (the google-off project checks exactly that).
         run: |
-          if [ "${{ matrix.shard }}" = "leaderboard" ]; then cmd=start; else cmd=dev; fi
-          nohup pnpm --filter web "$cmd" > "$RUNNER_TEMP/server.log" 2>&1 &
+          nohup pnpm --filter web exec next start -p 3001 -H 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          nohup node scripts/ci/client-ip-proxy.mjs 3000 3001 > "$RUNNER_TEMP/proxy.log" 2>&1 &
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:3000/api/health > /dev/null 2>&1; then echo "server is up"; exit 0; fi
             sleep 2
           done
-          echo "::error::the server did not answer /api/health within 180 s"
-          tail -n 50 "$RUNNER_TEMP/server.log"
+          echo "::error::the server did not answer /api/health within 180 s (proxy log follows the server log)"
+          tail -n 50 "$RUNNER_TEMP/server.log"; tail -n 20 "$RUNNER_TEMP/proxy.log"
           exit 1
       - name: Playwright tests (no traces, no videos)
         env: *dev-env

@@ -132,3 +132,9 @@ def test_e2e_leaderboard_runs_one_at_a_time_everywhere():
 def test_e2e_sweep_only_removes_stale_users():
     sweep = [s["run"] for s in E2E_STEPS if "cleanup.ts" in s.get("run", "")]
     assert sweep and all("--older-than-hours 6" in r for r in sweep)
+
+
+def test_e2e_runs_a_production_server_behind_the_client_ip_proxy():
+    start = [s["run"] for s in E2E_STEPS if "next start" in s.get("run", "")]
+    assert start and all("client-ip-proxy.mjs 3000 3001" in r and "next dev" not in r for r in start)
+    assert (clihelp.PYTHON_DIR.parent / "scripts" / "ci" / "client-ip-proxy.mjs").is_file()
