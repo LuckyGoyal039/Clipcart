@@ -10,6 +10,7 @@ import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers } from "../support/cleanup";
 import { FakeAnalyzer, type Claim, type Outcome, type PhotoRow } from "../support/fake-analyzer";
+import { postCharacter } from "../support/seed";
 
 export { expect };
 export const FIXTURE_A = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
@@ -119,10 +120,9 @@ export async function retireJobs(email: string) {
          select c.id::text from characters c join "user" u on u.id = c.user_id where u.email = ${email})`;
 }
 
+/** Past the 5-characters-per-user limit the extra ones are seeded over SQL (support/seed.ts). */
 export async function newCharacter(req: APIRequestContext, name: string): Promise<string> {
-  const res = await req.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } });
-  expect(res.status(), await res.text()).toBe(201);
-  return (await res.json()).id;
+  return postCharacter(req, name);
 }
 
 /** Presigned upload + complete (the same three steps the browser makes). */
