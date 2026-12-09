@@ -70,14 +70,15 @@ function FromGeneration({ source }: { source: Extract<Source, { kind: "generatio
   const { data, error, reload } = useApi<Generation>(`/api/v1/generations/${source.generationId}`);
   if (error) return <LoadError error={error} onRetry={reload} />;
   const img = data?.images.find((x) => x.id === source.imageId);
-  if (data && !img) return <Notice>This image does not exist (any more).</Notice>;
+  // The form appears once the source is known (never remounted later: that would wipe what the user chose).
+  if (!data) return <Skeleton className="h-96" testId="animate-loading" />;
+  if (!img) return <Notice>This image does not exist (any more).</Notice>;
   return (
     <Form
-      key={data ? "ready" : "loading"}
       body={{ kind: "generation_image", imageId: source.imageId }}
-      preview={{ thumbnailUrl: img?.thumbnailUrl ?? null, label: data ? `Image ${img!.position + 1} of “${data.prompt}”` : "Loading the image", loading: !data, id: source.imageId }}
-      prompt={data ? clip(data.prompt) : ""}
-      characterId={data?.characterId ?? null}
+      preview={{ thumbnailUrl: img.thumbnailUrl, label: `Image ${img.position + 1} of “${data.prompt}”`, loading: false, id: source.imageId }}
+      prompt={clip(data.prompt)}
+      characterId={data.characterId}
     />
   );
 }
@@ -86,13 +87,13 @@ function FromPhoto({ source }: { source: Extract<Source, { kind: "character_phot
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${source.characterId}/photos`);
   if (error) return <LoadError error={error} onRetry={reload} />;
   const photo = data?.data.find((p) => p.id === source.photoId);
-  if (data && !photo) return <Notice>This photo does not exist (any more).</Notice>;
-  if (photo && photo.status !== "accepted") return <Notice>Only photos that passed the face check can be animated.</Notice>;
+  if (!data) return <Skeleton className="h-96" testId="animate-loading" />;
+  if (!photo) return <Notice>This photo does not exist (any more).</Notice>;
+  if (photo.status !== "accepted") return <Notice>Only photos that passed the face check can be animated.</Notice>;
   return (
     <Form
-      key={data ? "ready" : "loading"}
       body={{ kind: "character_photo", photoId: source.photoId }}
-      preview={{ thumbnailUrl: photo?.thumbnailUrl ?? null, label: data ? "Character photo" : "Loading the photo", loading: !data, id: source.photoId }}
+      preview={{ thumbnailUrl: photo.thumbnailUrl ?? null, label: "Character photo", loading: false, id: source.photoId }}
       prompt={DEFAULT_PHOTO_PROMPT}
       characterId={source.characterId}
     />
