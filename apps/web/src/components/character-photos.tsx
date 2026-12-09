@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { notify } from "@/components/ds/toast/toast";
 import { LoadError } from "@/components/load-error";
 import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
+import { useVideosEnabled } from "@/components/video/video-feature";
 import { useApi } from "@/hooks/use-api";
 import { usePhotoPolling } from "@/hooks/use-photo-polling";
 import { usePhotoUploads } from "@/hooks/use-photo-uploads";
@@ -57,6 +58,7 @@ export function CharacterPhotos({
   refreshKey?: number;
 }) {
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${character.id}/photos`);
+  const videosOn = useVideosEnabled();
   const uploads = usePhotoUploads();
   const [uploading, setUploading] = useState(false);
   const [rechecking, setRechecking] = useState<string | null>(null);
@@ -180,7 +182,7 @@ export function CharacterPhotos({
               />
               <div className="flex min-w-0 items-center justify-between gap-1">
                 <PhotoStatusBadge photo={p} />
-                {p.status === "accepted" && (
+                {p.status === "accepted" && videosOn && (
                   <LinkButton
                     href={`/videos/new?characterId=${character.id}&photoId=${p.id}`}
                     variant="ghost"

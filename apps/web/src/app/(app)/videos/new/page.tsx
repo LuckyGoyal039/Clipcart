@@ -3,9 +3,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { PageHeader } from "@/components/ds/page-header/page-header";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
-import { AnimateForm, type AnimateValues } from "@/components/video/animate-form";
 import { Alert } from "@/components/ds/alert/alert";
 import { LoadError } from "@/components/load-error";
+import { AnimateForm, type AnimateValues } from "@/components/video/animate-form";
+import { VideosOffNotice, useVideosEnabled } from "@/components/video/video-feature";
 import { useApi } from "@/hooks/use-api";
 import { api, ApiProblem } from "@/lib/api";
 import type { Generation, Photo } from "@/lib/api-types";
@@ -49,6 +50,8 @@ export default function NewVideoPage() {
 
 function FromQuery() {
   const source = readSource(useSearchParams());
+  // Videos switched off: say so before anything is filled in (no form, no source fetch).
+  if (!useVideosEnabled()) return <VideosOffNotice />;
   if (!source) {
     return <Notice>Pick an image from the gallery or an accepted photo of a character, then choose Animate.</Notice>;
   }
