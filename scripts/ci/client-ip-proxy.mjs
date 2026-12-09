@@ -19,6 +19,7 @@ const octet = () => 1 + Math.floor(Math.random() * 250);
 
 http
   .createServer((req, res) => {
+    // Every header passes through unchanged, Host included (localhost:3000), so the app sees what a browser sends.
     const headers = { ...req.headers };
     if (!headers["x-forwarded-for"]) headers["x-forwarded-for"] = `10.${octet()}.${octet()}.${octet()}`;
     const upstream = http.request(
