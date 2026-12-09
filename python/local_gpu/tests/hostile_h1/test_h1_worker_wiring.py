@@ -133,7 +133,7 @@ def test_analyzer_only_beats_as_analyze_only_never_locks_never_sweeps(wired):
 
 def test_default_worker_reports_both_types_and_sweeps_as_itself(wired):
     assert W.main([]) == 0
-    assert wired.upserts[0]["types"] == ["generate", "analyze_photos"]
+    assert wired.upserts[0]["types"][:2] == ["generate", "analyze_photos"]  # + generate_video when ffmpeg is there
     assert wired.upserts[0]["id"] == "h1host:4242"  # = jobs.locked_by
     assert wired.sweepers and wired.sweepers[0]["me"] == "h1host:4242"
     assert wired.events.index("reset_stale") < wired.events.index("sweep_startup") < wired.events.index("run_loop")

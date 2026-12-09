@@ -53,6 +53,7 @@ markers = [
     "benchgpu: real bench smoke on the laptop GPU (opt-in: -m benchgpu; stop the local worker first)",
     "neon: bench sync into a throwaway schema of the dev database (opt-in: -m neon; needs psycopg)",
     "expects_network_attempt: the test deliberately triggers the socket guard (guard self-test)",
+    "ffmpeg: needs ffmpeg + ffprobe on PATH (skipped when absent; CLIPCART_REQUIRE_FFMPEG=1 makes that a failure)",
 ]
 filterwarnings = [
     "error::pytest.PytestUnraisableExceptionWarning",

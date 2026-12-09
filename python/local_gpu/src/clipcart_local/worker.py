@@ -1,7 +1,9 @@
-"""Local queue worker: claims `generate` (GPU) and `analyze_photos` (CPU) jobs from Postgres.
+"""Local queue worker: claims `generate` (GPU), `analyze_photos` (CPU) and `generate_video` jobs from Postgres.
 
 `generate` runs clipcart_core.run_job on the GPU; `analyze_photos` checks a character's photos on
 the CPU (clipcart_local.analyze). `--types analyze_photos` is a CPU-only analyzer (no CUDA, no SDXL).
+`generate_video` runs the configured video engine (clipcart_core.video, CLIPCART_VIDEO_ENGINE); with the
+placeholder (kenburns, needs_gpu=False) `--types generate_video` never touches CUDA or the GPU lock.
 
 Loads the models ONCE at startup, then loops: claim one job (FOR UPDATE SKIP LOCKED), run it,
 upload the WebP + 256 px thumbnail, record the result; poll every 2 s when the queue is empty.
@@ -27,7 +29,7 @@ from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
-from clipcart_local import analyze, policy
+from clipcart_local import analyze, policy, video_job
 from clipcart_local.db import JOB_TYPES, LostLock
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
@@ -44,6 +46,7 @@ EXIT_INTERRUPTED = 41
 
 DEFAULT_OFFLOAD = "group"
 DEFAULT_DEADLINE_S = 900.0
+DEFAULT_VIDEO_DEADLINE_S = 600.0
 STALE_AFTER = timedelta(minutes=10)
 
 log = get_logger(component="clipcart-local-worker")
@@ -63,6 +66,9 @@ class Runtime:
     clock: Callable[[], float] = time.monotonic
     progress_interval: float = 1.0
     disabled_face_methods: frozenset[str] = frozenset()  # per-method kill switch (CLIPCART_DISABLED_FACE_METHODS)
+    video_engine: Any = None  # clipcart_core.video engine (generate_video), checked and loaded at startup
+    video_deadline_s: float = DEFAULT_VIDEO_DEADLINE_S
+    video_repo: Callable[[Any], Any] | None = None  # tests: Runtime -> VideoRepo-like; default VideoRepo(repo.conn)
     alive: Callable[[], None] | None = None  # called after each progress write (Heartbeat.touch)
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
@@ -301,6 +307,19 @@ def _fail(rt: Runtime, job: dict[str, Any], generation_id: Any, failure: Failure
     return JobResult(status, failure)
 
 
+def fail_job(rt: Runtime, job: dict[str, Any], failure: Failure, jlog: Any = None) -> JobResult:
+    """Fail (or retry) a job after a crash in its handler, with its subject row, by job type.
+
+    run_loop's crash path uses this so no job type is left `running` by a worker bug."""
+    jlog = jlog or log.bind(jobId=str(job["id"]), jobType=str(job.get("type")))
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    handler = FAILERS.get(str(job.get("type")))
+    if handler is not None:
+        return handler(rt, job, failure, jlog)
+    gid = _generation_id(job) if job.get("type") == "generate" else None
+    return _fail(rt, job, gid, failure, jlog)
+
+
 def _unknown(rt: Runtime, job: dict[str, Any]) -> JobResult:
     f = Failure("VALIDATION_FAILED", "unknown_job_type", f"This worker cannot run {str(job.get('type'))[:40]!r} jobs.", False)
     return _fail(rt, job, None, f, log.bind(jobId=str(job["id"]), jobType=str(job.get("type"))))
@@ -310,6 +329,12 @@ def _unknown(rt: Runtime, job: dict[str, Any]) -> JobResult:
 HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
     "generate": process_job,
     "analyze_photos": analyze.process_analyze,
+    "generate_video": video_job.process_video,
+}
+
+# Job types whose subject row is not a generation register their crash handler here (fail_job).
+FAILERS: dict[str, Callable[[Runtime, dict[str, Any], Failure, Any], JobResult]] = {
+    "generate_video": video_job.fail,
 }
 
 
@@ -427,7 +452,6 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
                     down = _DbDown(since=now())
                     reconcile = True
             continue
-        gid = _generation_id(job)
         if hooks is not None:
             hooks.busy(job)
         try:
@@ -435,7 +459,7 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
         except KeyboardInterrupt:
             log.warning("job_aborted", jobId=str(job["id"]))
             try:
-                rt.repo.release(job, gid)
+                rt.repo.release(job)  # the repo finds the subject row from the job type
             except Exception as exc:  # noqa: BLE001
                 log.warning("release_failed", error=type(exc).__name__)
             return EXIT_INTERRUPTED
@@ -446,7 +470,7 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
         except Exception as exc:  # noqa: BLE001 - a bug in the worker must not leave the job 'running'
             log.error("worker_error", jobId=str(job["id"]), error=type(exc).__name__, exc_info=True)
             try:
-                _fail(rt, job, gid, policy.worker_failure(), log)
+                fail_job(rt, job, policy.worker_failure())
             except Exception as exc2:  # noqa: BLE001
                 log.error("fail_write_failed", error=type(exc2).__name__)
                 reconcile = True  # the job is still 'running' under our id: reset it before the next claim
@@ -648,7 +672,7 @@ def parse_types(value: str) -> tuple[str, ...] | None:
     return types
 
 
-DEFAULT_TYPES: tuple[str, ...] = ("generate", "analyze_photos")
+DEFAULT_TYPES: tuple[str, ...] = ("generate", "analyze_photos", "generate_video")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -660,9 +684,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"low-VRAM placement (default {DEFAULT_OFFLOAD}; see local_gpu/README.md)")
     p.add_argument("--deadline-seconds", type=float, default=DEFAULT_DEADLINE_S, help="soft deadline per image")
     p.add_argument("--env-file", default=None, help="env file (default CLIPCART_ENV_FILE or <repo>/.env.local)")
-    p.add_argument("--types", default=",".join(DEFAULT_TYPES),
-                   help="job types to claim, comma separated (default generate,analyze_photos; "
-                        "'analyze_photos' alone = CPU-only analyzer: no CUDA, no SDXL)")
+    p.add_argument("--types", default=None,
+                   help="job types to claim, comma separated (default generate,analyze_photos,generate_video; "
+                        "'analyze_photos' alone = CPU-only analyzer: no CUDA, no SDXL; 'generate_video' alone with "
+                        "a CPU engine = video-only: no CUDA, no GPU lock). With the default, a video engine that "
+                        "fails its check only drops generate_video (warning video_disabled).")
+    p.add_argument("--video-engine", default=None,
+                   help="video engine for generate_video (default: CLIPCART_VIDEO_ENGINE, else kenburns)")
+    p.add_argument("--video-deadline-seconds", type=float, default=DEFAULT_VIDEO_DEADLINE_S,
+                   help=f"soft deadline per video (default {DEFAULT_VIDEO_DEADLINE_S:g})")
     p.add_argument("--job-id", default=None, help="only claim this job id (testing)")
     p.add_argument("--user-email-like", default=None,
                    help="only claim jobs of users whose email matches this SQL LIKE pattern (testing)")
@@ -704,11 +734,22 @@ def main(argv: list[str] | None = None) -> int:
         log.error("config_error", detail=str(exc))
         return EXIT_CONFIG
 
-    types = parse_types(args.types)
+    explicit_types = args.types is not None
+    types = parse_types(args.types if explicit_types else ",".join(DEFAULT_TYPES))
     if types is None:
         log.error("config_error", detail=f"--types must be a subset of {list(JOB_TYPES)}")
         return EXIT_CONFIG
-    gpu = "generate" in types
+    # The video engine is loaded and checked BEFORE the GPU rule, because the rule reads needs_gpu.
+    video_engine = None
+    if "generate_video" in types:
+        video_engine, reason = load_video_engine(args.video_engine, settings)
+        if video_engine is None:
+            if explicit_types:
+                log.error("video_engine_unavailable", reason=reason)
+                return EXIT_CONFIG
+            log.warning("video_disabled", reason=reason, hint="images keep running; install ffmpeg to enable videos")
+            types = tuple(t for t in types if t != "generate_video")
+    gpu = needs_gpu(types, video_engine)
     if gpu:
         import torch
 
@@ -737,7 +778,7 @@ def main(argv: list[str] | None = None) -> int:
             if not wait_for_gpu(lock, hb, stop, stop_file):
                 return EXIT_OK
             hb.set("starting")
-        return _serve(args, settings, stop, hb, stop_file, connect, types, gpu, test_run)
+        return _serve(args, settings, stop, hb, stop_file, connect, types, gpu, test_run, video_engine)
     except KeyboardInterrupt:  # second Ctrl-C during startup (GPU wait, connect, sweep, model load): same code as mid-job
         log.warning("startup_interrupted")
         return EXIT_INTERRUPTED
@@ -746,8 +787,37 @@ def main(argv: list[str] | None = None) -> int:
         lock.release()
 
 
+def needs_gpu(types: tuple[str, ...], video_engine: Any = None) -> bool:
+    """The one GPU rule: the CUDA check, the GPU lock and the heartbeat offload info follow it."""
+    return "generate" in types or ("generate_video" in types and bool(getattr(video_engine, "needs_gpu", False)))
+
+
+def load_video_engine(override: str | None, settings: Any = None) -> tuple[Any, str | None]:
+    """(engine, None) when the engine loads and its check passes, else (None, reason). A cheap import plus
+    engine.check(); the heavy load() runs later in _serve."""
+    from clipcart_core.video import registry
+    from clipcart_core.video.api import VideoError
+
+    for key in ("CLIPCART_FFMPEG", "CLIPCART_FFPROBE"):  # env file values (the process env wins)
+        value = getattr(settings, key.lower().removeprefix("clipcart_"), None)
+        if value and not os.environ.get(key):
+            os.environ[key] = value
+    # Settings.video_engine already has the process env over the env file (config.load_env).
+    name = registry.engine_name(override, {"CLIPCART_VIDEO_ENGINE": getattr(settings, "video_engine", None) or ""}
+                                if settings is not None else None)
+    try:
+        engine = registry.load_engine(name)
+        engine.check()
+    except ValueError as exc:
+        return None, f"unknown_engine: {exc}"
+    except VideoError as exc:
+        return None, exc.reason
+    log.info("video_engine_ready", engine=f"{engine.name}@{engine.version}", needsGpu=bool(engine.needs_gpu))
+    return engine, None
+
+
 def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: Any, connect: Callable[[], Any],
-           types: tuple[str, ...], gpu: bool, test_run: bool) -> int:
+           types: tuple[str, ...], gpu: bool, test_run: bool, video_engine: Any = None) -> int:
     """Startup checks, the startup sweep, model load, then the job loop."""
     from clipcart_local import db
     from clipcart_local.config import host_prefix
@@ -790,21 +860,35 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
         log.warning("stale_jobs_reset", count=len(reset), jobIds=[str(r["id"]) for r in reset])
     storage = S3Storage.from_settings(settings)
     sweeper = None
-    # Housekeeping belongs to the GPU (generate) worker; a CPU-only analyzer and test runs never sweep.
-    if args.sweep_every_minutes > 0 and gpu and not test_run:
+    # Housekeeping belongs to the generate or video worker; a CPU-only analyzer and test runs never sweep.
+    # Two sweeping processes are harmless: every step is idempotent and uses SKIP LOCKED.
+    if args.sweep_every_minutes > 0 and ("generate" in types or "generate_video" in types) and not test_run:
         sweeper = IdleSweeper(connect, storage, me=settings.worker_id, every_s=args.sweep_every_minutes * 60,
                               state_path=default_state_path())
         sweeper.startup()  # fails overdue jobs before the first claim
 
+    # Models per type: SDXL (+ faces) only for generate, the face models for analyze_photos, the video engine
+    # for generate_video. A video-only worker loads neither SDXL nor the face models.
     try:
-        engine, faces, load_ms = load_models(args.offload) if gpu else load_face_models()
+        if "generate" in types:
+            engine, faces, load_ms = load_models(args.offload)
+        elif "analyze_photos" in types:
+            engine, faces, load_ms = load_face_models()
+        else:
+            engine, faces, load_ms = None, None, 0
     except ModelsMissing as exc:
         log.error("models_missing", detail=str(exc), hint="fetch the weights (local_gpu/README.md, Setup)")
         _close_repo(repo)
         return EXIT_CONFIG
+    if video_engine is not None:
+        purged = video_job.purge_video_tmp()
+        if purged:
+            log.info("video_tmp_purged", count=purged)
+        video_engine.load()
     rt = Runtime(repo=repo, storage=storage, engine=engine, faces=faces,
                  cold_start_ms=load_ms, deadline_s=args.deadline_seconds,
                  disabled_face_methods=frozenset(args.disabled_face_methods or ()),
+                 video_engine=video_engine, video_deadline_s=args.video_deadline_seconds,
                  alive=getattr(hb, "touch", None))
     log.info("worker_ready", workerId=settings.worker_id, disabledFaceMethods=sorted(rt.disabled_face_methods))
     try:

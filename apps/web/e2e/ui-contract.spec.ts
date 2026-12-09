@@ -163,6 +163,37 @@ test("gallery: the Running and Done filters are pressed buttons", async ({ page 
   await expect(page.getByRole("button", { name: "Done", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("gallery: Images | Videos is a radio switch; the video filters are pressed buttons", async ({ page }) => {
+  await page.goto("/gallery");
+  const kind = page.getByRole("radiogroup", { name: "Show" });
+  await expect(kind).toBeVisible({ timeout: PAGE_LOAD });
+  await expect(page.getByTestId("gallery-kind-images")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("gallery-kind-videos").click();
+  await expect(page.getByTestId("gallery-kind-videos")).toHaveAttribute("aria-checked", "true");
+  const filters = page.getByTestId("video-filter");
+  await expect(filters).toBeVisible();
+  for (const name of ["All", "Done", "Queued"]) await expect(filters.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", /true|false/);
+  await expect(page.getByTestId("videos-empty")).toBeVisible({ timeout: PAGE_LOAD });
+});
+
+test("animate: the image and photo Animate links open a form of three radio groups and a textarea", async ({ page }) => {
+  await page.goto(`/generations/${genId}`);
+  const link = page.getByTestId("animate-image");
+  await expect(link).toHaveAttribute("href", new RegExp(`^/videos/new\\?generationId=${genId}&imageId=[0-9a-f-]{36}$`), { timeout: PAGE_LOAD });
+  await page.goto(`/characters/${charA}`);
+  await expect(page.getByTestId("photo-animate").first()).toHaveAttribute("href", new RegExp(`^/videos/new\\?characterId=${charA}&photoId=`), { timeout: PAGE_LOAD });
+  await page.goto(`/generations/${genId}`);
+  await page.getByTestId("animate-image").click();
+  await expect(page.getByTestId("animate-form")).toBeVisible({ timeout: PAGE_LOAD });
+  for (const name of ["Duration", "Motion", "Aspect"]) {
+    const radios = page.getByRole("radiogroup", { name }).getByRole("radio");
+    for (const tag of await radios.evaluateAll((els) => els.map((e) => e.tagName))) expect(tag).toBe("BUTTON");
+    expect(await radios.evaluateAll((els) => els.filter((e) => e.getAttribute("tabindex") === "0").length)).toBe(1);
+  }
+  expect(await page.getByTestId("animate-prompt").evaluate((e) => e.tagName)).toBe("TEXTAREA");
+  await expect(page.getByTestId("animate-prompt")).not.toHaveValue("");
+});
+
 test("delete asks in an alertdialog with the exact message; Cancel keeps the generation", async ({ page }) => {
   await openStudio(page);
   const card = page.locator(`[data-testid="generation-card"][data-generation-id="${genId}"]`);

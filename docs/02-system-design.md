@@ -287,6 +287,7 @@ Object key layout (prefix per user and character so delete = delete one prefix):
 ```
 u/{userId}/c/{characterId}/photos/{photoId}.{ext}             (+ {photoId}-thumb.webp, 256 px, written by the analyzer)
 u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp  (+ {position}-thumb.webp)
+u/{userId}/c/{characterId}/vid/{videoId}/video.mp4             (+ poster.webp, poster-thumb.webp 256 px; V2, §14)
 bench/{runId}/{subject}/{method}/{promptId}-{seed}.webp      (separate bucket)
 ```
 
@@ -488,6 +489,10 @@ Approach to be provided by the user before building starts.
 |---|---|---|
 | `modal:` jobs stuck in `running` | Modal `sweep` (every 30 min) | `locked_at` older than 900 s |
 | this host's stuck jobs | laptop worker at startup (`PgRepo.reset_stale`) | `locked_by LIKE '<host>:%'`, older than 10 min |
+| a `generate_video` job stuck on this host | laptop worker at startup (`PgRepo.reset_stale`) | the same rule; the video goes back to `queued` (or `failed` / `WORKER_CRASHED` when out of attempts) |
+| a `generate_video` job stuck on another dead local worker | laptop sweeper `stuck_videos` | the `stuck` rule with `videos.updated_at` as progress (a crash plus a restart within 10 min is caught here, not by `reset_stale`) |
+| `generate_video` jobs waiting 30 min | the web only (lazy expiry, `expireOverdueVideosForUser`) | code `TIMEOUT`, reason `queue_timeout`, "No video worker picked this up within 30 minutes. Try again." |
+| video jobs on Modal | never: Modal claims only `generate` | – |
 | any other non-Modal stuck `generate` job | laptop sweeper `stuck` | running 10+ min, no progress (`generations.updated_at`) for 10+ min, and its worker is gone (no fresh heartbeat for that exact `locked_by`) or it hit the 90-min ceiling; never `modal:%`, never its own id |
 | `generate` jobs waiting 30 min past `run_after` | Modal `sweep`, laptop sweeper `overdue`, and the web (lazy expiry, per user) | the same SQL text, code `TIMEOUT`, reason `queue_timeout`, message "No GPU worker picked this up within 30 minutes. Try again." (idempotent, so running more than one is harmless) |
 | photos still `pending_upload` after a day | laptop sweeper `pending_uploads` | delete the object, then the row; a failed object delete keeps the row for the next run |
@@ -542,3 +547,78 @@ no manual step is needed. Cookie cache: every write request (non-GET) re-reads t
 replayed cookie of a deleted account gets 401; the cost is one session read per write. GETs keep the 5-minute cache, so
 for up to 5 minutes a replayed cookie can read the (now empty) user-scoped lists. Known gap: Neon object deletes are
 soft deletes with undocumented retention (§10).
+
+## 14. Video (V2: image -> video)
+
+**What it does.** A signed-in user animates one of their generated images or an accepted character photo into a 3-5 s
+clip (`/videos/new?generationId=&imageId=` or `?characterId=&photoId=`; list `/videos`; detail `/videos/{id}` with live
+progress, player, download and delete; the gallery's Images | Videos view is kept in the URL as `?tab=videos`).
+Switched on by `VIDEO_ENABLED=true` (unset = off, like `GENERATION_ENABLED`; POST answers 503 `VIDEO_DISABLED`). The
+`(app)` layout passes only that boolean to the browser (`VideoFeatureProvider`), so when videos are off the Animate
+buttons are hidden and the Animate page explains it before anything is filled in. Caps per user: 2 queued or running videos (429 `USER_QUEUE_LIMIT`), 10 per UTC day
+(429 `USER_DAILY_LIMIT`; failed and canceled ones do not count). There is **no global budget gate** for videos (owner
+decision: local videos cost $0); a paid or cloud engine must add the `usage_events` budget check before it ships.
+
+**Table `videos`** (migration `0007_videos`). One row per clip: owner, character, source (`source_kind`
+`generation_image` | `character_photo`, nullable FKs to the generation, image and photo that go NULL when the source is
+deleted, plus a copy of the source `storage_key`), the request (`prompt` 1-500, `duration_s` 1-10 (the API allows 3-5),
+`motion`, `aspect`, `seed`, `settings` jsonb for one plug-in), progress (`status`, `stage`
+queued/preparing/loading_model/rendering/uploading/done, `progress`), the output (`engine` e.g. `kenburns@1`,
+`storage_key` / `poster_key` / `thumb_key`, size, fps, frames, `duration_ms`, `size_bytes` <= 50 MB), timings and the
+error. CHECKs: the source columns match `source_kind`; a `succeeded` row has all three keys. A separate table, not a kind
+on `generations`, so every image query, the image worker, the bench and the gallery stay unchanged.
+
+**Job type `generate_video`**, payload `{videoId, characterId}`. `characterId` makes the worker's `--user-email-like`
+filter and account erasure (jobs by `characterId`) cover video jobs with no SQL change. Modal never claims it
+(`QueueOps(types=("generate",))`).
+
+**The plug-in interface** (`python/core/src/clipcart_core/video/`). `api.py`: a `VideoEngine` has `name`, `version`,
+`needs_gpu`, `check()` (startup; raises `EngineUnavailable`), `load()` / `unload()`, `plan(src_w, src_h, aspect,
+duration_s, motion, seed) -> VideoSettings` (model-specific size and frame rules stay in the plug-in) and
+`make_video(image, prompt, settings, out_path, ctx) -> VideoFile`. The plug-in only writes the mp4; the worker does
+the source load (`prepare.py`: header size checked before decode, EXIF, any mode to RGB), the ffprobe validation (h264,
+yuv420p, planned size, duration, moov before mdat, <= 50 MB), the poster and its thumbnail, the upload and the DB.
+`registry.py` loads engines lazily (`CLIPCART_VIDEO_ENGINE` or `--video-engine`, default `kenburns`), so swapping in
+a real model is one registry entry plus one env value. Argument rule for any plug-in that shells out: argv holds only
+numbers, enum-mapped strings and paths inside the run's tmp dir; the prompt never reaches argv or logs.
+
+**The placeholder** (`kenburns.py`). CPU only (`needs_gpu=False`): ffmpeg `zoompan` (smoothstep-eased zoom or pan over
+a 2x supersampled crop) + libx264 High 4.0, yuv420p, `+faststart`, 24 fps, no audio. Sizes: landscape 1024x576,
+portrait 576x1024, square 768x768, source = long side 1024 (multiples of 16). About 1 s per clip. ffmpeg progress goes
+to a file (`-progress`), polled every 250 ms with the deadline (Windows cannot poll a pipe).
+
+**Worker wiring** (`python/local_gpu`). Default types are `generate,analyze_photos,generate_video`. The engine is
+loaded and checked before the GPU rule (`needs_gpu = "generate" in types or ("generate_video" in types and
+engine.needs_gpu)`), which alone controls the CUDA check, the GPU lock and the heartbeat offload info. A failed check
+with the default types drops `generate_video` with a `video_disabled` warning (images keep running); with an explicit
+`--types generate_video` it is exit 3. A video-only placeholder worker loads neither SDXL nor the face models, imports no
+torch and never takes the GPU lock, so it runs beside the bench and the SDXL worker. `video_job.process_video` fails a
+video whose source row was deleted (`SOURCE_MISSING`, final) before downloading; `VideoRepo.touch` (before the upload)
+requires the job lock AND a `running` video row, so a cancel, an erasure or a character delete that cascaded the row
+yields `LostLock` and nothing is uploaded; `finish_success` raises `LostLock` when either update hits 0 rows and the
+worker then deletes its three keys. An upload that fails part-way deletes what it already uploaded before the
+failure is recorded, and a cancel removes any files an earlier attempt left. Retryable: `TIMEOUT`, `ENGINE_UNAVAILABLE`, `STORAGE_ERROR`, `GPU_OUT_OF_MEMORY`,
+`WORKER_CRASHED` (30 s x 2^attempts, 3 attempts). The crash and Ctrl-C paths of `run_loop` dispatch by job type.
+
+**Storage and playback.** `video/mp4` and `image/webp`, `Cache-Control: private, max-age=31536000, immutable`. The
+player uses the presigned GET directly (no `crossOrigin`, so no bucket CORS for GET; Range requests answer 206, tested
+against Neon), never autoplays, `preload="metadata"`, grids show only the 256 px poster thumb (egress). Download is a
+same-origin route that 302s to a 5-minute presigned URL with `Content-Disposition: attachment`. Deletes: a video delete
+removes its `vid/{id}/` prefix; a character delete refuses while a video is `running` (409 `CHARACTER_BUSY`), retires
+the waiting video jobs and removes the whole character prefix; account erasure needs no change (cascades, the
+`characterId` job clause and both `u/{userId}/` storage passes); generation and photo deletes leave a finished video in
+place (its source link goes null) and make a queued one fail `SOURCE_MISSING`. The sweeper knows the `vid/` key layout
+(an explicit `video` branch), so the daily `user_gone` pass is the backstop for video files too.
+
+**Real model (follow-up, not built).** First choice LTX-Video 2B distilled (diffusers, group offload, T5 on CPU,
+VAE tiling; 768x448 / 448x768 / 576x576, 8k+1 frames); fallback Wan 2.2 TI2V-5B. It needs a `GpuSlot` (one heavy model on
+the 6 GB GPU at a time), `ffmpeg.encode_frames`, a weights manifest entry and a THIRD_PARTY_NOTICES row; the worker,
+DB, API and UI do not change. Gate: peak VRAM under 5.6 GB for 5 s at 768x448.
+
+**Migration note (read before merging `lora-training`).** `0007_videos` is numbered 0007 and its journal `when`
+(1796796472859) is after the parked lora branch's `0006_loras` (1796729808587), which the dev DB has already applied.
+The drizzle migrator ignores `idx` and applies an entry only when its `when` is greater than the newest applied one, so
+any DB that applied 0007 without 0006 (prod, CI, a fresh branch) will **silently skip loras**. At that merge either
+renumber loras to `0008_loras` with a new `when` and idempotent SQL (`CREATE TABLE IF NOT EXISTS`, constraints inside
+`DO $$ ... IF NOT EXISTS ...`), because dev already has the table, or mark it applied by hand.
+`apps/web/src/db/migrations-journal.test.ts` guards the order. The next `db:generate` comes out as `0008_*` by itself.

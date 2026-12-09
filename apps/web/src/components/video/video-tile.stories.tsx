@@ -1,0 +1,73 @@
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, within } from "storybook/test";
+import { MediaGrid } from "@/components/ds/media-grid/media-grid";
+import { failedVideo, queuedVideo, sampleVideo } from "./__fixtures__/videos";
+import { VideoTile } from "./video-tile";
+
+const LONG_PROMPT =
+  "a very long prompt about a slow cinematic push in on a smiling face in warm evening light with soft bokeh and gentle wind in the hair, and then some more words so it cannot fit";
+
+const meta = {
+  title: "Video/VideoTile",
+  component: VideoTile,
+  args: { video: sampleVideo({ durationS: 5 }) },
+  decorators: [(S) => <MediaGrid columns={4}><S /></MediaGrid>],
+} satisfies Meta<typeof VideoTile>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Done: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const item = c.getByTestId("video-item");
+    await expect(item).toHaveAttribute("data-status", "succeeded");
+    await expect(c.getByTestId("video-duration")).toHaveTextContent("5s");
+    await expect(c.getByTestId("video-play-icon")).toHaveAttribute("aria-hidden", "true");
+    await expect(c.getByRole("link", { name: /a slow cinematic push in on a smiling face/ })).toHaveAttribute("href", `/videos/${sampleVideo().id}`);
+    await expect(item.querySelector("video")).toBeNull(); // grids show the poster thumb only (egress)
+  },
+};
+
+export const Queued: Story = {
+  args: { video: queuedVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-item")).toHaveAttribute("data-status", "queued");
+    await expect(c.getByTestId("video-item").querySelector("[aria-busy='true']")).not.toBeNull();
+    await expect(c.getByText("Queued")).toBeInTheDocument();
+    await expect(c.queryByTestId("video-play-icon")).toBeNull();
+  },
+};
+
+export const Failed: Story = {
+  args: { video: failedVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole("img", { name: "Video failed" })).toBeInTheDocument();
+    await expect(c.getByText("Failed")).toBeInTheDocument();
+  },
+};
+
+export const LongPrompt: Story = {
+  args: { video: sampleVideo({ prompt: LONG_PROMPT }) },
+  play: async ({ canvasElement }) => {
+    const p = within(canvasElement).getByTestId("video-prompt");
+    await expect(p).toHaveClass("truncate");
+    await expect(p.scrollWidth).toBeGreaterThan(p.clientWidth);
+    await expect(p).toHaveAttribute("title", LONG_PROMPT);
+  },
+};
+
+export const Grid: Story = {
+  render: () => (
+    <>
+      <VideoTile video={sampleVideo({ id: "a1" })} />
+      <VideoTile video={queuedVideo({ id: "a2" })} />
+      <VideoTile video={failedVideo({ id: "a3" })} />
+      <VideoTile video={sampleVideo({ id: "a4", status: "canceled", video: null })} />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByTestId("video-item")).toHaveLength(4);
+  },
+};

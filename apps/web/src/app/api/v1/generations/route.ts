@@ -20,6 +20,7 @@ import {
   authed,
   decodeCursor,
   encodeCursor,
+  isUniqueViolation,
   json,
   parseQuery,
   readJson,
@@ -185,12 +186,3 @@ export const POST = authed(async ({ req, user, requestId }) => {
   const [out] = await serializeGenerations([created.gen], { withQueuePosition: true });
   return json(out, 202, { Location: `/api/v1/generations/${created.gen.id}` });
 });
-
-/** Postgres unique_violation (23505) on `constraint`, also when wrapped by drizzle (`cause`). */
-function isUniqueViolation(err: unknown, constraint: string): boolean {
-  for (let e = err as { code?: string; constraint_name?: string; cause?: unknown } | undefined, i = 0; e && i < 5; i++) {
-    if (e.code === "23505" && (e.constraint_name === undefined || e.constraint_name === constraint)) return true;
-    e = e.cause as typeof e;
-  }
-  return false;
-}
