@@ -17,8 +17,10 @@ class ProgressWriter:
     by `flush()`. Progress never goes backwards; a write error is swallowed by run_job's wrapper.
     """
 
-    def __init__(self, write: Write, min_interval: float = 1.0, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, write: Write, min_interval: float = 1.0, clock: Callable[[], float] = time.monotonic,
+                 mapper: Callable[[str, int], int] = overall_progress) -> None:
         self._write = write
+        self._mapper = mapper  # (stage, stage progress) -> 0-100; videos pass policy.video_progress
         self._interval = float(min_interval)
         self._clock = clock
         self._last_at: float | None = None
@@ -27,7 +29,7 @@ class ProgressWriter:
         self.writes = 0
 
     def update(self, stage: str, stage_progress: int = 0) -> None:
-        value = (stage, max(overall_progress(stage, stage_progress), self._last[1] if self._last else 0))
+        value = (stage, max(self._mapper(stage, stage_progress), self._last[1] if self._last else 0))
         if value == self._last:
             self._pending = None
             return

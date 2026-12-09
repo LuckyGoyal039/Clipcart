@@ -24,6 +24,7 @@
     "test:google": "tsx --test --test-force-exit node-tests/google-env.test.mts node-tests/google-oauth.test.mts",
     "test:google:hostile": "tsx --test --test-force-exit node-tests/hostile/h1-oauth-security.test.mts node-tests/hostile/h1-env-errors.test.mts node-tests/hostile/h2-build-gate.test.mts",
     "test:e2e:google-off": "playwright test --project=google-off",
+    "test:e2e:qa-auth": "playwright test -c e2e/qa-auth/playwright.config.ts",
     "demo:record": "playwright test --project=demo",
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build",

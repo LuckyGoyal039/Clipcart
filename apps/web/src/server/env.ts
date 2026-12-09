@@ -46,6 +46,8 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_BUCKET: z.string().min(1),
   GENERATION_ENABLED: bool,
+  // Image -> video (V2) kill switch; unset = off, the same semantics as GENERATION_ENABLED.
+  VIDEO_ENABLED: bool,
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
   // Who drains the jobs queue: the laptop worker (local, polls) or the Modal worker (modal, woken over HTTP).
   WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("local")),

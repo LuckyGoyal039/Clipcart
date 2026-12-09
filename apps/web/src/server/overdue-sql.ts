@@ -48,3 +48,45 @@ export const expireParams = (userId: string) => [
   QUEUE_TIMEOUT_CODE,
   QUEUE_TIMEOUT_MESSAGE,
 ];
+
+// ---------------------------------------------------------------- videos (V2)
+// The same rule for generate_video jobs. Only web lazy expiry fails overdue video jobs (the laptop sweeper and
+// Modal never do): it runs on every video list, detail and create for that user, which is exactly when an
+// overdue video matters (the active cap or the UI).
+export const VIDEO_QUEUE_TIMEOUT_MESSAGE = "No video worker picked this up within 30 minutes. Try again.";
+export const VIDEO_QUEUE_TIMEOUT_ERR = `${QUEUE_TIMEOUT_CODE}/${QUEUE_TIMEOUT_REASON}: ${VIDEO_QUEUE_TIMEOUT_MESSAGE}`;
+
+/** $1 = user id. Cheap: true only when the user has a queued video older than 30 minutes. */
+export const VIDEO_OVERDUE_PRECHECK_SQL = `
+select exists (
+  select 1 from videos
+   where user_id = $1 and status = 'queued' and created_at < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
+) as due`;
+
+/** $1 = user id, $2 = last_error, $3 = result json, $4 = error code, $5 = message. Returns the failed video ids. */
+export const EXPIRE_OVERDUE_VIDEOS_SQL = `
+with overdue as (
+  select j.id from jobs j
+   where j.status = 'waiting' and j.type = 'generate_video'
+     and j.run_after < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
+     and j.payload->>'videoId' in (select v.id::text from videos v where v.user_id = $1 and v.status = 'queued')
+   order by j.run_after
+   for update of j skip locked
+), failed as (
+  update jobs j set status = 'failed', finished_at = now(), locked_at = null, locked_by = null,
+         last_error = $2, result = $3::text::jsonb, updated_at = now()
+    from overdue o
+   where j.id = o.id
+  returning j.payload->>'videoId' as vid
+)
+update videos set status = 'failed', error_code = $4, error_message = $5, completed_at = now(), updated_at = now()
+ where user_id = $1 and status = 'queued' and id::text in (select vid from failed)
+returning id`;
+
+export const expireVideoParams = (userId: string) => [
+  userId,
+  VIDEO_QUEUE_TIMEOUT_ERR,
+  QUEUE_TIMEOUT_RESULT,
+  QUEUE_TIMEOUT_CODE,
+  VIDEO_QUEUE_TIMEOUT_MESSAGE,
+];

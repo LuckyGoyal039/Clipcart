@@ -4,9 +4,11 @@ Steps (each in its own try, with its own short-lived DB connection, so one failu
 - stuck            running `generate` jobs whose worker is gone (or hit the 90-minute ceiling) go back
                    to waiting, or to failed when out of attempts (the same writes as PgRepo.reset_stale)
 - overdue          waiting `generate` jobs older than 30 minutes fail with TIMEOUT (Modal's rule, verbatim)
+- stuck_videos     the `stuck` rule for running `generate_video` jobs (back to waiting / failed, video re-queued)
 - pending_uploads  photo rows still `pending_upload` after a day: delete the object, then the row
 - heartbeats       worker_heartbeats rows not seen for 7 days
-- orphans          stored files under u/ whose row (or whole user) is gone (see `sweep_orphans`)
+- orphans          stored files under u/ whose row (or whole user) is gone (see `sweep_orphans`); knows the
+                   photo, generation and video (vid/) key layouts
 
 CLI: `clipcart-local-sweep [all|jobs|uploads|orphans]`. It is a DRY RUN unless `--apply` (DB steps run in a
 transaction that is rolled back; nothing is deleted from storage). Orphan files are deleted only with
@@ -44,10 +46,10 @@ EXIT_BREAKER = 2
 EXIT_CONFIG = 3
 EXIT_STEP_ERROR = 6
 
-DB_STEPS = ("stuck", "overdue", "pending_uploads", "heartbeats")
+DB_STEPS = ("stuck", "overdue", "pending_uploads", "heartbeats", "stuck_videos")
 GROUPS = {
     "all": DB_STEPS + ("orphans",),
-    "jobs": ("stuck", "overdue"),
+    "jobs": ("stuck", "overdue", "stuck_videos"),
     "uploads": ("pending_uploads",),
     "orphans": ("orphans",),
 }
@@ -59,6 +61,7 @@ ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 KEY_OWNERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/photos/(?P<photo>{ID})(-thumb)?\.[a-z0-9]{{2,5}}$"), "photo"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
+    (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/vid/(?P<video>{ID})/(video\.mp4|poster(-thumb)?\.webp)$"), "video"),
 ]
 
 ORPHAN_GRACE = timedelta(hours=24)
@@ -133,6 +136,20 @@ class SweepRepo:
 
         return self._tx(apply, run)
 
+    def reset_stuck_videos(self, apply: bool) -> list[dict[str, Any]]:
+        sql = Q.STUCK_VIDEO_SQL if self.has_heartbeats() else Q.STUCK_VIDEO_SQL_NO_HB
+
+        def run() -> list[dict[str, Any]]:
+            rows = self.conn.execute(sql, {"me": self.me}).fetchall()
+            for r in rows:
+                vid = _uuid_of(r["payload"], "videoId")  # a malformed id would abort the transaction on the cast
+                if not vid:
+                    continue
+                self.conn.execute(Q.REQUEUE_VIDEO_SQL if r["status"] == "waiting" else Q.FAIL_VIDEO_SQL, (vid,))
+            return rows
+
+        return self._tx(apply, run)
+
     def fail_overdue(self, apply: bool) -> list[str]:
         err = f"{Q.QUEUE_TIMEOUT_CODE}/{Q.QUEUE_TIMEOUT_REASON}: {Q.QUEUE_TIMEOUT_MESSAGE}"
         result = json.dumps({"error": {"code": Q.QUEUE_TIMEOUT_CODE, "reason": Q.QUEUE_TIMEOUT_REASON}})
@@ -188,17 +205,24 @@ class SweepRepo:
     def existing_generations(self, ids: list[str]) -> set[tuple[str, str]]:
         return {(r["id"], r["char"]) for r in self.conn.execute(Q.GENERATIONS_EXIST_SQL, (ids,)).fetchall()}
 
+    def existing_videos(self, ids: list[str]) -> set[tuple[str, str]]:
+        return {(r["id"], r["char"]) for r in self.conn.execute(Q.VIDEOS_EXIST_SQL, (ids,)).fetchall()}
 
-def _generation_id(payload: Any) -> str | None:
+
+def _uuid_of(payload: Any, field_name: str) -> str | None:
     import uuid
 
-    gid = payload.get("generationId") if isinstance(payload, dict) else None
-    if not gid:
+    value = payload.get(field_name) if isinstance(payload, dict) else None
+    if not value:
         return None
     try:
-        return str(uuid.UUID(str(gid)))
+        return str(uuid.UUID(str(value)))
     except ValueError:
         return None
+
+
+def _generation_id(payload: Any) -> str | None:
+    return _uuid_of(payload, "generationId")
 
 
 # ------------------------------------------------------------------ orphans
@@ -245,7 +269,7 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     young      under 24 h old: skipped (a worker may be about to insert its row)
     alive      its row exists
     user_gone  older than 24 h and the user no longer exists
-    orphan     older than 24 h, the user exists, the photo/generation row is gone
+    orphan     older than 24 h, the user exists, the photo/generation/video row is gone
 
     mode "cli" deletes user_gone + orphan; mode "timer" (the worker's daily pass) deletes user_gone only.
     Breaker: nothing is deleted when (user_gone + orphan) > 20 and more than half of the known keys, or
@@ -273,6 +297,7 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     users = sorted({parts["user"] for _, _, parts in parsed})
     photo_ids = sorted({parts["photo"] for _, kind, parts in parsed if kind == "photo"})
     gen_ids = sorted({parts["gen"] for _, kind, parts in parsed if kind == "generation"})
+    video_ids = sorted({parts["video"] for _, kind, parts in parsed if kind == "video"})
     live_users: set[str] = set()
     for b in _batches(users):
         live_users |= repo.existing_users(b)
@@ -282,6 +307,9 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     live_gens: set[tuple[str, str]] = set()
     for b in _batches(gen_ids):
         live_gens |= repo.existing_generations(b)
+    live_videos: set[tuple[str, str]] = set()
+    for b in _batches(video_ids):
+        live_videos |= repo.existing_videos(b)
 
     dead: list[tuple[str, str]] = []  # (key, category)
     for key, kind, parts in parsed:
@@ -289,6 +317,8 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
             cat = "user_gone"
         elif kind == "photo":
             cat = "alive" if (parts["photo"], parts["char"]) in live_photos else "orphan"
+        elif kind == "video":  # explicit: a video key must never be looked up as a generation
+            cat = "alive" if (parts["video"], parts["char"]) in live_videos else "orphan"
         else:
             cat = "alive" if (parts["gen"], parts["char"]) in live_gens else "orphan"
         if cat == "alive":
@@ -366,6 +396,12 @@ def sweep(connect: Callable[[], Any], storage: Any, *, me: str, steps: Iterable[
                     log.warning("stuck_jobs_reset", count=len(rows), jobIds=[str(r["id"]) for r in rows][:SAMPLE_KEYS])
             elif step == "overdue":
                 res.counts["overdue"] = len(repo.fail_overdue(apply))
+            elif step == "stuck_videos":
+                rows = repo.reset_stuck_videos(apply)
+                res.counts["stuckVideos"] = len(rows)
+                if rows and apply:
+                    log.warning("stuck_video_jobs_reset", count=len(rows),
+                                jobIds=[str(r["id"]) for r in rows][:SAMPLE_KEYS])
             elif step == "pending_uploads":
                 res.counts["pendingUploads"] = repo.sweep_pending_uploads(storage, apply, res.samples)
             elif step == "heartbeats":

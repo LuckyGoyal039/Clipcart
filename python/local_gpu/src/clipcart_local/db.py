@@ -15,7 +15,19 @@ from clipcart_local.policy import Failure
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
-JOB_TYPES = ("generate", "analyze_photos")
+JOB_TYPES = ("generate", "analyze_photos", "generate_video")
+
+# The video writes of PgRepo.reset_stale and the sweeper (sweeper_sql re-exports them) (generate_video jobs), the same values as for
+# generations, on `videos`.
+REQUEUE_VIDEO_SQL = (
+    "UPDATE videos SET status='queued', stage='queued', progress=0, updated_at=now() "
+    "WHERE id=%s AND status IN ('queued','running')"
+)
+FAIL_VIDEO_SQL = (
+    "UPDATE videos SET status='failed', error_code='WORKER_CRASHED', "
+    "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
+    "WHERE id=%s AND status IN ('queued','running')"
+)
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 # analyze_photos first (seconds of CPU, it unblocks the user); never a second analyze job for a
@@ -171,31 +183,39 @@ class PgRepo:
             ).fetchall()
             for r in rows:
                 # A malformed payload (not an object, or an id that is not a uuid) must not abort the whole reset on
-                # a cast error: the job is still reset, only its generation / photo write is skipped.
-                payload = r["payload"] if isinstance(r["payload"], dict) else {}
-                if r["type"] == "analyze_photos":
-                    cid = payload.get("characterId")
-                    if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
-                        # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
-                        self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
-                    continue
-                gid = payload_uuid(payload, "generationId")
-                if not gid:
-                    continue
-                if r["status"] == "waiting":
-                    self.conn.execute(
-                        "UPDATE generations SET status='queued', stage='queued', progress=0, updated_at=now() "
-                        "WHERE id=%s AND status IN ('queued','running')",
-                        (gid,),
-                    )
-                else:
-                    self.conn.execute(
-                        "UPDATE generations SET status='failed', error_code='WORKER_CRASHED', "
-                        "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
-                        "WHERE id=%s AND status IN ('queued','running')",
-                        (gid,),
-                    )
+                # a cast error: the job is still reset, only its subject write is skipped.
+                self._reset_subject(r)
         return rows
+
+    def _reset_subject(self, r: dict[str, Any]) -> None:
+        """reset_stale's per-type follow-up: the job's subject row goes back to queued (or failed)."""
+        payload = r["payload"] if isinstance(r["payload"], dict) else {}
+        if r["type"] == "analyze_photos":
+            cid = payload.get("characterId")
+            if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
+                # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
+                self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
+        elif r["type"] == "generate_video":
+            vid = payload_uuid(payload, "videoId")
+            if vid:
+                self.conn.execute(REQUEUE_VIDEO_SQL if r["status"] == "waiting" else FAIL_VIDEO_SQL, (vid,))
+        elif r["type"] == "generate":
+            gid = payload_uuid(payload, "generationId")
+            if not gid:
+                return
+            if r["status"] == "waiting":
+                self.conn.execute(
+                    "UPDATE generations SET status='queued', stage='queued', progress=0, updated_at=now() "
+                    "WHERE id=%s AND status IN ('queued','running')",
+                    (gid,),
+                )
+            else:
+                self.conn.execute(
+                    "UPDATE generations SET status='failed', error_code='WORKER_CRASHED', "
+                    "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
+                    "WHERE id=%s AND status IN ('queued','running')",
+                    (gid,),
+                )
 
     # --------------------------------------------------------------------- queue
     def claim(self) -> dict[str, Any] | None:
@@ -363,8 +383,13 @@ class PgRepo:
             (json.dumps({"skipped": why}), job["id"], self.worker_id),
         )
 
-    def release(self, job: dict[str, Any], generation_id: Any | None) -> None:
-        """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted."""
+    def release(self, job: dict[str, Any], generation_id: Any | None = None) -> None:
+        """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted.
+
+        The subject row is found from the job type (a generate job's payload.generationId, a
+        generate_video job's payload.videoId: back to queued, stage queued, progress 0). The
+        optional `generation_id` is kept for older callers (the Modal drain) and wins when given."""
+        payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
         with self.conn.transaction():
             self.conn.execute(
                 """
@@ -374,11 +399,24 @@ class PgRepo:
                 """,
                 (job["id"], self.worker_id),
             )
-            if is_uuid(generation_id):
+            if job.get("type") == "generate_video":
+                vid = payload_uuid(payload, "videoId")
+                if vid:
+                    self.conn.execute(
+                        "UPDATE videos SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
+                        "WHERE id = %s AND status = 'running'",
+                        (vid,),
+                    )
+                return
+            if generation_id is not None:
+                gid = generation_id if is_uuid(generation_id) else None  # a malformed id must not abort the release
+            else:
+                gid = payload_uuid(payload, "generationId") if job.get("type", "generate") == "generate" else None
+            if gid is not None:
                 self.conn.execute(
                     "UPDATE generations SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
                     "WHERE id = %s AND status = 'running'",
-                    (generation_id,),
+                    (gid,),
                 )
 
 

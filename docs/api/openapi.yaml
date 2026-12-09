@@ -17,6 +17,10 @@ info:
     - Lists use cursor pagination: `?limit=20&cursor=<opaque>` -> `{ data, nextCursor }`.
     - Long work (photo analysis, LoRA training, generation) returns `202 Accepted`.
       The client then polls the resource until its status is terminal.
+    - Signed-in writes (anything but GET/HEAD) sent by a browser from another origin (an untrusted or `null`
+      `Origin`, or `Sec-Fetch-Site: cross-site`) are refused with `403 INVALID_ORIGIN` before the session is read,
+      the same rule Better Auth applies to `/api/auth/*`. Clients that send no `Origin` (not browsers) are unaffected.
+    - Upload URLs sign the declared `Content-Type` and size, so the store refuses (403) any other body.
 servers:
   - url: http://localhost:3000
     description: Local development
@@ -36,6 +40,10 @@ tags:
   - name: loras
     description: Training a personal LoRA for a character.
   - name: generations
+  - name: videos
+    description: |
+      V2: turn one of your generated images or accepted photos into a short clip. A local worker plug-in makes
+      the mp4 (today the Ken Burns placeholder; a real model later, same API). Switched on by VIDEO_ENABLED.
   - name: benchmarks
     description: Read-only results from the offline test bench. Public.
 
@@ -685,6 +693,150 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ---------------------------------------------------------------- videos (V2)
+  /api/v1/videos:
+    get:
+      tags: [videos]
+      summary: My videos, newest first
+      description: Also fails this user's videos that no worker picked up in 30 minutes (lazy expiry).
+      parameters:
+        - { name: characterId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/VideoStatus' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Video' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [videos]
+      summary: Animate an image (queues a generate_video job)
+      description: |
+        Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then `VIDEO_DISABLED`), request body,
+        Idempotency-Key replay, source owned (404 for another user's image or photo) and ready (a photo must be
+        `accepted`: 409 `SOURCE_NOT_READY`), lazy expiry. Then, inside one transaction holding a per-user lock:
+        Idempotency-Key replay again, active cap (`USER_QUEUE_LIMIT`: 2 videos queued or running), daily cap
+        (`USER_DAILY_LIMIT`: 10 queued, running or succeeded videos per UTC day; failed and canceled ones do not
+        count). There is no global budget check for videos: the local placeholder costs nothing (a paid or cloud
+        engine must add one). The video and its job are inserted; the local worker picks the job up.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVideoRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original video.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '202':
+          description: Queued. Poll `GET /api/v1/videos/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The photo has not passed the face check (`SOURCE_NOT_READY`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/{videoId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      tags: [videos]
+      summary: Get one video - the live progress endpoint
+      description: The UI polls this every 2 s (4 s after 30 s) until the status is terminal. Never cached.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [videos]
+      summary: Delete a finished video and its files
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Still queued or running; cancel first (`VIDEO_ACTIVE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/{videoId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [videos]
+      summary: Cancel a video that has not started yet
+      description: Only `queued` videos can be cancelled (like images). Running ones finish.
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already running or finished (`NOT_CANCELLABLE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/{videoId}/download:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      tags: [videos]
+      summary: Download the mp4
+      description: |
+        302 to a presigned URL valid 5 minutes with `Content-Disposition: attachment; filename="clipcart-<id8>.mp4"`.
+        A same-origin redirect, so the browser saves the file although the bucket is on another origin.
+      responses:
+        '302':
+          description: Redirect to the attachment URL.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Cache-Control: { schema: { type: string, example: no-store } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Not finished (`VIDEO_NOT_READY`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   # ---------------------------------------------------------------- benchmarks
   /api/v1/benchmarks/runs:
     get:
@@ -751,6 +903,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    VideoId:
+      name: videoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     Limit:
       name: limit
       in: query
@@ -805,7 +962,8 @@ components:
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
-        running images per user.
+        running images per user. For videos (separate caps): `USER_QUEUE_LIMIT` is 2 queued or running videos
+        (`Retry-After: 60`) and `USER_DAILY_LIMIT` is 10 videos per UTC day.
       headers:
         Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
       content:
@@ -1227,6 +1385,107 @@ components:
             identityPass: { type: [boolean, 'null'], description: arcface >= calibrated threshold. }
             clip: { type: [number, 'null'], description: Image-prompt match. Higher is better. }
 
+    VideoStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, canceled]
+      description: The same values as GenerationStatus.
+    VideoStage:
+      type: string
+      enum: [queued, preparing, loading_model, rendering, uploading, done]
+    VideoMotion:
+      type: string
+      enum: [auto, zoom_in, zoom_out, pan_left, pan_right]
+      description: A camera move. `auto` lets the engine choose (the placeholder zooms in).
+    VideoAspect:
+      type: string
+      enum: [source, landscape, portrait, square]
+      description: '`source` keeps the image''s aspect; landscape is 16:9, portrait 9:16.'
+    CreateVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [source, prompt]
+      properties:
+        source:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, imageId]
+              properties:
+                kind: { type: string, enum: [generation_image] }
+                imageId: { type: string, format: uuid }
+            - type: object
+              additionalProperties: false
+              required: [kind, photoId]
+              properties:
+                kind: { type: string, enum: [character_photo] }
+                photoId: { type: string, format: uuid }
+          discriminator: { propertyName: kind }
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Code points; no control characters, not whitespace only. The placeholder ignores it.
+        durationS: { type: integer, enum: [3, 4, 5], default: 4 }
+        motion: { allOf: [{ $ref: '#/components/schemas/VideoMotion' }], default: auto }
+        aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
+        seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+    Video:
+      type: object
+      required: [id, characterId, source, prompt, durationS, motion, aspect, seed, status, stage, progress, video, error, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        characterId: { type: string, format: uuid }
+        characterName: { type: string }
+        source:
+          type: object
+          required: [kind, generationId, imageId, photoId, thumbnailUrl]
+          properties:
+            kind: { type: string, enum: [generation_image, character_photo] }
+            generationId: { type: [string, 'null'], format: uuid, description: null once the generation was deleted }
+            imageId: { type: [string, 'null'], format: uuid }
+            photoId: { type: [string, 'null'], format: uuid }
+            thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
+        prompt: { type: string }
+        durationS: { type: integer }
+        motion: { $ref: '#/components/schemas/VideoMotion' }
+        aspect: { $ref: '#/components/schemas/VideoAspect' }
+        seed: { type: integer, format: int64 }
+        status: { $ref: '#/components/schemas/VideoStatus' }
+        stage: { $ref: '#/components/schemas/VideoStage' }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        queuePosition: { type: [integer, 'null'], description: 1 = next to run. Only while queued. }
+        video:
+          type: [object, 'null']
+          description: Set when the status is succeeded. URLs are presigned (1 h); never autoplay (egress).
+          properties:
+            url: { type: string, format: uri, description: 'H.264 High, yuv420p, faststart mp4 (Range requests: 206)' }
+            posterUrl: { type: string, format: uri, description: first frame, WebP }
+            thumbnailUrl: { type: string, format: uri, description: 256 px poster, WebP }
+            width: { type: [integer, 'null'] }
+            height: { type: [integer, 'null'] }
+            fps: { type: [integer, 'null'] }
+            durationMs: { type: [integer, 'null'] }
+            sizeBytes: { type: [integer, 'null'], maximum: 52428800 }
+            contentType: { type: string, enum: [video/mp4] }
+        engine: { type: [string, 'null'], example: kenburns@1 }
+        timings:
+          type: object
+          properties:
+            queueMs: { type: [integer, 'null'] }
+            runMs: { type: [integer, 'null'] }
+            totalMs: { type: [integer, 'null'] }
+        gpuType: { type: [string, 'null'] }
+        error:
+          $ref: '#/components/schemas/JobError'
+          description: |
+            Set when failed. Video codes: SOURCE_MISSING (the image or photo was deleted first, final),
+            VALIDATION_FAILED (source_unreadable / source_too_large / source_too_small), ENGINE_UNAVAILABLE,
+            TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
+            GPU_OUT_OF_MEMORY, INTERNAL.
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+
     JobError:
       type: [object, 'null']
       properties:
@@ -1323,7 +1582,25 @@ components:
                 nImpostor: { type: integer }
                 nGenuine: { type: integer }
                 nIdentities: { type: integer }
-                provisional: { type: boolean }
+                provisional: { type: boolean, description: 'No calibration at all: the fixed smoke tau (never public).' }
+                calibrationStatus:
+                  type: string
+                  enum: [passed, provisional, none]
+                  description: 'passed = the calibration gate passed; provisional = it failed (see tauCiWidth) and the owner accepted tau anyway (calibrationOverride); none = no calibration (smoke only).'
+                tauCiWidth:
+                  type: object
+                  description: Width of the 95 % interval of tau per scorer; the gate allows maxTauCiWidth.
+                  properties:
+                    arcface: { type: [number, 'null'] }
+                    sface: { type: [number, 'null'] }
+                maxTauCiWidth: { type: number, example: 0.08 }
+                calibrationOverride:
+                  type: [object, 'null']
+                  description: Set only when calibrationStatus is provisional.
+                  properties:
+                    reason: { type: string }
+                    date: { type: string, format: date }
+                    approvedBy: { type: string }
                 warning: { type: boolean, description: tau may be lenient on generated images (subjectFar or floorFar above 3 %). }
                 subjectFar: { type: [number, 'null'] }
                 floorFar: { type: object, additionalProperties: { type: [number, 'null'] } }

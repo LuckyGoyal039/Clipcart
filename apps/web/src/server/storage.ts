@@ -3,6 +3,7 @@
  * presigned URLs. Key layout (design §3):
  *   u/{userId}/c/{characterId}/photos/{photoId}.{ext}
  *   u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)
+ *   u/{userId}/c/{characterId}/vid/{videoId}/video.mp4 (+ poster.webp, poster-thumb.webp)
  */
 import {
   DeleteObjectCommand,
@@ -48,15 +49,27 @@ export const keys = {
     `u/${userId}/c/${characterId}/photos/${photoId}.${EXT_BY_TYPE[contentType] ?? "bin"}`,
   generationPrefix: (userId: string, characterId: string, generationId: string) =>
     `u/${userId}/c/${characterId}/gen/${generationId}/`,
+  /** Written by the worker (python/local_gpu clipcart_local/policy.py video_key, poster_key, poster_thumb_key). */
+  videoPrefix: (userId: string, characterId: string, videoId: string) => `u/${userId}/c/${characterId}/vid/${videoId}/`,
 };
+
+export const DOWNLOAD_URL_TTL_S = 300;
 
 export const UPLOAD_URL_TTL_S = 600;
 export const VIEW_URL_TTL_S = 3600;
 
-export async function presignPut(key: string, contentType: string): Promise<string> {
-  return getSignedUrl(s3(), new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }), {
-    expiresIn: UPLOAD_URL_TTL_S,
-  });
+/**
+ * Presigned PUT valid 10 min for exactly one key. Content-Type is signed, and so is Content-Length when
+ * `sizeBytes` is given, so the store refuses (403) a body of another type or size: nobody can park a large or
+ * non-image object in the bucket, before or after /photos/complete checks it.
+ */
+export async function presignPut(key: string, contentType: string, sizeBytes?: number): Promise<string> {
+  const signed = new Set(["content-type", ...(sizeBytes === undefined ? [] : ["content-length"])]);
+  return getSignedUrl(
+    s3(),
+    new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType, ContentLength: sizeBytes }),
+    { expiresIn: UPLOAD_URL_TTL_S, signableHeaders: signed },
+  );
 }
 
 /**
@@ -74,6 +87,25 @@ export async function presignGet(key: string): Promise<string> {
   cache.set(key, { url, exp: now + 50 * 60 * 1000 });
   if (cache.size > 5000) cache.clear();
   return url;
+}
+
+/**
+ * Presigned GET that makes the browser save the file (Content-Disposition: attachment), valid 5 min and
+ * never cached. The download route redirects to it, so the browser downloads even though the bucket is on
+ * another origin (the `download` attribute is ignored across origins).
+ */
+export async function presignDownload(key: string, filename: string, contentType = "video/mp4"): Promise<string> {
+  const safe = filename.replace(/[^A-Za-z0-9._-]/g, "_");
+  return getSignedUrl(
+    s3(),
+    new GetObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      ResponseContentDisposition: `attachment; filename="${safe}"`,
+      ResponseContentType: contentType,
+    }),
+    { expiresIn: DOWNLOAD_URL_TTL_S },
+  );
 }
 
 export async function headObject(key: string): Promise<{ size: number; contentType?: string } | null> {

@@ -159,3 +159,75 @@ def decide_retry(failure: Failure, attempts: int, max_attempts: int) -> RetryDec
     if failure.retryable and int(attempts) < int(max_attempts):
         return RetryDecision(True, timedelta(seconds=BACKOFF_BASE_S * (2 ** int(attempts))))
     return RetryDecision(False, None)
+
+
+# ---------------------------------------------------------------------------- videos (generate_video)
+def video_prefix(user_id: str, character_id: Any, video_id: Any) -> str:
+    return f"u/{user_id}/c/{character_id}/vid/{video_id}/"
+
+
+def video_key(user_id: str, character_id: Any, video_id: Any) -> str:
+    return video_prefix(user_id, character_id, video_id) + "video.mp4"
+
+
+def poster_key(user_id: str, character_id: Any, video_id: Any) -> str:
+    return video_prefix(user_id, character_id, video_id) + "poster.webp"
+
+
+def poster_thumb_key(user_id: str, character_id: Any, video_id: Any) -> str:
+    return video_prefix(user_id, character_id, video_id) + "poster-thumb.webp"
+
+
+# videos.stage values (clipcart_core.video.api.STAGES) and the overall progress when each starts;
+# `rendering` spans 5..90 by the engine's fraction.
+VIDEO_STAGE_START: Final[dict[str, int]] = {
+    "queued": 0,
+    "preparing": 2,
+    "loading_model": 4,
+    "rendering": 5,
+    "uploading": 92,
+    "done": 100,
+}
+_RENDER_SPAN: Final[int] = 85
+
+
+def video_progress(stage: str, stage_progress: int = 0) -> int:
+    """(stage, progress inside that stage 0-100) -> one 0-100 bar for videos.progress."""
+    if stage not in VIDEO_STAGE_START:
+        raise ValueError(f"unknown video stage {stage!r}")
+    p = max(0, min(100, int(stage_progress)))
+    if stage == "rendering":
+        return VIDEO_STAGE_START["rendering"] + (_RENDER_SPAN * p) // 100
+    return VIDEO_STAGE_START[stage]
+
+
+def source_missing_failure() -> Failure:
+    return Failure("SOURCE_MISSING", "source_deleted", "The source image was deleted before the video started.", False)
+
+
+SOURCE_INVALID_MESSAGES: Final[dict[str, str]] = {
+    "source_unreadable": "The source image could not be read.",
+    "source_too_large": "The source image is too large to animate.",
+    "source_too_small": "The source image is too small to animate.",
+}
+
+
+def source_invalid_failure(reason: str) -> Failure:
+    return Failure("VALIDATION_FAILED", reason,
+                   SOURCE_INVALID_MESSAGES.get(reason, "The source image cannot be animated."), False)
+
+
+def video_payload_failure() -> Failure:
+    return Failure("VALIDATION_FAILED", "invalid_payload", "This video job is malformed.", False)
+
+
+def missing_video_failure() -> Failure:
+    return Failure("INTERNAL", "video_missing", "The video for this job no longer exists.", False)
+
+
+def video_output_invalid() -> Failure:
+    return Failure("INTERNAL", "output_invalid", "The video engine made an invalid file.", False)
+
+
+def video_storage_failure(what: str) -> Failure:
+    return Failure("STORAGE_ERROR", what, "Could not read or write the video storage. It will be retried.", True)
