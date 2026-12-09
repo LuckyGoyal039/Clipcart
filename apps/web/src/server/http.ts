@@ -89,7 +89,11 @@ export type Ctx = {
   params: Record<string, string>;
 };
 
-export type AuthedCtx = Ctx & { user: { id: string; email: string; name: string; image?: string | null } };
+export type AuthedCtx = Ctx & {
+  user: { id: string; email: string; name: string; image?: string | null };
+  /** The session row (read from the database on writes). createdAt is when this sign-in happened. */
+  session: { id: string; createdAt: Date };
+};
 
 type RouteContextLike = { params: Promise<Record<string, string | string[]>> };
 
@@ -137,7 +141,7 @@ export function authed(handler: (ctx: AuthedCtx) => Promise<Response>) {
     const fresh = ctx.req.method !== "GET" && ctx.req.method !== "HEAD";
     const session = await getSession(ctx.req.headers, { fresh });
     if (!session) throw new ApiError(401, "UNAUTHENTICATED", "Sign in required", "You need to sign in.");
-    return handler({ ...ctx, user: session.user });
+    return handler({ ...ctx, user: session.user, session: { id: session.session.id, createdAt: new Date(session.session.createdAt) } });
   });
 }
 
