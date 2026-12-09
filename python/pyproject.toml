@@ -44,7 +44,7 @@ testpaths = ["core/tests", "worker/tests", "bench/tests"]
 pythonpath = ["core/tests", "worker/tests", "bench/tests"]
 timeout = 60
 timeout_method = "thread"
-addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report and not benchgpu and not neon\""
+addopts = "-ra --strict-markers --import-mode=importlib -p no:cacheprovider -m \"not localmodels and not smoke_report and not benchgpu and not neon and not sapi\""
 markers = [
     "cli: T1 subprocess tests of the CLI (free paths only; default selection)",
     "tiny: T0 tests that run the tiny-random InstantID pipeline on CPU (default selection)",
