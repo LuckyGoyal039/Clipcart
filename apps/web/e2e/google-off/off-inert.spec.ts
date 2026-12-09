@@ -52,7 +52,8 @@ test("O4 mobile with Google off: no key icon in the header (plan R4)", async ({ 
   await signUp(ctx);
   const page = await ctx.newPage();
   await page.goto("/create");
-  await expect(page.getByRole("banner").getByRole("link", { name: "Characters" })).toBeVisible();
+  // The phone header is there (its nav links live in the "Open menu" drawer since the redesign).
+  await expect(page.getByRole("banner").getByRole("button", { name: "Open menu" })).toBeVisible();
   await expect(page.getByRole("banner").getByRole("link", { name: "Google sign-in" })).toHaveCount(0);
   await ctx.close();
 });

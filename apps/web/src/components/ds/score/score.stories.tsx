@@ -52,3 +52,13 @@ export const Matrix: Story = {
     await expect(c.getByTestId("overlay-strong").className).toMatch(/\bdark\b/);
   },
 };
+
+/** Tight cells (a 2×2 results grid): only the number shows; the band is still read out and in the tooltip. */
+export const HiddenLabel: Story = {
+  args: { ...BANDS[1], overlay: true, size: "sm", hideLabel: true, title: "Likely same person", testId: "compact" },
+  play: async ({ canvasElement }) => {
+    const badge = within(canvasElement).getByTestId("compact");
+    await expect(badge).toHaveTextContent("0.47Likely same person");
+    await expect(within(badge).getByText("Likely same person")).toHaveClass("sr-only");
+  },
+};

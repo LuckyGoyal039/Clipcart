@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
+import { cn } from "@/components/ds/_internal/cn";
+import { Button } from "@/components/ds/button/button";
+import { notify } from "@/components/ds/toast/toast";
 import { linkSocial, signIn } from "@/lib/auth-client";
 import { TOO_MANY_REQUESTS_MESSAGE } from "@/lib/oauth-errors";
 
@@ -62,7 +62,7 @@ export async function startGoogleLink(router: ReturnType<typeof useRouter>, logi
   }).catch((e: unknown) => ({ error: { message: String(e) } }));
   if (res.error) {
     const code = isTooManyRequests(res.error) ? "too_many_requests" : "link_start_failed";
-    toast.error("Could not start connecting Google", { description: res.error.message ?? "Please try again." });
+    notify.error("Could not start connecting Google", { description: res.error.message ?? "Please try again." });
     router.replace(`/connect-google?error=${code}`);
     router.refresh();
     return false;
@@ -75,9 +75,7 @@ function isTooManyRequests(error: object): boolean {
   return "status" in error && error.status === 429;
 }
 
-const googleButtonClass = "w-full";
-
-/** "Continue with Google" for the sign-in and sign-up pages, with an "or" divider under it. */
+/** "Continue with Google" for the sign-in and sign-up pages (AuthForm puts the "or" divider under it). */
 export function GoogleSignInButton({ onError }: { onError?: (message: string) => void }) {
   const { busy, start, stop } = useBusy();
 
@@ -92,22 +90,15 @@ export function GoogleSignInButton({ onError }: { onError?: (message: string) =>
         ? TOO_MANY_REQUESTS_MESSAGE
         : "Could not reach Google sign-in. Try again, or use email and password.";
       onError?.(msg);
-      toast.error("Google sign-in failed", { description: res.error.message ?? msg });
+      notify.error("Google sign-in failed", { description: res.error.message ?? msg });
     }
   }
 
   return (
-    <div className="space-y-5">
-      <Button type="button" variant="secondary" size="lg" className={googleButtonClass} loading={busy} onClick={onClick} data-testid="auth-google">
-        {!busy && <GoogleLogo />}
-        Continue with Google
-      </Button>
-      <div className="flex items-center gap-3 text-xs uppercase tracking-wider text-subtle" aria-hidden="true">
-        <span className="h-px flex-1 bg-line" />
-        or
-        <span className="h-px flex-1 bg-line" />
-      </div>
-    </div>
+    <Button type="button" variant="secondary" size="lg" fullWidth loading={busy} onClick={onClick} testId="auth-google">
+      {!busy && <GoogleLogo />}
+      Continue with Google
+    </Button>
   );
 }
 
@@ -122,7 +113,7 @@ export function ConnectGoogleButton({ loginHint, label = "Connect Google" }: { l
   }
 
   return (
-    <Button type="button" variant="secondary" size="lg" className={googleButtonClass} loading={busy} onClick={onClick} data-testid="connect-google">
+    <Button type="button" variant="secondary" size="lg" fullWidth loading={busy} onClick={onClick} testId="connect-google">
       {!busy && <GoogleLogo />}
       {label}
     </Button>

@@ -6,6 +6,7 @@ import { db } from "./db";
 import { env } from "./env";
 import { accountOptions, authErrorURL, googleRedirectUri, isGoogleEnabled, socialProviders, userOptions } from "./google-auth";
 import * as schema from "@/db/schema";
+import { FRESH_SIGN_IN_MINUTES } from "@/lib/account-delete";
 
 function createAuth() {
   if (process.env.NODE_ENV !== "production" && isGoogleEnabled(env())) {
@@ -40,6 +41,9 @@ function createAuth() {
     updateAge: 60 * 60 * 24,
     // The DB is far away (Neon US East); a signed cookie cache saves a round trip per request.
     cookieCache: { enabled: true, maxAge: 5 * 60 },
+    // "Fresh" = signed in within the last few minutes. Our account deletion uses the same window for users with
+    // no password (src/lib/account-delete.ts); Better Auth's own fresh-only endpoints follow it too.
+    freshAge: FRESH_SIGN_IN_MINUTES * 60,
   },
   telemetry: { enabled: false },
   plugins: [nextCookies()],

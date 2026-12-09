@@ -12,9 +12,6 @@ const palette = read("palette.css");
 const scales = read("scales.css");
 const globals = read("../../app/globals.css");
 
-/** Vars that globals.css is allowed to hold with a different value until E2 moves it onto the tokens. */
-const DRIFT_ALLOWED = new Set(["dark --fg-subtle"]);
-
 describe("token files", () => {
   it("parse: the semantic file has a light and a dark block", () => {
     const t = themeVars(semantic);
@@ -22,30 +19,11 @@ describe("token files", () => {
     expect(t.dark["--fg-subtle"]).toBe("#8a8998");
   });
 
-  it("drift: every token var in globals.css has the same value in semantic.css", () => {
+  it("drift: globals.css imports the tokens and defines no token vars or utilities of its own", () => {
+    expect(globals).toMatch(/@import\s+"\.\.\/styles\/tokens\/index\.css";/);
     const g = themeVars(globals);
-    const s = themeVars(semantic);
-    const diffs: string[] = [];
-    for (const theme of ["light", "dark"] as const) {
-      for (const [name, value] of Object.entries(g[theme])) {
-        if (DRIFT_ALLOWED.has(`${theme} ${name}`)) continue;
-        if (s[theme][name] !== value) diffs.push(`${theme} ${name}: globals=${value} tokens=${s[theme][name]}`);
-      }
-    }
-    expect(diffs).toEqual([]);
-  });
-
-  it("drift: the allow-listed var really still differs (delete the entry once globals.css catches up)", () => {
-    expect(themeVars(globals).dark["--fg-subtle"]).not.toBe(themeVars(semantic).dark["--fg-subtle"]);
-  });
-
-  it("utilities: every --color-* in globals.css @theme inline exists in semantic.css", () => {
-    const pick = (css: string) =>
-      Object.assign({}, ...readBlocks(css).filter((b) => b.path.at(-1) === "@theme inline").map((b) => b.vars));
-    const g = Object.keys(pick(globals)).filter((k) => k.startsWith("--color-"));
-    const s = pick(semantic);
-    expect(g.length).toBeGreaterThan(10);
-    expect(g.filter((k) => !(k in s))).toEqual([]);
+    expect({ ...g.light, ...g.dark }).toEqual({});
+    expect(readBlocks(globals).filter((b) => b.path.at(-1)?.startsWith("@theme"))).toEqual([]);
   });
 
   it("utilities: every semantic --color-* points at a var that exists in both themes", () => {

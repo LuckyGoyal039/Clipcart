@@ -208,6 +208,22 @@ class WorkerHooks:
         except Exception as exc:  # noqa: BLE001
             log.warning("busy_hook_failed", error=type(exc).__name__)
 
+    def db_down(self) -> None:
+        """The loop lost the database: the heartbeat stops vouching for it (the row goes stale -> offline)."""
+        self._call_hb("hold")
+
+    def resumed(self) -> None:
+        """The laptop woke up: the heartbeat's connection is most likely dead too."""
+        self._call_hb("reset_connection")
+
+    def _call_hb(self, name: str) -> None:
+        fn = getattr(self.hb, name, None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("hook_failed", hook=name, error=type(exc).__name__)
+
     def done(self, job: dict[str, Any], stop: Any = None) -> None:
         try:
             if self.hb is not None:

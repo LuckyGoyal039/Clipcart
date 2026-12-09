@@ -1,12 +1,18 @@
 "use client";
-import { Dices, Settings2, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Button } from "@/components/ui/button";
-import { Field, Slider, Textarea, inputClass } from "@/components/ui/field";
+import { AlertTriangle, ChevronDown, Dices, Settings2, Sparkles } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { cn } from "@/components/ds/_internal/cn";
+import type { Option } from "@/components/ds/_internal/types";
+import { Button } from "@/components/ds/button/button";
+import { FormFields } from "@/components/ds/form-fields/form-fields";
+import { IconButton } from "@/components/ds/icon-button/icon-button";
+import { Kbd } from "@/components/ds/kbd/kbd";
+import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
+import { Textarea } from "@/components/ds/textarea/textarea";
 import { api, toastError } from "@/lib/api";
 import type { Character, Generation, GenerationSettings } from "@/lib/api-types";
-import { cn } from "@/lib/cn";
-import { FACE_METHODS_AVAILABLE, LIMITS, MAX_IMAGES, MAX_SEED, SIZES, type AvailableFaceMethod } from "@/lib/schemas";
+import { FACE_METHODS_AVAILABLE, LIMITS, MAX_IMAGES, type AvailableFaceMethod } from "@/lib/schemas";
+import { advancedFields, seedInvalid, type AdvancedValues } from "@/lib/ui-config/composer-fields";
 
 const PRESETS = [
   { label: "Square", w: 1024, h: 1024 },
@@ -27,50 +33,33 @@ const METHODS: { id: AvailableFaceMethod; label: string; note: string }[] = [
   { id: "instantid", label: "InstantID", note: "locks the face" },
   { id: "prompt_only", label: "Prompt only", note: "no face lock, a baseline to compare" },
 ];
-const METHOD_OPTIONS = METHODS.filter((m) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(m.id));
-const IMAGE_COUNTS = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1);
-
-const chipClass = (on: boolean) =>
-  cn(
-    "rounded-lg border px-2.5 py-1.5 text-xs transition",
-    on ? "border-accent/50 bg-accent/10 text-fg" : "border-line text-muted hover:text-fg",
-  );
-
-/**
- * WAI-ARIA radio group: one Tab stop (the checked radio, else the first), arrow keys and Home/End
- * move the selection and the focus together (wrapping), Space selects the focused radio.
- */
-function useRadioGroup<T>(values: readonly T[], selected: T | undefined, onSelect: (v: T) => void) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const checked = values.findIndex((v) => v === selected);
-  const tabStop = checked >= 0 ? checked : 0;
-  return (i: number) => ({
-    ref: (el: HTMLButtonElement | null) => {
-      refs.current[i] = el;
-    },
-    role: "radio" as const,
-    "aria-checked": i === checked,
-    tabIndex: i === tabStop ? 0 : -1,
-    onClick: () => onSelect(values[i]),
-    onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-      const n = values.length;
-      let next = -1;
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (i + 1) % n;
-      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (i - 1 + n) % n;
-      else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = n - 1;
-      else if (e.key === " ") {
-        e.preventDefault();
-        onSelect(values[i]);
-        return;
-      }
-      if (next < 0) return;
-      e.preventDefault();
-      onSelect(values[next]);
-      refs.current[next]?.focus();
-    },
-  });
-}
+const METHOD_OPTIONS: Option<AvailableFaceMethod>[] = METHODS.filter((m) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(m.id)).map((m) => ({
+  value: m.id,
+  label: (
+    <>
+      {m.label} <span className="hidden font-normal text-muted @xl:inline">· {m.note}</span>
+    </>
+  ),
+  title: `${m.label}: ${m.note}`,
+  testId: `method-${m.id}`,
+}));
+const COUNT_OPTIONS: Option<number>[] = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1).map((c) => ({
+  value: c,
+  label: String(c),
+  ariaLabel: `${c} image${c > 1 ? "s" : ""}`,
+  testId: `num-images-${c}`,
+}));
+const SIZE_OPTIONS: Option<string>[] = PRESETS.map((p) => ({
+  value: p.label,
+  title: `${p.w}×${p.h}`,
+  label: (
+    <>
+      {/* A tiny frame with the preset's shape. */}
+      <span aria-hidden className="inline-block rounded-sm border border-current" style={{ width: (p.w / 1216) * 12, height: (p.h / 1216) * 12 }} />
+      {p.label}
+    </>
+  ),
+}));
 
 export type ComposerDraft = {
   prompt: string;
@@ -109,6 +98,18 @@ export const draftFrom = (g: Generation, keepSeed = true): ComposerDraft => ({
   settings: { ...g.settings },
 });
 
+/** A labelled row of chips. The label is visible text; the group's accessible name comes from SegmentedControl. */
+function PickerGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+      <span aria-hidden className="w-16 shrink-0 text-label uppercase text-muted @xl:w-auto">
+        {title}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 export function Composer({
   character,
   draft,
@@ -127,23 +128,23 @@ export function Composer({
 }) {
   const [advanced, setAdvanced] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const panelId = useId();
   const set = (p: Partial<ComposerDraft>) => onDraftChange({ ...draft, ...p });
   const setS = (p: Partial<GenerationSettings>) => onDraftChange({ ...draft, settings: { ...draft.settings, ...p } });
 
-  const seedNum = draft.seed.trim() === "" ? null : Number(draft.seed);
   const n = draft.numImages;
-  // Image i uses seed + i, so the whole span must fit.
-  const seedInvalid = seedNum != null && (!Number.isInteger(seedNum) || seedNum < 0 || seedNum > MAX_SEED - (n - 1));
+  const badSeed = seedInvalid(draft.seed, n);
+  const seedNum = draft.seed.trim() === "" ? null : Number(draft.seed);
   const promptOnly = draft.faceMethod === "prompt_only";
-  const methodRadio = useRadioGroup(
-    METHOD_OPTIONS.map((m) => m.id),
-    draft.faceMethod,
-    (v) => set({ faceMethod: v }),
-  );
-  const countRadio = useRadioGroup(IMAGE_COUNTS, n, (v) => set({ numImages: v }));
-  const notReady = !character ? "Pick a character" : character.readiness.canUseInstantId ? null : character.readiness.state === "analyzing" ? "Photos are still being checked" : "This character needs an accepted photo first";
+  const notReady = !character
+    ? "Pick a character"
+    : character.readiness.canUseInstantId
+      ? null
+      : character.readiness.state === "analyzing"
+        ? "Photos are still being checked"
+        : "This character needs an accepted photo first";
   const blocked = disabledReason ?? notReady;
-  const canSubmit = !blocked && draft.prompt.trim().length > 0 && !seedInvalid && !submitting;
+  const canSubmit = !blocked && draft.prompt.trim().length > 0 && !badSeed && !submitting;
 
   async function submit() {
     if (!canSubmit || !character) return;
@@ -181,142 +182,131 @@ export function Composer({
   });
 
   const preset = PRESETS.find((p) => p.w === draft.settings.width && p.h === draft.settings.height);
+  const values: AdvancedValues = {
+    negativePrompt: draft.negativePrompt,
+    steps: draft.settings.steps,
+    guidance: draft.settings.guidanceScale,
+    identity: draft.settings.identityStrength,
+    width: String(draft.settings.width),
+    height: String(draft.settings.height),
+    seed: draft.seed,
+    numImages: n,
+    promptOnly,
+  };
+  function onAdvanced<K extends keyof AdvancedValues>(name: K, v: AdvancedValues[K]) {
+    if (name === "negativePrompt") set({ negativePrompt: String(v) });
+    else if (name === "seed") set({ seed: String(v).replace(/[^0-9]/g, "") });
+    else if (name === "steps") setS({ steps: Number(v) });
+    else if (name === "guidance") setS({ guidanceScale: Number(v) });
+    else if (name === "identity") setS({ identityStrength: Number(v) });
+    else if (name === "width") setS({ width: Number(v) });
+    else if (name === "height") setS({ height: Number(v) });
+  }
+  const fields = advancedFields(promptOnly).map((f) =>
+    f.name === "seed" && f.kind === "text"
+      ? {
+          ...f,
+          trailing: () => (
+            <IconButton icon={Dices} label="Random seed" size="sm" onClick={() => set({ seed: String(Math.floor(Math.random() * 2 ** 32)) })} />
+          ),
+        }
+      : f,
+  );
 
   return (
-    <div className="rounded-3xl border border-line-strong bg-surface p-4 shadow-xl shadow-black/[0.05] dark:shadow-2xl dark:shadow-black/30 md:p-5" data-testid="composer">
-      <div className="relative">
+    <div className="@container rounded-panel border border-line bg-surface shadow-raised" data-testid="composer">
+      <div className="focus-ring-within relative rounded-t-panel px-4 pt-4 @xl:px-5 @xl:pt-5">
         <Textarea
           rows={3}
           value={draft.prompt}
           maxLength={LIMITS.prompt.max}
           onChange={(e) => set({ prompt: e.target.value })}
           placeholder={character ? `Describe a scene for ${character.name}…` : "Describe a scene…"}
-          className="border-transparent bg-transparent px-1 text-[15px] focus:border-transparent focus:ring-0"
-          data-testid="prompt-input"
+          className="border-transparent bg-transparent px-1 text-base hover:border-transparent focus-visible:outline-none"
+          testId="prompt-input"
           aria-label="Prompt"
         />
-        <span className="absolute bottom-1 right-1 font-mono text-[10px] text-subtle">
+        <span aria-hidden className="absolute bottom-1 right-5 font-mono text-caption text-muted">
           {draft.prompt.length}/{LIMITS.prompt.max}
         </span>
       </div>
 
       {draft.prompt.length === 0 && (
-        <div className="mb-3 flex flex-wrap gap-1.5 px-1">
+        <ul aria-label="Prompt ideas" className="flex flex-wrap gap-1.5 px-4 pb-1 pt-2 @xl:px-5">
           {IDEAS.map((i) => (
-            <button key={i} type="button" onClick={() => set({ prompt: i })} className="rounded-full border border-line px-2.5 py-1 text-[11px] text-muted transition hover:border-line-strong hover:text-fg">
-              {i}
-            </button>
+            <li key={i} className="min-w-0 max-w-full">
+              <button
+                type="button"
+                onClick={() => set({ prompt: i })}
+                className="max-w-full truncate rounded-pill border border-line bg-bg-elev px-3 py-1 text-caption text-muted transition-colors duration-fast hover:border-line-control hover:text-fg focus-ring"
+              >
+                {i}
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
-      <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3">
-        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Face method" data-testid="method-picker">
-          <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Method</span>
-          {METHOD_OPTIONS.map((m, i) => (
-            <button
-              key={m.id}
-              type="button"
-              {...methodRadio(i)}
-              className={chipClass(draft.faceMethod === m.id)}
-              title={`${m.label}: ${m.note}`}
-              data-testid={`method-${m.id}`}
-            >
-              {m.label} <span className="hidden text-subtle sm:inline">· {m.note}</span>
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Images" data-testid="image-count-picker">
-          <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-subtle">Images</span>
-          {IMAGE_COUNTS.map((c, i) => (
-            <button
-              key={c}
-              type="button"
-              {...countRadio(i)}
-              aria-label={`${c} image${c > 1 ? "s" : ""}`}
-              className={cn(chipClass(n === c), "min-w-8 font-mono tabular-nums")}
-              data-testid={`num-images-${c}`}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Size">
-          {PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              role="radio"
-              aria-checked={preset === p}
-              onClick={() => setS({ width: p.w, height: p.h })}
-              className={cn(
-                "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition",
-                preset === p ? "border-accent/50 bg-accent/10 text-fg" : "border-line text-muted hover:text-fg",
-              )}
-              title={`${p.w}×${p.h}`}
-            >
-              <span className="inline-block rounded-[3px] border border-current" style={{ width: (p.w / 1216) * 12, height: (p.h / 1216) * 12 }} />
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => setAdvanced((a) => !a)}
-          className={cn("flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition", advanced ? "border-line-strong bg-surface-2 text-fg" : "border-line text-muted hover:text-fg")}
-          data-testid="advanced-toggle"
-        >
-          <Settings2 className="h-3.5 w-3.5" /> Advanced · {draft.settings.steps} steps · id {promptOnly ? "—" : draft.settings.identityStrength.toFixed(2)}
-        </button>
-        <div className="ml-auto flex items-center gap-3">
-          {blocked && <span className="text-xs text-warn">{blocked}</span>}
-          <Button onClick={submit} disabled={!canSubmit} loading={submitting} data-testid="generate-button" size="md">
-            <Sparkles className="h-4 w-4" /> {n > 1 ? `Generate ${n}` : "Generate"}
-          </Button>
-        </div>
+      <div className="mt-3 space-y-2.5 border-t border-line px-4 py-3 @xl:px-5 @3xl:flex @3xl:flex-wrap @3xl:items-center @3xl:gap-x-6 @3xl:space-y-0">
+        <PickerGroup title="Method">
+          <SegmentedControl label="Face method" options={METHOD_OPTIONS} value={draft.faceMethod} onValueChange={(v) => set({ faceMethod: v })} testId="method-picker" />
+        </PickerGroup>
+        <PickerGroup title="Images">
+          <SegmentedControl
+            label="Images"
+            options={COUNT_OPTIONS}
+            value={n}
+            onValueChange={(v) => set({ numImages: v })}
+            testId="image-count-picker"
+            slotProps={{ item: { className: "min-w-8 font-mono tabular-nums" } }}
+          />
+        </PickerGroup>
+        <PickerGroup title="Size">
+          <SegmentedControl
+            label="Size"
+            options={SIZE_OPTIONS}
+            value={preset?.label}
+            onValueChange={(v) => {
+              const p = PRESETS.find((x) => x.label === v)!;
+              setS({ width: p.w, height: p.h });
+            }}
+          />
+        </PickerGroup>
       </div>
 
       {advanced && (
-        <div className="mt-4 grid animate-fade-up gap-5 rounded-2xl border border-line bg-bg-elev p-4 md:grid-cols-2">
-          <div className="md:col-span-2">
-            <Field label="Negative prompt" hint={`${draft.negativePrompt.length}/${LIMITS.negativePrompt.max}`}>
-              <Textarea rows={2} maxLength={LIMITS.negativePrompt.max} value={draft.negativePrompt} onChange={(e) => set({ negativePrompt: e.target.value })} placeholder="blurry, extra fingers, watermark" data-testid="negative-prompt-input" />
-            </Field>
-          </div>
-          <Slider id="steps" label="Steps" min={LIMITS.steps.min} max={LIMITS.steps.max} step={1} value={draft.settings.steps} onChange={(v) => setS({ steps: v })} hint="More steps = more detail, slower. 25-35 is a good range." />
-          <Slider id="guidance" label="Guidance" min={LIMITS.guidanceScale.min} max={LIMITS.guidanceScale.max} step={0.5} value={draft.settings.guidanceScale} onChange={(v) => setS({ guidanceScale: v })} format={(v) => v.toFixed(1)} hint="How strictly to follow the prompt. Around 5 works well with InstantID." />
-          <fieldset disabled={promptOnly} className={cn("min-w-0", promptOnly && "opacity-50")} data-testid="identity-fieldset">
-            <Slider id="identity" label="Identity strength" min={LIMITS.identityStrength.min} max={LIMITS.identityStrength.max} step={0.05} value={draft.settings.identityStrength} onChange={(v) => setS({ identityStrength: v })} format={(v) => v.toFixed(2)} hint={promptOnly ? "Only used by InstantID" : "How hard InstantID pushes the reference face. Higher = closer face, less freedom."} />
-          </fieldset>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Width">
-              <select className={cn(inputClass, "h-10 py-0")} value={draft.settings.width} onChange={(e) => setS({ width: Number(e.target.value) })} aria-label="Width">
-                {SIZES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Height">
-              <select className={cn(inputClass, "h-10 py-0")} value={draft.settings.height} onChange={(e) => setS({ height: Number(e.target.value) })} aria-label="Height">
-                {SIZES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Seed">
-              <div className="relative">
-                <input className={cn(inputClass, "h-10 pr-9 font-mono", seedInvalid && "border-bad")} inputMode="numeric" placeholder="random" value={draft.seed} onChange={(e) => set({ seed: e.target.value.replace(/[^0-9]/g, "") })} aria-label="Seed" data-testid="seed-input" />
-                <button type="button" aria-label="Random seed" title="Random seed" onClick={() => set({ seed: String(Math.floor(Math.random() * 2 ** 32)) })} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-fg">
-                  <Dices className="h-4 w-4" />
-                </button>
-              </div>
-            </Field>
-          </div>
+        <div id={panelId} className="animate-fade-up border-t border-line bg-bg-elev px-4 py-4 @xl:px-5">
+          <FormFields<AdvancedValues> fields={fields} values={values} onChange={onAdvanced} columns={2} />
         </div>
       )}
+
+      <div className="flex flex-wrap items-center gap-2 rounded-b-panel border-t border-line bg-surface-sunken px-4 py-3 @xl:px-5">
+        <Button
+          variant="ghost"
+          size="sm"
+          leadingIcon={Settings2}
+          onClick={() => setAdvanced((a) => !a)}
+          aria-expanded={advanced}
+          aria-controls={advanced ? panelId : undefined}
+          className={cn(advanced && "bg-surface-2 text-fg")}
+          testId="advanced-toggle"
+        >
+          Advanced · {draft.settings.steps} steps · id {promptOnly ? "—" : draft.settings.identityStrength.toFixed(2)}
+          <ChevronDown aria-hidden className={cn("transition-transform duration-fast", advanced && "rotate-180")} />
+        </Button>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3">
+          {blocked && (
+            <span className="flex min-w-0 items-center gap-1.5 text-caption text-warn">
+              <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+              <span>{blocked}</span>
+            </span>
+          )}
+          <Kbd keys={["Ctrl", "Enter"]} className="hidden @sm:inline-flex" aria-label="Shortcut: Control plus Enter" />
+          <Button onClick={submit} disabled={!canSubmit} loading={submitting} testId="generate-button" leadingIcon={Sparkles}>
+            {n > 1 ? `Generate ${n}` : "Generate"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
