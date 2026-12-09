@@ -50,7 +50,8 @@ test("train -> queued -> progress -> ready -> LoRA methods and the strength slid
   await expect(panel.getByTestId("lora-preset-quick")).toContainText("min");
   await panel.getByTestId("lora-preset-quick").click();
   const train = panel.getByTestId("lora-train");
-  await expect(train).toBeEnabled();
+  // /me and the LoRA list load after the panel; a cold `next dev` compiles those routes first (can take > 15 s).
+  await expect(train).toBeEnabled({ timeout: 60_000 });
 
   const [res] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith(`/api/v1/characters/${charId}/loras`) && r.request().method() === "POST"),
