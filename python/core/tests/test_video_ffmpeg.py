@@ -86,6 +86,76 @@ def test_every_camera_renders_at_full_intensity(tmp_path: Path, camera: str) -> 
     assert ffmpeg.moov_before_mdat(out)
 
 
+def _mean_rgb(mp4: Path, last: bool) -> tuple[float, float, float]:
+    """Mean RGB of the first or the last frame, decoded to 8x8 by ffmpeg."""
+    tools = ffmpeg.find_tools()
+    seek = ["-sseof", "-0.05"] if last else []
+    r = subprocess.run([tools.ffmpeg, "-v", "error", *seek, "-i", str(mp4), "-frames:v", "1", "-f", "rawvideo",
+                        "-pix_fmt", "rgb24", "-s", "8x8", "pipe:1"], capture_output=True, timeout=60, check=True)
+    px = r.stdout
+    assert len(px) == 8 * 8 * 3
+    return tuple(sum(px[i::3]) / 64 for i in range(3))  # type: ignore[return-value]
+
+
+@pytest.mark.parametrize(("duration", "frames"), [(3, 72), (4, 96), (5, 120)])
+def test_end_frame_blends_into_the_end_image(tmp_path: Path, duration: int, frames: int) -> None:
+    eng = KenBurnsEngine()
+    eng.check()
+    if not eng.capabilities.end_frame:
+        pytest.skip("this ffmpeg has no xfade")
+    red = Image.new("RGB", (512, 512), (255, 0, 0))
+    s = eng.plan(700, 700, _req("dolly_in", "square", duration, intensity=70, end=red))
+    seen: list[tuple[str, float]] = []
+    out = tmp_path / "o.mp4"
+    vf = eng.make_video(Image.fromarray(imgutil.face_like_rgb(700, 700)), "", s, out, _ctx(tmp_path, seen=seen))
+    assert (vf.frames, vf.duration_ms) == (frames, duration * 1000)
+    info = ffmpeg.probe(out)
+    assert (info["codec"], info["pix_fmt"], info["width"], info["height"]) == ("h264", "yuv420p", 768, 768)
+    assert info["frames"] == frames and abs(info["duration_s"] - duration) <= 0.05
+    assert ffmpeg.moov_before_mdat(out)
+    r, g, b = _mean_rgb(out, last=True)
+    assert r > 200 and g < 60 and b < 60, (r, g, b)
+    r0, g0, b0 = _mean_rgb(out, last=False)
+    assert not (r0 > 200 and g0 < 60 and b0 < 60), (r0, g0, b0)
+    fractions = [f for st, f in seen if st == "rendering"]
+    assert fractions and fractions == sorted(fractions) and fractions[-1] == 1.0
+    assert (tmp_path / "end.png").is_file()
+
+
+def test_end_image_too_small_for_the_aspect(tmp_path: Path) -> None:
+    eng = KenBurnsEngine()
+    eng.check()
+    s = eng.plan(700, 700, _req("auto", "landscape", end=Image.new("RGB", (1, 10000))))
+    with pytest.raises(api.SourceInvalid) as ei:
+        eng.make_video(Image.fromarray(imgutil.face_like_rgb(700, 700)), "", s, tmp_path / "o.mp4", _ctx(tmp_path))
+    assert (ei.value.reason, ei.value.code, ei.value.retryable) == ("end_source_too_small", "VALIDATION_FAILED", False)
+
+
+def test_deadline_kills_the_two_input_graph(tmp_path: Path) -> None:
+    eng = KenBurnsEngine()
+    eng.check()
+    cap = _Capture()
+    real = ffmpeg.run_ffmpeg
+    s = eng.plan(700, 700, _req("handheld", "landscape", 5, end=Image.new("RGB", (900, 900), (0, 0, 255))))
+
+    class Expiring:  # time is left when ffmpeg starts, then the deadline passes at the first poll
+        def remaining(self) -> float:
+            return 60.0
+
+        def expired(self) -> bool:
+            return True
+
+    ctx = api.RunContext(on_progress=lambda s_, f_: None, deadline=Expiring(), should_stop=lambda: False,  # type: ignore[arg-type]
+                         tmp_dir=tmp_path)
+    import unittest.mock as um
+
+    with um.patch.object(ffmpeg, "run_ffmpeg", lambda a, n, c, tools=None: real(a, n, c, tools=tools, popen=cap)):
+        with pytest.raises(api.VideoTimeout):
+            eng.make_video(Image.fromarray(imgutil.face_like_rgb(700, 700)), "", s, tmp_path / "o.mp4", ctx)
+    assert len(cap.procs) == 1 and cap.procs[0].poll() is not None
+    assert "-filter_complex" in cap.procs[0].args
+
+
 def test_a_v2_settings_object_still_renders(tmp_path: Path) -> None:
     """VideoSettings built the V2 way (motion only, no camera): the engine falls back to the motion."""
     eng = KenBurnsEngine()

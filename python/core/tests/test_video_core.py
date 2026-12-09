@@ -184,6 +184,42 @@ def test_orbit_magnitude_is_in_pixels_of_the_height() -> None:
     assert "y0='28.8-28.8*" in f and "y2='H-28.8+28.8*" in f and f.count("eval=frame") == 1
 
 
+def test_build_graph_worked_example() -> None:
+    """1024x576, 3 s, dolly_in at intensity 70, with an end frame (the plan's example, verified with ffmpeg)."""
+    got = kb.build_graph("dolly_in", 1024, 576, 24, 72, intensity=70)
+    assert got == (
+        "[0:v]zoompan=z='1+0.35*((on/59)*(on/59)*(3-2*(on/59)))':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.35'"
+        ":d=60:s=1024x576:fps=24,setsar=1,format=yuv420p[a];"
+        "[1:v]zoompan=z='1':x='0':y='0':d=36:s=1024x576:fps=24,setsar=1,format=yuv420p[b];"
+        "[a][b]xfade=transition=fade:duration=1:offset=1.5,format=yuv420p[v]")
+
+
+@pytest.mark.parametrize("d", range(1, 11))
+def test_end_frame_plan_adds_up_for_every_duration(d: int) -> None:
+    p = kb.end_frame_plan(24, 24 * d)
+    assert p["O"] + p["N2"] == p["N"] == 24 * d and p["O"] + p["NX"] == p["N1"] and p["NH"] == 12
+    g = kb.build_graph("orbit_right", 768, 768, 24, 24 * d, intensity=100, seed=5)
+    assert g.count("xfade=transition=fade") == 1 and g.count(";") == 2 and g.endswith("[v]")
+    dur, off = re.search(r"duration=([0-9.]+):offset=([0-9.]+),", g).groups()
+    assert float(dur) * 24 == p["NX"] and float(off) * 24 == p["O"]  # exact decimals
+    assert len(dur.split(".")[-1]) <= 2 and len(off.split(".")[-1]) <= 2
+    assert f":d={p['N1']}:" in g and f":d={p['N2']}:" in g and f"(on/{p['N1'] - 1})" in g
+
+
+@pytest.mark.parametrize("camera", api.CAMERAS)
+def test_build_graph_has_no_paths_and_safe_expressions(camera: str) -> None:
+    g = kb.build_graph(camera, 768, 768, 24, 96, intensity=60, seed=31)
+    assert ":\\" not in g and "/tmp" not in g and ".png" not in g
+    for q in _quoted(g):
+        assert re.fullmatch(r"[0-9a-zA-Z_.()*+\-/]+", q), (camera, q)
+
+
+def test_build_graph_rejects_odd_frame_counts() -> None:
+    for fps, frames in ((24, 70), (30, 90), (24, 0)):
+        with pytest.raises(ValueError):
+            kb.build_graph("auto", 768, 768, fps, frames)
+
+
 @pytest.mark.parametrize(("aspect", "src", "size"), [
     ("landscape", (1000, 1000), (1024, 576)),
     ("portrait", (1000, 1000), (576, 1024)),
@@ -275,6 +311,7 @@ def test_check_narrows_capabilities_to_the_filters(monkeypatch, missing, lost_ca
     e.check()
     caps = e.capabilities
     assert set(api.CAMERAS) - caps.cameras == lost_cameras
+    assert caps.end_frame is ("xfade" not in missing)
     assert caps.intensity is True and caps.durations == api.DURATIONS and caps.aspects == api.ASPECTS
     assert KenBurnsEngine.capabilities == kb.KENBURNS_CAPABILITIES  # the class default is untouched
 

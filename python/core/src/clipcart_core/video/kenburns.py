@@ -4,8 +4,9 @@ CPU only (needs_gpu=False), about 1 s per clip. It ignores the prompt. A real mo
 later) keeps the same interface.
 
 V3: 18 camera presets (CAMERAS), each scaled by the intensity (k = intensity / 50, so 50 is exactly the V2
-amplitude and 0 is a still frame). `handheld` takes its phases from the seed. The capabilities follow the
-filters this ffmpeg has (check()).
+amplitude and 0 is a still frame). `handheld` takes its phases from the seed. With an end image the camera
+moves on the start image, then a fixed crossfade blends into the still end image, held for 0.5 s
+(build_graph). The capabilities follow the filters this ffmpeg has (check()).
 
 Argument rule (security): the filter string holds only ints, numbers formatted by fmt(), and fixed
 expressions chosen by dict lookup. The camera name itself, the prompt and settings.extra never reach argv.
@@ -32,6 +33,7 @@ from clipcart_core.video.api import (
     MOTIONS,
     EngineUnavailable,
     RunContext,
+    SourceInvalid,
     VideoCapabilities,
     VideoFile,
     VideoRequest,
@@ -45,7 +47,7 @@ MULTIPLE = 16
 SUPERSAMPLE = 2  # a 2x input halves zoompan's integer jitter
 
 # What this plug-in implements. check() narrows it to the filters the local ffmpeg has.
-KENBURNS_CAPABILITIES = replace(FULL_CAPABILITIES, end_frame=False)
+KENBURNS_CAPABILITIES = FULL_CAPABILITIES
 _NEEDS_TMIX = ("crash_zoom", "whip_pan")
 _NEEDS_PERSPECTIVE = ("orbit_left", "orbit_right")
 
@@ -173,6 +175,37 @@ def build_filter(camera: str, w: int, h: int, fps: int, frames: int, *, intensit
     return _segment(camera, w, h, fps, frames, intensity, seed)
 
 
+END_HOLD = 12  # frames on the end image after the blend (0.5 s)
+
+
+def end_frame_plan(fps: int, frames: int) -> dict[str, int]:
+    """Frame plan for a clip that blends into an end image (24 fps, whole seconds):
+    N = 24*D frames; the blend NX = 6*D + 6 frames; a 12-frame hold on the end image; the start segment
+    N1 = N - 12 (the camera keeps moving through the blend); the end segment N2 = NX + 12; the blend starts at
+    O = 18*(D - 1) frames. O + N2 = N and O + NX = N1 exactly, so every time below is an exact decimal."""
+    _check_int("fps", fps)
+    _check_int("frames", frames)
+    if fps != FPS or frames % FPS or frames < FPS:
+        raise ValueError("an end frame needs 24 fps and a whole number of seconds")
+    d = frames // FPS
+    nx = 6 * d + 6
+    plan = {"N": frames, "NX": nx, "NH": END_HOLD, "N1": frames - END_HOLD, "N2": nx + END_HOLD, "O": 18 * (d - 1)}
+    assert plan["O"] + plan["N2"] == frames and plan["O"] + nx == plan["N1"]
+    return plan
+
+
+def build_graph(camera: str, w: int, h: int, fps: int, frames: int, *, intensity: int = DEFAULT_INTENSITY,
+                seed: int = 0) -> str:
+    """The -filter_complex value for start image [0:v] -> end image [1:v]: the camera move on the start image,
+    then a fixed crossfade (`fade`) into the still end image, which holds for 0.5 s. Output label [v]. Inputs are
+    referred to only as [0:v] / [1:v]; file paths are separate argv elements."""
+    p = end_frame_plan(fps, frames)
+    start = _segment(camera, w, h, fps, p["N1"], intensity, seed)
+    end = _segment("static", w, h, fps, p["N2"], DEFAULT_INTENSITY, 0)
+    return (f"[0:v]{start}[a];[1:v]{end}[b];"
+            f"[a][b]xfade=transition=fade:duration={fmt(p['NX'] / fps)}:offset={fmt(p['O'] / fps)},format=yuv420p[v]")
+
+
 def encoder_args(encoder: str, fps: int) -> list[str]:
     if encoder == "libx264":
         return ["-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "23",
@@ -237,11 +270,22 @@ class KenBurnsEngine:
         fit(image, settings.width, settings.height, SUPERSAMPLE).save(src, format="PNG")
         n, f = settings.frames, settings.fps
         camera = settings.camera or settings.motion  # a V2-built settings object has no camera
-        vf = build_filter(camera, settings.width, settings.height, f, n, intensity=settings.intensity,
-                          seed=settings.seed)
+        if settings.end_image is None:
+            vf = build_filter(camera, settings.width, settings.height, f, n, intensity=settings.intensity,
+                              seed=settings.seed)
+            graph: list[Any] = ["-i", src, "-vf", vf]
+        else:
+            end = ctx.tmp_dir / "end.png"
+            try:
+                fitted = fit(settings.end_image, settings.width, settings.height, SUPERSAMPLE)
+            except SourceInvalid:
+                raise SourceInvalid("end_source_too_small", "The end image is too small for this aspect.") from None
+            fitted.save(end, format="PNG")
+            fc = build_graph(camera, settings.width, settings.height, f, n, intensity=settings.intensity,
+                             seed=settings.seed)
+            graph = ["-i", src, "-i", end, "-filter_complex", fc, "-map", "[v]"]
         args: list[Any] = [
-            "-i", src,
-            "-vf", vf,
+            *graph,
             "-frames:v", n, "-r", f,
             *encoder_args(self._encoder, f),
             "-movflags", "+faststart", "-an", "-map_metadata", "-1",
