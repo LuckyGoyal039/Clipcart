@@ -43,6 +43,13 @@
       "when": 1796722513156,
       "tag": "0005_worker_heartbeats",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796796472859,
+      "tag": "0007_videos",
+      "breakpoints": true
     }
   ]
 }

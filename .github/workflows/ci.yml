@@ -131,6 +131,16 @@ jobs:
         run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}\\venv" >> "$GITHUB_ENV"
       - name: Sync workspace venv (frozen lock, CPU torch)
         run: uv sync --frozen
+      - name: Install a pinned ffmpeg for the video tests (sha256-checked; no third-party action)
+        # gyan.dev 7.1 essentials build (libx264 + zoompan). CLIPCART_REQUIRE_FFMPEG=1 turns the `ffmpeg` marker's
+        # skip into a failure, so the video tests can never silently stop running on CI.
+        run: |
+          ZIP="$(cygpath -u "$RUNNER_TEMP")/ffmpeg.zip"
+          curl -fsSL --retry 3 -o "$ZIP" https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip
+          echo "fa7d4d7e795db0e2503f49f105f46ed5852386f0cfdd819899be3b65ebde24fc  $ZIP" | sha256sum -c -
+          unzip -q "$ZIP" -d "$(cygpath -u "$RUNNER_TEMP")/ffmpeg"
+          cygpath -w "$(cygpath -u "$RUNNER_TEMP")/ffmpeg/ffmpeg-7.1-essentials_build/bin" >> "$GITHUB_PATH"
+          echo "CLIPCART_REQUIRE_FFMPEG=1" >> "$GITHUB_ENV"
       - name: Tests, workspace (offline tier T0 + T1)
         if: matrix.suite == 'workspace'
         run: uv run --frozen --no-sync pytest --timeout=180 --durations=15 --junitxml=../test-reports/workspace.xml

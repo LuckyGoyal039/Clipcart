@@ -75,3 +75,26 @@ config error, 6 a step failed (see the `sweep` log line).
 | badge "Paused" for a long time | the bench (or something else) holds the GPU lock | let it finish, or stop it |
 | badge "offline" but the task runs | the worker is still loading models, or the heartbeat table is missing | wait a minute; apply the migration |
 | "another supervisor is already running" | the task started twice | nothing: the second one exits by itself |
+
+## 6. Videos (V2)
+
+Videos are switched on in the web app by `VIDEO_ENABLED=true` (unset = off: POST /api/v1/videos answers 503
+`VIDEO_DISABLED`, the app hides the Animate buttons and the Animate page says "Videos are turned off"; existing videos
+stay readable, cancellable and deletable). Put it in the env file the web app reads (or the Vercel env). The worker needs no flag: its default
+types are `generate,analyze_photos,generate_video`.
+
+- **ffmpeg** must be on PATH (or set `CLIPCART_FFMPEG` / `CLIPCART_FFPROBE`), with libx264 and zoompan
+  (`winget install Gyan.FFmpeg`). Without it the default worker logs `video_disabled` once and keeps making images;
+  queued videos then fail after 30 minutes with "No video worker picked this up" (not counted against the limit).
+- **A video-only worker** beside the GPU worker or the bench (the placeholder needs no GPU and no GPU lock):
+
+  ```powershell
+  uv run --frozen --no-sync clipcart-local-worker --types generate_video
+  ```
+
+  With an explicit `--types generate_video`, a missing ffmpeg is exit 3 (config error).
+- **Engine:** `CLIPCART_VIDEO_ENGINE=kenburns` (the default) or `--video-engine NAME`. Leftover temp folders from a
+  crash mid-encode (`%LOCALAPPDATA%\clipcart\video-tmp\*`) older than a day are removed at startup.
+- **Rollout:** a worker started from a checkout without V2 code never claims `generate_video`; update the checkout the
+  auto-start task runs from (`-VenvPath`), or videos time out after 30 minutes.
+- **Egress:** a clip is about 0.2-3 MB; grids load only the 256 px poster. Add videos to the weekly egress check.

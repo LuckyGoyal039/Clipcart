@@ -70,7 +70,7 @@ test("private responses are never cacheable by shared caches", async () => {
   expect(ws).toContain("private");
 });
 
-test("forged list cursors are 422, never a 500", async () => {
+test("forged list cursors are 422, never a 500", async ({ playwright }) => {
   const cur = (t: string) => Buffer.from(JSON.stringify({ t, id: "00000000-0000-4000-8000-000000000000" })).toString("base64url");
   for (const t of ["0000-01-01T00:00:00Z", "+275760-09-13T00:00:00Z", "-000001-01-01T00:00:00.000Z", "1 Jan 2020", "1969-12-31T23:59:59.999Z", "2026-02-31T00:00:00.000Z"]) {
     for (const path of ["/api/v1/generations", "/api/v1/characters"]) {
@@ -79,13 +79,15 @@ test("forged list cursors are 422, never a 500", async () => {
       expect(body.errors).toEqual([{ path: "cursor", message: "Invalid cursor" }]);
     }
   }
-  // A real cursor still pages.
-  for (let i = 0; i < 2; i++) await newCharacter(a, `Page ${i}`);
-  const first = await (await a.ctx.get("/api/v1/characters?limit=1")).json();
+  // A real cursor still pages (its own user: a holds 5 characters by now, the per-user limit).
+  const p = await signUp(playwright, "web-page");
+  for (let i = 0; i < 2; i++) await newCharacter(p, `Page ${i}`);
+  const first = await (await p.ctx.get("/api/v1/characters?limit=1")).json();
   expect(first.nextCursor).toEqual(expect.any(String));
-  const next = await a.ctx.get(`/api/v1/characters?limit=1&cursor=${first.nextCursor}`);
+  const next = await p.ctx.get(`/api/v1/characters?limit=1&cursor=${first.nextCursor}`);
   expect(next.status()).toBe(200);
   expect((await next.json()).data[0].id).not.toBe(first.data[0].id);
+  await p.ctx.dispose();
 });
 
 test("error bodies are problem+json with a request id and no internals", async ({ playwright }) => {

@@ -244,7 +244,9 @@ class MemPg(QueueOps):
         if j and j["status"] == "running" and j["locked_by"] == self.worker_id:
             j.update(status="done", result={"skipped": why})
 
-    def release(self, job, generation_id) -> None:
+    def release(self, job, generation_id=None) -> None:
+        if generation_id is None and job.get("type", "generate") == "generate":
+            generation_id = (job.get("payload") or {}).get("generationId")
         with self.conn.transaction():
             j = self.db.jobs.get(str(job["id"]))
             if j and j["status"] == "running" and j["locked_by"] == self.worker_id:

@@ -45,6 +45,10 @@ class StepRepo:
         self._f("heartbeats", apply)
         return 0
 
+    def reset_stuck_videos(self, apply: bool):
+        self._f("stuck_videos", apply)
+        return []
+
 
 def run(rec: dict[str, Any], *, fail: dict[str, Exception] | None = None, connect=None, **kw: Any) -> S.SweepResult:
     return S.sweep(connect or (lambda: object()), object(), me="me:1",
@@ -55,7 +59,7 @@ def run(rec: dict[str, Any], *, fail: dict[str, Exception] | None = None, connec
 def test_every_failing_step_still_runs_the_next_and_exit_6():
     rec: dict[str, Any] = {}
     res = run(rec, fail={"stuck": RuntimeError("x"), "pending_uploads": OSError("y")}, apply=True)
-    assert [c[0] for c in rec["calls"]] == ["stuck", "overdue", "pending_uploads", "heartbeats"]
+    assert [c[0] for c in rec["calls"]] == ["stuck", "overdue", "pending_uploads", "heartbeats", "stuck_videos"]
     assert set(res.errors) == {"stuck", "pending_uploads"} and res.exit_code == 6
     assert res.counts["overdue"] == 1
 
@@ -70,8 +74,8 @@ def test_each_step_uses_its_own_connection_and_closes_it():
         return c
 
     run(rec, connect=connect, fail={"overdue": RuntimeError("boom")}, apply=True)
-    assert len(conns) == 4 and len(set(map(id, conns))) == 4
-    assert rec["closed"] == 4  # closed even for the step that raised
+    assert len(conns) == 5 and len(set(map(id, conns))) == 5
+    assert rec["closed"] == 5  # closed even for the step that raised
 
 
 def test_connect_failure_for_one_step_does_not_skip_the_others():
@@ -86,13 +90,13 @@ def test_connect_failure_for_one_step_does_not_skip_the_others():
 
     res = run(rec, connect=connect, apply=True)
     assert "stuck" in res.errors
-    assert [c[0] for c in rec["calls"]] == ["overdue", "pending_uploads", "heartbeats"]
+    assert [c[0] for c in rec["calls"]] == ["overdue", "pending_uploads", "heartbeats", "stuck_videos"]
 
 
 def test_dry_run_passes_apply_false_to_every_step():
     rec: dict[str, Any] = {}
     run(rec)  # default apply=False
-    assert all(a is False for _, a in rec["calls"]) and len(rec["calls"]) == 4
+    assert all(a is False for _, a in rec["calls"]) and len(rec["calls"]) == 5
 
 
 def test_default_steps_exclude_orphans_and_unknown_step_is_an_error():
@@ -399,7 +403,7 @@ def test_cli_delete_without_apply_is_still_dry(cli):
 
 def test_cli_groups(cli):
     S.main(["jobs", "--apply"])
-    assert tuple(cli["steps"]) == ("stuck", "overdue") and cli["apply"] is True
+    assert tuple(cli["steps"]) == ("stuck", "overdue", "stuck_videos") and cli["apply"] is True
     S.main(["uploads"])
     assert tuple(cli["steps"]) == ("pending_uploads",)
 
