@@ -3,7 +3,7 @@
  *
  * The Python GPU worker reads and writes generations, generation_images, jobs and
  * character_photos with raw SQL, so column names and CHECK constraints are part of a contract.
- * loras (M4) is created by migration 0006_loras.
+ * loras (M4) is created by migration 0009_loras.
  * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
  */
 import { sql } from "drizzle-orm";

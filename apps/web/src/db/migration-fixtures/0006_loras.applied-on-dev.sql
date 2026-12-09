@@ -1,3 +1,6 @@
+-- Test fixture, NOT a migration (drizzle reads only migrations/meta/_journal.json).
+-- The exact SQL of the old 0006_loras (commit b2299c2) that the shared dev DB applied on 2026-12-08.
+-- migration-0009-loras.test.ts replays it to rebuild the dev DB state and proves 0009_loras applies on top.
 -- M4 LoRA (track H). Additive only: a new table, a new FK on the always-NULL generations.lora_id, three indexes.
 -- Numbered 0006 and dated after track C's 0004_eval_tables and track I's 0005_worker_heartbeats (both already
 -- applied to the shared dev DB), so drizzle applies it there and skips nothing. Its snapshot still chains on

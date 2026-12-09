@@ -117,7 +117,7 @@ CREATE TABLE loras (
   started_at    timestamptz,
   completed_at  timestamptz,
   updated_at    timestamptz NOT NULL DEFAULT now(),
-  -- M4 (migration 0006_loras): CHECKs on preset/status, trigger_word ~ '^[a-z]{3,12}$', total_steps 1..1500,
+  -- M4 (migration 0009_loras, idempotent): CHECKs on preset/status, trigger_word ~ '^[a-z]{3,12}$', total_steps 1..1500,
   -- 0 <= step <= total_steps, ready => volume_path set, 1..20 photo_ids
   UNIQUE (character_id, idempotency_key)
 );
@@ -328,6 +328,22 @@ claim never takes a second analyze job for a character while one runs. Code:
   analyze claims are serialized by an advisory lock; re-analyze takes a per-user lock for the cap
   of 3; a crashed worker's final failure puts its photos back to `uploaded` with an error.
 - Thresholds are versioned (`ANALYZER_VERSION`); a new version re-analyses every photo.
+
+### Migration order (drizzle)
+
+- The drizzle migrator ignores `idx` and file names. It reads the newest `created_at` in
+  `drizzle.__drizzle_migrations` and applies only journal entries whose `when` is greater. An entry dated before a
+  migration a DB already applied is skipped there forever, with no error.
+- Rule: branches that add migrations in parallel each date theirs after every `when` already in `dev` and already
+  applied on the shared dev DB. Whoever merges LAST renumbers: new number after the last one in `dev`, new `when`
+  after every known `when`, snapshot `prevId` set to the latest snapshot in `dev`, and SQL made idempotent
+  (`CREATE ... IF NOT EXISTS`, constraints / FKs / triggers added inside `DO` blocks that check `pg_constraint` /
+  `pg_trigger` first) when any DB may already have the old version.
+- Example: the LoRA migration was `0006_loras` (when 1796729808587) and the dev DB applied it. `0007_videos`
+  (1796796472859, also on the dev DB) and maybe `0008_talking` (1796810000000) come from other branches, so it is
+  now `0009_loras` (when 1796840000000, idempotent). On the dev DB it runs once more and changes nothing; on a fresh
+  or prod DB it creates everything. `src/db/migrations-journal.test.ts` checks the order and the guards;
+  `src/db/migration-0009-loras.test.ts` (opt-in, a throwaway local Postgres) proves both paths with the real migrator.
 
 ## 4. API
 
