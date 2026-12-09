@@ -1,0 +1,2957 @@
+{
+  "analyzerVersion": "a1",
+  "set": "subjects-v1",
+  "subjects": [
+    {
+      "ceiling": 0.798,
+      "code": "S01",
+      "consentScope": "public-images",
+      "descriptor": "a woman in her 30s with short curly black hair",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.7424,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.798,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 31.4,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.7037,
+              "holdout": "dcf6fdf8656a2898a2165eec361aa0c7",
+              "pixelCorr": -0.0321,
+              "renderId": "sdxl-ipa:7000010",
+              "sameRender": false
+            },
+            {
+              "cos": 0.7263,
+              "holdout": "57c0bd771d7331d9e57d79252786680d",
+              "pixelCorr": -0.0198,
+              "renderId": "sdxl-ipa:7000120",
+              "sameRender": false
+            },
+            {
+              "cos": 0.7103,
+              "holdout": "fb2b388964ef395770421c136e3f3f15",
+              "pixelCorr": -0.1756,
+              "renderId": "sdxl-ipa:7000130",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7000020"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 14,
+          "replaced": [],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S01/dcf6fdf8656a2898.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 6.8,
+            "roll": -14.9,
+            "yaw": -16.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000010,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000010",
+          "role": "holdout",
+          "sha256": "dcf6fdf8656a2898a2165eec361aa0c76e959c58684cf8b77144f34fd4ea93d9",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/45e53808ce9fa49c.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": 10.0,
+            "roll": -2.5,
+            "yaw": 15.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7000020,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000020",
+          "role": "train",
+          "sha256": "45e53808ce9fa49c4bd026ae012990a331cc5a59db4531a135d6ec064b65c748",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/1a78163fb2d45ca5.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 11.7,
+            "roll": -1.3,
+            "yaw": -15.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000030,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000030",
+          "role": "train",
+          "sha256": "1a78163fb2d45ca585b07d54be6bbb6238c63b8b2c96c0da0947ad241ef4c3ee",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/12dfe699944893f8.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 4.3,
+            "roll": -5.2,
+            "yaw": -20.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7000040,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000040",
+          "role": "train",
+          "sha256": "12dfe699944893f8b1a29fba19be07fa1071f29fd525b062dfd1a6ef2c1bb747",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/431268060082737b.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 6.5,
+            "roll": 0.1,
+            "yaw": 15.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000050,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000050",
+          "role": "train",
+          "sha256": "431268060082737b06a0a2d3ae00b4bdffb8198d7c6e5d72ea2fc0464fd49ab1",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/09edab34390ebb06.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 13.9,
+            "roll": -11.3,
+            "yaw": 12.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000060,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000060",
+          "role": "train",
+          "sha256": "09edab34390ebb062b1e662ba1707b6d7c233be862c1a43412969940e7b6dc5e",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/c58943b3796d0fcd.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 8.8,
+            "roll": 5.6,
+            "yaw": 17.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000070,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000070",
+          "role": "train",
+          "sha256": "c58943b3796d0fcd02468fdde1742a170d146a9b1b27e5600501db745b282004",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/b89ab79ef715e7fb.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 9.1,
+            "roll": 11.2,
+            "yaw": 17.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000080,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000080",
+          "role": "train",
+          "sha256": "b89ab79ef715e7fb4182b8d4c7f8442ddb5d11e940e1c0d5aefdcb8998d17d43",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/3787ceaa35e258a7.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 6.8,
+            "roll": -11.1,
+            "yaw": -19.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7000090,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000090",
+          "role": "train",
+          "sha256": "3787ceaa35e258a758904cb62d462d6b457309272c323055a6ca137ed477bf3a",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/674c9e9f25d6c583.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 2.8,
+            "roll": -6.4,
+            "yaw": -14.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000100,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000100",
+          "role": "train",
+          "sha256": "674c9e9f25d6c583713061de4326719ea2ba6ecdc74cf5e065180304137c0dac",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/cfeef4c3806164a7.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 10.5,
+            "roll": 14.0,
+            "yaw": -15.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000110,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000110",
+          "role": "train",
+          "sha256": "cfeef4c3806164a7df9f59260873974cfd8edff310f2d465e6a888df5fcd6507",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/57c0bd771d7331d9.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 12.3,
+            "roll": -27.5,
+            "yaw": 2.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000120,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000120",
+          "role": "holdout",
+          "sha256": "57c0bd771d7331d9e57d79252786680d45709b6f216b06c69933d92b3e961909",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/fb2b388964ef3957.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 6.5,
+            "roll": -9.9,
+            "yaw": 12.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000130,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000130",
+          "role": "holdout",
+          "sha256": "fb2b388964ef395770421c136e3f3f15fc54f95e275c4841276e26f567ac2028",
+          "status": "accepted"
+        },
+        {
+          "file": "S01/01dfe8bc78203bfa.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 2.9,
+            "roll": -13.0,
+            "yaw": -22.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 30s with short curly black hair, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7000140,
+            "seedFaceSeed": 7000000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7000140",
+          "role": "train",
+          "sha256": "01dfe8bc78203bfa32b38d42fb153694f49e1d236ddf77282c88cf1b7bf37db4",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "d0f589e16228845f040d629c52e3a936b0625625986fe19b44a6f5ec39f28bce",
+        "seedFaceSeed": 7000000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "534286e5bbd874f6b72bd393e059efc9085d64846e1e334075bac48441a74a15",
+      "status": "accepted"
+    },
+    {
+      "ceiling": 0.8209,
+      "code": "S02",
+      "consentScope": "public-images",
+      "descriptor": "a man in his 40s with ginger hair and a short beard",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.7552,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.8209,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 25.3,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.7247,
+              "holdout": "b5d41b9dab3e99dad27a397e39aa9f94",
+              "pixelCorr": 0.3111,
+              "renderId": "sdxl-ipa:7001060",
+              "sameRender": false
+            },
+            {
+              "cos": 0.7508,
+              "holdout": "6fa32dfe2f24489126db9240559d52ab",
+              "pixelCorr": 0.1712,
+              "renderId": "sdxl-ipa:7001080",
+              "sameRender": false
+            },
+            {
+              "cos": 0.7544,
+              "holdout": "71ba599c696c63f47d44ea6adef8e1fd",
+              "pixelCorr": 0.1918,
+              "renderId": "sdxl-ipa:7001090",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7001130"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 14,
+          "replaced": [],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S02/f7fe53364e5ceac0.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -4.2,
+            "roll": -7.0,
+            "yaw": -10.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001010,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001010",
+          "role": "train",
+          "sha256": "f7fe53364e5ceac0826bf95481e53efd7d114559a255054630a475b5df72beb5",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/34c2b701cb9db6ca.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.8,
+            "roll": -7.8,
+            "yaw": -11.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7001020,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001020",
+          "role": "train",
+          "sha256": "34c2b701cb9db6ca694ae669d7de9ec1cdd9576ea13eee361508d9cdb4b0ba12",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/11f3574f26fe50fa.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -1.0,
+            "roll": 10.8,
+            "yaw": 20.7
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001030,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001030",
+          "role": "train",
+          "sha256": "11f3574f26fe50fabfce1ddaff4c3b290ac62f9981656da5b4156bcd3ae332dc",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/35ba42d89d7842b8.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.7,
+            "roll": 11.9,
+            "yaw": -7.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7001040,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001040",
+          "role": "train",
+          "sha256": "35ba42d89d7842b8e200c0f07af09bcdb21cd438538e3c655ebb1f2c95462c80",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/40a9d00faa884d80.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.9,
+            "roll": -9.0,
+            "yaw": -10.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001050,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001050",
+          "role": "train",
+          "sha256": "40a9d00faa884d80092d27ac4db70cb792b310f4d9d09d3ea27f769367925c9c",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/b5d41b9dab3e99da.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 0.6,
+            "roll": -12.3,
+            "yaw": -3.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001060,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001060",
+          "role": "holdout",
+          "sha256": "b5d41b9dab3e99dad27a397e39aa9f9477c99c2baba5bff735bc58d2c19f232c",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/a5f1119a01f33e96.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -6.5,
+            "roll": 35.7,
+            "yaw": -4.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001070,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001070",
+          "role": "train",
+          "sha256": "a5f1119a01f33e96d0bd85ca75012c5a79e2d0b0ef4e8583a2567a9b1f940f5d",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/6fa32dfe2f244891.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 0.4,
+            "roll": -2.5,
+            "yaw": 14.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001080,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001080",
+          "role": "holdout",
+          "sha256": "6fa32dfe2f24489126db9240559d52ab496e814fa89ccb42bf3871eb336f088d",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/71ba599c696c63f4.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.5,
+            "roll": -3.8,
+            "yaw": -13.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7001090,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001090",
+          "role": "holdout",
+          "sha256": "71ba599c696c63f47d44ea6adef8e1fd751fc614b63b4d7d743546f25c87f4eb",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/a49d70ddee97d09b.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -5.0,
+            "roll": -9.4,
+            "yaw": -7.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001100,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001100",
+          "role": "train",
+          "sha256": "a49d70ddee97d09b9e4bdaa2f109d28040e64d832f9811114875c1a30e54f509",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/efec99807734f2a7.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.0,
+            "roll": 6.1,
+            "yaw": 15.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001110,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001110",
+          "role": "train",
+          "sha256": "efec99807734f2a70a613c83ced4d6aeb4a6c9a03a8074b949f3311fa0042a82",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/55c1ffbb048f43ca.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.6,
+            "roll": -7.5,
+            "yaw": 21.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001120,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001120",
+          "role": "train",
+          "sha256": "55c1ffbb048f43ca2b9691edd25cc4d643409065a886847da742a4897583e8a1",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/4e38a45d007e60a4.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": 0.8,
+            "roll": -1.9,
+            "yaw": -10.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001130,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001130",
+          "role": "train",
+          "sha256": "4e38a45d007e60a4b9edaae3bc39f9959f613a5608689ca26996736a05629874",
+          "status": "accepted"
+        },
+        {
+          "file": "S02/f5dc725b1589ff8e.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -3.9,
+            "roll": -13.4,
+            "yaw": -10.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 40s with ginger hair and a short beard, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7001140,
+            "seedFaceSeed": 7001000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7001140",
+          "role": "train",
+          "sha256": "f5dc725b1589ff8ee5537f99d89616196783c05963e7fce363eea46cf1595fe3",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "62273be192f94eca36c74a80d5544cd528a272456186831c4a033b1ba1df0272",
+        "seedFaceSeed": 7001000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "c3d6636b9d73c1d64abd63de77325a8dde6e7799468a56c4653f240413078543",
+      "status": "accepted"
+    },
+    {
+      "ceiling": 0.8281,
+      "code": "S05",
+      "consentScope": "public-images",
+      "descriptor": "a woman in her 40s with long dark hair",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.7022,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.8281,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 17.8,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.7722,
+              "holdout": "3da0d67f22759ec102215c0b9ab0973a",
+              "pixelCorr": 0.1423,
+              "renderId": "sdxl-ipa:7004070",
+              "sameRender": false
+            },
+            {
+              "cos": 0.7811,
+              "holdout": "716e127aa2fc9050e5f6ac357831174b",
+              "pixelCorr": 0.3396,
+              "renderId": "sdxl-ipa:7004090",
+              "sameRender": false
+            },
+            {
+              "cos": 0.6724,
+              "holdout": "7a908282974a86bf99895d7adffe0953",
+              "pixelCorr": 0.1512,
+              "renderId": "sdxl-ipa:7004140",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7004110"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 14,
+          "replaced": [],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S05/8183094ad10d3e58.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.3,
+            "roll": -8.0,
+            "yaw": -45.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004010,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004010",
+          "role": "train",
+          "sha256": "8183094ad10d3e58f32864b4acdc2a35176dd5eb1a4f3bb95fc9ea17139bf961",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/ec58de668b468204.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.5,
+            "roll": 18.0,
+            "yaw": 39.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7004020,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004020",
+          "role": "train",
+          "sha256": "ec58de668b4682049cfc29c4f4b279e279dbc6611c5b07c3743bd912434aabfd",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/c23f8cedbd44024d.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 5.5,
+            "roll": 18.9,
+            "yaw": 39.5
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004030,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004030",
+          "role": "train",
+          "sha256": "c23f8cedbd44024d81846945bb18e2bc2ac1080f2e458dc1c02689c89acd68d0",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/d3c988e2a26dcca6.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 0.5,
+            "roll": -4.2,
+            "yaw": -51.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7004040,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004040",
+          "role": "train",
+          "sha256": "d3c988e2a26dcca655c1b4d2f690921bfbe7ab3a1371814ee8053a5769bea7f6",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/d047018f6c144bbe.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 1.3,
+            "roll": -28.8,
+            "yaw": -38.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004050,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004050",
+          "role": "train",
+          "sha256": "d047018f6c144bbe7fed239aaac311819bf4a7871d49325c47f6cb305977daae",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/01d40c218ace00a6.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 5.7,
+            "roll": 9.9,
+            "yaw": 45.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004060,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004060",
+          "role": "train",
+          "sha256": "01d40c218ace00a6d0bcdcb76ae936bee7650cd4d17a4603eb839ce5600dfe4d",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/3da0d67f22759ec1.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 2.5,
+            "roll": -3.1,
+            "yaw": -45.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004070,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004070",
+          "role": "holdout",
+          "sha256": "3da0d67f22759ec102215c0b9ab0973a2b91d859e6da2c9f097f7958dad990b2",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/74642040c9ae70ff.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 1.5,
+            "roll": -10.3,
+            "yaw": -60.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004080,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004080",
+          "role": "train",
+          "sha256": "74642040c9ae70ff67d104d612657d327f3e45e7a1da2e571a20b2b6cc2af1e4",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/716e127aa2fc9050.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 1.5,
+            "roll": -9.1,
+            "yaw": -60.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7004090,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004090",
+          "role": "holdout",
+          "sha256": "716e127aa2fc9050e5f6ac357831174b110b585ebb43386abe5017f8997269be",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/2145ed3e58a86616.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -4.9,
+            "roll": -7.7,
+            "yaw": -61.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004100,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004100",
+          "role": "train",
+          "sha256": "2145ed3e58a86616814dfb6fbb0f7d75027991406f6eddf7787f03fd45bd7dcd",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/69f7b9b83b13fa4b.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": 1.9,
+            "roll": -14.9,
+            "yaw": -42.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004110,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004110",
+          "role": "train",
+          "sha256": "69f7b9b83b13fa4b9ef3ddd5ab194ef179899ec8e1f66755c3507c3ed2ec5b6c",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/4fab9cd2f4ef0237.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.3,
+            "roll": -13.7,
+            "yaw": -39.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004120,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004120",
+          "role": "train",
+          "sha256": "4fab9cd2f4ef0237308c283303d49c9ec4a0380c0c66364999142575d072652b",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/8514cfdcc33ed1f0.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 0.9,
+            "roll": -8.6,
+            "yaw": -41.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004130,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004130",
+          "role": "train",
+          "sha256": "8514cfdcc33ed1f0cf2c1fd4f2757133738977802c306586e6cdad283053d21f",
+          "status": "accepted"
+        },
+        {
+          "file": "S05/7a908282974a86bf.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.0,
+            "roll": -23.7,
+            "yaw": -41.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 40s with long dark hair, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7004140,
+            "seedFaceSeed": 7004000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7004140",
+          "role": "holdout",
+          "sha256": "7a908282974a86bf99895d7adffe09535b4569683e4b8fea3dfb7203889e79fa",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "ef8fda23cef296e956b71ec70221bb7c440995238652aa4328df0820d42bf8a5",
+        "seedFaceSeed": 7004000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "9df6179437d5a7f4d58b7640143fb1b33dda3f02e52456fc4552c99a37c02057",
+      "status": "accepted"
+    },
+    {
+      "ceiling": 0.6868,
+      "code": "S08",
+      "consentScope": "public-images",
+      "descriptor": "a man in his 30s with short twists and a full beard",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.6238,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.6868,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 19.7,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.6377,
+              "holdout": "af95a8d29e579028d61059cf5d61641b",
+              "pixelCorr": 0.2015,
+              "renderId": "sdxl-ipa:7007020",
+              "sameRender": false
+            },
+            {
+              "cos": 0.572,
+              "holdout": "bfb3788950b2ce72b3d08da5edfb7903",
+              "pixelCorr": -0.0679,
+              "renderId": "sdxl-ipa:7007080",
+              "sameRender": false
+            },
+            {
+              "cos": 0.5994,
+              "holdout": "bef0c17447beb7d87355a8ce5b3dc3a9",
+              "pixelCorr": 0.1377,
+              "renderId": "sdxl-ipa:7007110",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7007060"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 14,
+          "replaced": [],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S08/cb2e58688f3daac8.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.0,
+            "roll": 2.4,
+            "yaw": -4.7
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007010,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007010",
+          "role": "train",
+          "sha256": "cb2e58688f3daac89029461c270be28c4e9e295615007f15181a16aa74ccdf81",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/af95a8d29e579028.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.7,
+            "roll": 13.8,
+            "yaw": 12.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7007020,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007020",
+          "role": "holdout",
+          "sha256": "af95a8d29e579028d61059cf5d61641b1d2452531a2009846ec0e7b3d3951e6c",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/4e5b3509e0a758cd.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.0,
+            "roll": -2.1,
+            "yaw": -15.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007030,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007030",
+          "role": "train",
+          "sha256": "4e5b3509e0a758cd2c53c7645cbc52fc894b91e6207c961f9bd9073585519654",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/4182da4c95d68912.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.3,
+            "roll": -2.0,
+            "yaw": -32.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7007040,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007040",
+          "role": "train",
+          "sha256": "4182da4c95d68912068f33db1089ae2f3b9b6d064178606ac7aa84dd48405f11",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/b60638d910b1690f.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.2,
+            "roll": -7.9,
+            "yaw": -21.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007050,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007050",
+          "role": "train",
+          "sha256": "b60638d910b1690f23d7f4c778ba02f3ed9a730f136d41f487d5c89c86a5910d",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/761cd5c07cc7e1c9.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": 0.7,
+            "roll": -3.0,
+            "yaw": 1.5
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007060,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007060",
+          "role": "train",
+          "sha256": "761cd5c07cc7e1c9ce0f371b03cfedb655617352cb858083c28814fa248be873",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/ce46cfa3cba8d339.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.7,
+            "roll": -24.3,
+            "yaw": -5.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007070,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007070",
+          "role": "train",
+          "sha256": "ce46cfa3cba8d3395f92a40baf420338b45cdb940180e21457b22e5ecc90603a",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/bfb3788950b2ce72.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 0.5,
+            "roll": 12.1,
+            "yaw": 21.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007080,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007080",
+          "role": "holdout",
+          "sha256": "bfb3788950b2ce72b3d08da5edfb79031d242495c7f222881aeed8c25aa0ff33",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/46d9a2c2f39b86c5.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -5.5,
+            "roll": -5.6,
+            "yaw": -30.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7007090,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007090",
+          "role": "train",
+          "sha256": "46d9a2c2f39b86c51e93db0327e31d5e2fba6a6457868b4c8701d4dd17ced856",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/f299ac846cd24f64.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 5.4,
+            "roll": 8.9,
+            "yaw": -16.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007100,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007100",
+          "role": "train",
+          "sha256": "f299ac846cd24f643b0517ee074eafcbafec7f95c35b9ee2b863f05ee73e1c4e",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/bef0c17447beb7d8.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 1.6,
+            "roll": -3.9,
+            "yaw": -17.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007110,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007110",
+          "role": "holdout",
+          "sha256": "bef0c17447beb7d87355a8ce5b3dc3a9884586c5a6b066e5fc911c3a4614f1f2",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/9a5e1e3f5e53c360.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -1.8,
+            "roll": 17.5,
+            "yaw": 20.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007120,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007120",
+          "role": "train",
+          "sha256": "9a5e1e3f5e53c360904c6d54e5210ff2fffbe6a6f14597fac99168ce38720a98",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/4cfe07073d5b4145.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -5.8,
+            "roll": -7.8,
+            "yaw": -1.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007130,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007130",
+          "role": "train",
+          "sha256": "4cfe07073d5b4145353c3129c2c871d3ab0ccdbdd7631d2f68968310c22c8877",
+          "status": "accepted"
+        },
+        {
+          "file": "S08/e581c45d3241f58d.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -4.4,
+            "roll": 5.9,
+            "yaw": -29.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 30s with short twists and a full beard, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7007140,
+            "seedFaceSeed": 7007000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7007140",
+          "role": "train",
+          "sha256": "e581c45d3241f58dc4763cafd78fbbb98532c24401a9691a390db69f5e9517b7",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "d00c78f97a240b04ac6eab137ebdfdcd5433e8f1623cbfb65f0846a5472570f5",
+        "seedFaceSeed": 7007000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "b1753877eb6b77b12fee2e9c710041f2dc83dcc32e4a8388bb4469214b47bdcf",
+      "status": "accepted"
+    },
+    {
+      "ceiling": 0.8313,
+      "code": "S09",
+      "consentScope": "public-images",
+      "descriptor": "a woman in her 50s with wavy black and grey hair",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.7476,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.8313,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 16.0,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.7492,
+              "holdout": "f0a1e03ce0ff72911d2a94e0d467b89e",
+              "pixelCorr": 0.1912,
+              "renderId": "sdxl-ipa:7008020",
+              "sameRender": false
+            },
+            {
+              "cos": 0.771,
+              "holdout": "104c866927ae26a1f0e3f8fa521c5e47",
+              "pixelCorr": -0.0673,
+              "renderId": "sdxl-ipa:7008090",
+              "sameRender": false
+            },
+            {
+              "cos": 0.7688,
+              "holdout": "74bde634e68ddad9d2a1938271ff6cac",
+              "pixelCorr": -0.102,
+              "renderId": "sdxl-ipa:7008100",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7008140"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 14,
+          "replaced": [],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S09/aba76e8ad23351c1.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 17.6,
+            "roll": -10.0,
+            "yaw": -15.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008010,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008010",
+          "role": "train",
+          "sha256": "aba76e8ad23351c12fe70e6cb842603d376b5d6be049e8f817eb2ad5e49a3653",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/f0a1e03ce0ff7291.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 17.8,
+            "roll": 11.1,
+            "yaw": 3.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7008020,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008020",
+          "role": "holdout",
+          "sha256": "f0a1e03ce0ff72911d2a94e0d467b89ec83677b0f1780fe7c1568399a3fe74c0",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/0d8877600dcfe3df.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 18.2,
+            "roll": 3.5,
+            "yaw": 1.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008030,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008030",
+          "role": "train",
+          "sha256": "0d8877600dcfe3df051997bf180d78383d917e6a4a690c34afc33b5886c4537e",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/6b3211261a903b98.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 14.0,
+            "roll": 16.3,
+            "yaw": 16.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7008040,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008040",
+          "role": "train",
+          "sha256": "6b3211261a903b98bd99cf51ec3e0ff02e3aaf473568d49f9a6bb90c99356ca1",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/e8ce0fab8f0d42ae.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 15.1,
+            "roll": -9.0,
+            "yaw": -16.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008050,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008050",
+          "role": "train",
+          "sha256": "e8ce0fab8f0d42ae2f58533de9dcee22d2557c2a1868bf235064e400550b123a",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/67b23a87abff2975.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 15.3,
+            "roll": -3.2,
+            "yaw": -5.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008060,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008060",
+          "role": "train",
+          "sha256": "67b23a87abff2975c102d2b6d6d226c244d529994dc3ee09f79e10646a929035",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/6fb24cc0dc2ebee9.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 15.8,
+            "roll": -6.8,
+            "yaw": -16.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008070,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008070",
+          "role": "train",
+          "sha256": "6fb24cc0dc2ebee97baf4cde9b5776a4727d6858af1f1ee148f5cf1b31102e3e",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/b9506b12154f05ba.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 17.0,
+            "roll": 3.8,
+            "yaw": 9.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008080,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008080",
+          "role": "train",
+          "sha256": "b9506b12154f05ba844c5e6690e645ee7fee003ee53b6e5a3be2553824ff82da",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/104c866927ae26a1.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 18.6,
+            "roll": -4.2,
+            "yaw": -14.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7008090,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008090",
+          "role": "holdout",
+          "sha256": "104c866927ae26a1f0e3f8fa521c5e47c489e214796ab274bb7b98ce570d961c",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/74bde634e68ddad9.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 15.0,
+            "roll": -1.5,
+            "yaw": -7.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008100,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008100",
+          "role": "holdout",
+          "sha256": "74bde634e68ddad9d2a1938271ff6cac74a05785c489e4c72b0e1a9bcf82c6cb",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/ff726c732b9c4fd4.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 18.6,
+            "roll": 9.7,
+            "yaw": 12.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008110,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008110",
+          "role": "train",
+          "sha256": "ff726c732b9c4fd408ecf4b5f1047bccb865cf40f503d58f09b383453da5ea8a",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/3eaceb89d9e3c01e.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 11.7,
+            "roll": 6.1,
+            "yaw": 14.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008120,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008120",
+          "role": "train",
+          "sha256": "3eaceb89d9e3c01ea4a403bd82ac952d37081f4f87dabaa86506fc6936bde714",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/4e9abbb3f75620cf.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 16.5,
+            "roll": 3.4,
+            "yaw": 0.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008130,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008130",
+          "role": "train",
+          "sha256": "4e9abbb3f75620cfc99f7dd8279b42ff317e7331a5ac561e150dded39ce7cb6c",
+          "status": "accepted"
+        },
+        {
+          "file": "S09/536c4cd9a0f996c8.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": 15.6,
+            "roll": -10.2,
+            "yaw": 1.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a woman in her 50s with wavy black and grey hair, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7008140,
+            "seedFaceSeed": 7008000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7008140",
+          "role": "train",
+          "sha256": "536c4cd9a0f996c822170b279a037b09379fa97b4b87513006b2c3361453c66a",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "1a29f3d4b0517e1ea178137ea546913bb70e73a12671a984ebeaa570020e93d2",
+        "seedFaceSeed": 7008000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "4d0ea61d135925b38b93029608d30f82e838c76cf867e1190d49c55a38bd4c1a",
+      "status": "accepted"
+    },
+    {
+      "ceiling": 0.7599,
+      "code": "S10",
+      "consentScope": "public-images",
+      "descriptor": "a man in his 50s with short side-parted hair",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.4981,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.7599,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 15.5,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.6683,
+              "holdout": "64dbd8c7dd20fd8e51d067a9c4c3ade7",
+              "pixelCorr": -0.2279,
+              "renderId": "sdxl-ipa:7009010",
+              "sameRender": false
+            },
+            {
+              "cos": 0.6904,
+              "holdout": "286c35dc4f19a4e50eb161551e249cc8",
+              "pixelCorr": 0.0959,
+              "renderId": "sdxl-ipa:7009040",
+              "sameRender": false
+            },
+            {
+              "cos": 0.6437,
+              "holdout": "60113aba448457a8905e35c04f2947be",
+              "pixelCorr": 0.059,
+              "renderId": "sdxl-ipa:7009050",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7009080"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 14,
+          "replaced": [],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S10/64dbd8c7dd20fd8e.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.0,
+            "roll": -7.9,
+            "yaw": -12.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009010,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009010",
+          "role": "holdout",
+          "sha256": "64dbd8c7dd20fd8e51d067a9c4c3ade74296ec167f63623082ec29f34a470329",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/c87d1cb9f140bf74.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.0,
+            "roll": 15.4,
+            "yaw": 9.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7009020,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009020",
+          "role": "train",
+          "sha256": "c87d1cb9f140bf74d42e208ef63c5048d8babaa1b56a5d31749b1a1bc34c67ff",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/f9ff01884bba6724.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 2.2,
+            "roll": 4.4,
+            "yaw": -11.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009030,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009030",
+          "role": "train",
+          "sha256": "f9ff01884bba6724a88c8ffb104c60a4e9eb16dedc7205cac4efbcf668ab888d",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/286c35dc4f19a4e5.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 0.9,
+            "roll": -14.1,
+            "yaw": 4.5
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7009040,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009040",
+          "role": "holdout",
+          "sha256": "286c35dc4f19a4e50eb161551e249cc8d003b6aef75ac4ad8e7ca59d8f625bc1",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/60113aba448457a8.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.8,
+            "roll": -14.1,
+            "yaw": -11.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009050,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009050",
+          "role": "holdout",
+          "sha256": "60113aba448457a8905e35c04f2947be8f7c0a0497e22a704c207814c1a523f2",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/c7875d5493a742cb.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -2.3,
+            "roll": -11.5,
+            "yaw": -8.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009060,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009060",
+          "role": "train",
+          "sha256": "c7875d5493a742cb86ae98e2f04c3754b09f07d1ec561d701ce42514a99402e8",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/94eb80457e082695.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -3.8,
+            "roll": -2.5,
+            "yaw": -8.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009070,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009070",
+          "role": "train",
+          "sha256": "94eb80457e08269510212caa9d44a9a635ef31796d8efc6dc1c044b6b8b8c917",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/784d5c980760180e.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": -0.5,
+            "roll": -5.6,
+            "yaw": 3.5
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009080,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009080",
+          "role": "train",
+          "sha256": "784d5c980760180e5e7c5e314b32b51137e3450a0a09a1740806f887469baf83",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/945854b6c6c1abeb.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 10.0,
+            "roll": 19.6,
+            "yaw": 1.0
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7009090,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009090",
+          "role": "train",
+          "sha256": "945854b6c6c1abebf37d3c3d12d72bb4707deb83489dae7107c2c6461476f2dc",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/c89fb58494867cf9.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 1.5,
+            "roll": -6.6,
+            "yaw": 2.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009100,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009100",
+          "role": "train",
+          "sha256": "c89fb58494867cf90b167001763b38e4de3e51c4aa5426b9477ee82df7b6363b",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/2068a8f5398d40bc.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 4.3,
+            "roll": -8.2,
+            "yaw": 9.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009110,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009110",
+          "role": "train",
+          "sha256": "2068a8f5398d40bc8812cad63236f6628ab732d8b149851b95523e2c39b426ec",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/1e823909ea717363.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.2,
+            "roll": -10.0,
+            "yaw": 9.1
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009120,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009120",
+          "role": "train",
+          "sha256": "1e823909ea71736373a924323b940b654f4dd13eba47883038cf7453f8e42b5d",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/154864b7b6c6882e.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -0.5,
+            "roll": -0.5,
+            "yaw": 8.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009130,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009130",
+          "role": "train",
+          "sha256": "154864b7b6c6882e3d5922e9e569ad261ffb2c835940afd8d60bacf1a2370610",
+          "status": "accepted"
+        },
+        {
+          "file": "S10/49ed761c72d582f0.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -1.2,
+            "roll": -12.0,
+            "yaw": -9.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 50s with short side-parted hair, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7009140,
+            "seedFaceSeed": 7009000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7009140",
+          "role": "train",
+          "sha256": "49ed761c72d582f039f40c4a431b90b6d278ab6b4b7153533941e9e4d754ce90",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "7d6a2f07d7ec4c6961cb8f78b005c28efdba0646fec439a37255d6f6de016aff",
+        "seedFaceSeed": 7009000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "f8a23292d74105d5536516fd392742c4ba05374124aaeb2d052781a9894a8e04",
+      "status": "accepted"
+    },
+    {
+      "ceiling": 0.62,
+      "code": "S12",
+      "consentScope": "public-images",
+      "descriptor": "a man in his 60s with thick white hair",
+      "devOnly": false,
+      "gates": {
+        "G1": {
+          "accepted": 14,
+          "differentPerson": 0,
+          "holdouts": 3,
+          "pass": true,
+          "photos": 14
+        },
+        "G2": {
+          "minTrainCos": 0.5048,
+          "pass": true,
+          "share": 1.0
+        },
+        "G3": {
+          "ceiling": 0.62,
+          "pass": true
+        },
+        "G4": {
+          "maxPoseDeltaDeg": 58.1,
+          "pass": true
+        },
+        "H": {
+          "holdouts": [
+            {
+              "cos": 0.4894,
+              "holdout": "3aff6cabbdc9f79c90d2f2a28ef335b6",
+              "pixelCorr": 0.0357,
+              "renderId": "sdxl-ipa:7011020",
+              "sameRender": false
+            },
+            {
+              "cos": 0.4339,
+              "holdout": "3fb38dd2b526bfbc08ec0d966bf3923b",
+              "pixelCorr": -0.0113,
+              "renderId": "sdxl-ipa:7011051",
+              "sameRender": false
+            },
+            {
+              "cos": 0.6131,
+              "holdout": "24cb151c56904c01a69bd87e83e620e9",
+              "pixelCorr": -0.2138,
+              "renderId": "sdxl-ipa:7011140",
+              "sameRender": false
+            }
+          ],
+          "pass": true,
+          "referenceRenderId": "sdxl-ipa:7011100"
+        },
+        "analyzerVersion": "a1",
+        "drift": {
+          "dropped": [],
+          "renders": 16,
+          "replaced": [
+            {
+              "reason": "quality:no_face",
+              "renderId": "sdxl-ipa:7011050",
+              "slot": 4
+            },
+            {
+              "reason": "drift:arcface:0.2768",
+              "renderId": "sdxl-ipa:7011090",
+              "slot": 8
+            }
+          ],
+          "tauSface": 0.619979
+        },
+        "tau": 0.488529
+      },
+      "kind": "synthetic",
+      "photos": [
+        {
+          "file": "S12/ef99cef4f6140a3b.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 5.4,
+            "roll": 1.5,
+            "yaw": -0.5
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, facing the camera, neutral expression, wearing a white t-shirt, plain light grey wall, soft window light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011010,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 0,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011010",
+          "role": "train",
+          "sha256": "ef99cef4f6140a3b66e87f0ffc0c580b60f6181ac5f372910d5f9c9a93694651",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/3aff6cabbdc9f79c.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 12.0,
+            "roll": -0.6,
+            "yaw": 1.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, head turned three-quarters to the left, slight smile, wearing a navy jacket, a city street, overcast daylight, sharp focus",
+            "scale": 0.6,
+            "seed": 7011020,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 1,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011020",
+          "role": "holdout",
+          "sha256": "3aff6cabbdc9f79c90d2f2a28ef335b6a2b15310ccfe1caeb58d0606c0e67c92",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/f6bc2663e91d3a3d.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 1.7,
+            "roll": 6.6,
+            "yaw": 1.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, head turned three-quarters to the right, neutral expression, wearing a green sweater, a living room, warm indoor lamp light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011030,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 2,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011030",
+          "role": "train",
+          "sha256": "f6bc2663e91d3a3d30a41f221eafbfd618438b6f541a45a6ccf58819f621938e",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/54b8596a84f1a1fe.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 4.3,
+            "roll": 9.0,
+            "yaw": 10.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, looking slightly up, smiling, wearing a striped shirt, a park with trees, bright midday sun, sharp focus",
+            "scale": 0.6,
+            "seed": 7011040,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 3,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011040",
+          "role": "train",
+          "sha256": "54b8596a84f1a1fe0c44bbfa80bd9502dd847523a0b3ac73657a1d1b3994b9e9",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/3fb38dd2b526bfbc.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -5.9,
+            "roll": 5.1,
+            "yaw": -55.8
+          },
+          "recipe": {
+            "attempt": 1,
+            "prompt": "photo of a man in his 60s with thick white hair, looking slightly down, serious expression, wearing a black turtleneck, a dark backdrop, studio softbox light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011051,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 4,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011051",
+          "role": "holdout",
+          "sha256": "3fb38dd2b526bfbc08ec0d966bf3923b6cd428c381c7a799aa6d49f1c9b24a13",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/e3c43bdb7979c6c1.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 9.0,
+            "roll": -0.7,
+            "yaw": -9.9
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, facing the camera, relaxed smile, wearing a linen shirt, a beach, golden hour light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011060,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 5,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011060",
+          "role": "train",
+          "sha256": "e3c43bdb7979c6c18134e77994643fd0c115373d888d21f0bdb02a72924d8e36",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/75206a31ff3901bc.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 4.3,
+            "roll": -3.3,
+            "yaw": 6.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, head turned to the left, neutral expression, wearing a blue blouse or shirt, an office, fluorescent office light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011070,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 6,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011070",
+          "role": "train",
+          "sha256": "75206a31ff3901bcd2ded0dab9fa8545db58296d7c3c16b4d5ec35e426fa8072",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/a5d273a3b5fb58ed.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.1,
+            "roll": 5.4,
+            "yaw": 22.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, head turned to the right, thoughtful expression, wearing a dark coat, a restaurant, candle light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011080,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 7,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011080",
+          "role": "train",
+          "sha256": "a5d273a3b5fb58edb02eb9a640115dabea63846114b6f3f69389c56523378eda",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/e2433134358c7301.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 4.9,
+            "roll": -13.0,
+            "yaw": -12.3
+          },
+          "recipe": {
+            "attempt": 1,
+            "prompt": "photo of a man in his 60s with thick white hair, facing the camera, laughing, wearing a hoodie, a night street, flash photo at night, sharp focus",
+            "scale": 0.6,
+            "seed": 7011091,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 8,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011091",
+          "role": "train",
+          "sha256": "e2433134358c730156f933b61a38e79c9acf03e99db948f33407c178aa8eb2c6",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/0ef15e35b8dd080d.webp",
+          "isReference": true,
+          "pose": {
+            "pitch": 3.7,
+            "roll": -0.1,
+            "yaw": 2.3
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, head tilted slightly, content expression, wearing a rain jacket, a mountain view, diffuse cloudy light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011100,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 9,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011100",
+          "role": "train",
+          "sha256": "0ef15e35b8dd080d04f4b5b0c0c6d9998fd0682281080155104f7070bccd6a54",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/e748b6876376688d.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 10.6,
+            "roll": 4.5,
+            "yaw": -2.4
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, three-quarter view from the left, looking up, smiling, wearing an apron over a t-shirt, a kitchen, kitchen light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011110,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 10,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011110",
+          "role": "train",
+          "sha256": "e748b6876376688da52526ecab885416dc51bedf74959d590f919b3fe7b9efe1",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/41aebc100f31c065.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 8.9,
+            "roll": 6.1,
+            "yaw": 3.6
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, three-quarter view from the right, looking down, neutral expression, wearing a cardigan, bookshelves, library light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011120,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 11,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011120",
+          "role": "train",
+          "sha256": "41aebc100f31c065b6441e9541a418328a81eb653fb387be7ecfd6a79cbd0d8b",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/255c7ff26a076fce.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": -1.5,
+            "roll": -0.3,
+            "yaw": 0.2
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, facing the camera, surprised expression, wearing a grey hoodie, a plain white wall, ring light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011130,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 12,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011130",
+          "role": "train",
+          "sha256": "255c7ff26a076fceab2281390ae48b2e910884d9385378fbc3a894e42c191927",
+          "status": "accepted"
+        },
+        {
+          "file": "S12/24cb151c56904c01.webp",
+          "isReference": false,
+          "pose": {
+            "pitch": 3.2,
+            "roll": 6.5,
+            "yaw": 16.8
+          },
+          "recipe": {
+            "attempt": 0,
+            "prompt": "photo of a man in his 60s with thick white hair, head turned slightly to the left, calm expression, wearing a denim shirt, a balcony with plants, morning light, sharp focus",
+            "scale": 0.6,
+            "seed": 7011140,
+            "seedFaceSeed": 7011000,
+            "size": 768,
+            "slot": 13,
+            "steps": 16
+          },
+          "rejectReason": null,
+          "renderId": "sdxl-ipa:7011140",
+          "role": "holdout",
+          "sha256": "24cb151c56904c01a69bd87e83e620e9bbec2c275775be24a47bc05fbdc96e71",
+          "status": "accepted"
+        }
+      ],
+      "reasons": [],
+      "recipe": {
+        "guidance": 5.0,
+        "ipAdapterScale": 0.6,
+        "maker": "sdxl+ip-adapter-plus-face",
+        "models": {
+          "ipAdapter": "018e402774aeeddd60609b4ecdb7e298259dc729",
+          "sdxl": "462165984030d82259a11f4367a4eed129e94a7b",
+          "vae": "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+        },
+        "seedFacePromptSha256": "499caeca2655840739b195e9ed41ae19bc5f9f9186544686e157b23a6c1dbd72",
+        "seedFaceSeed": 7011000,
+        "size": 768,
+        "steps": 16
+      },
+      "seedFaceSha256": "1fec7034dbedb808dbefaea49e6b0b1fc30cd21a9f7abe5166c847ecd58668dc",
+      "status": "accepted"
+    }
+  ]
+}
