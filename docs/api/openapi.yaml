@@ -130,6 +130,80 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  # ---------------------------------------------------------------- account
+  /api/v1/account:
+    delete:
+      tags: [me]
+      summary: Delete my account and everything it owns
+      description: |
+        Needs the account email typed again (trimmed, any case) and the password (checked with Better Auth's
+        own password verifier). Deletes, in this order: every stored file under u/{userId}/ (retried in the
+        request; if storage still fails the answer is 503 STORAGE_UNAVAILABLE and the database is untouched, so
+        the account stays and a retry is safe), then in one transaction the user's jobs of every type, verification rows and the user row
+        (cascading to sessions, accounts, characters, photos with face data, generations and images), then a
+        second storage pass. usage_events rows are kept for cost totals with user_id set to NULL. Never blocked
+        by a running generation (its worker loses the job). Files the second (best-effort) pass could not delete
+        are removed automatically by the laptop sweeper's daily pass for deleted users (filesPending: true). Every Better
+        Auth cookie is expired. Writes always re-read the session (no cookie cache), so old cookies get 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmEmail, password]
+              properties:
+                confirmEmail: { type: string, maxLength: 320 }
+                password: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeleteAccountResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: INVALID_PASSWORD (answered after a 1 s delay). Nothing was deleted.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: VALIDATION_FAILED, or CONFIRMATION_MISMATCH when the email does not match. Nothing was deleted.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '500':
+          description: ACCOUNT_DELETE_FAILED (the database transaction failed; try again).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: |
+            STORAGE_UNAVAILABLE: the stored files could not be deleted ("Could not delete your files. Nothing was
+            removed; try again."). The database was not touched; the account still exists. Retry-After: 60.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # ---------------------------------------------------------------- worker status
+  /api/v1/worker-status:
+    get:
+      tags: [system]
+      summary: Is a GPU worker running? (the app shell badge polls this every 60 s)
+      description: |
+        Local mode: from worker_heartbeats rows of local workers that run generate jobs, seen in the last 120 s
+        (memoized 15 s per server). Modal mode: always on_demand. Any database error reads as offline.
+      responses:
+        '200':
+          description: OK (Cache-Control private, max-age=15)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkerStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   # ---------------------------------------------------------------- models
   /api/v1/models:
     get:
@@ -616,11 +690,16 @@ paths:
     get:
       tags: [benchmarks]
       summary: List finished test-bench runs
+      description: |
+        Public, no login. Only published runs (never smoke, unfinished or dirty-tree runs), newest
+        first, each checked against the public contract. Served with
+        `Cache-Control: public, s-maxage=21600, stale-while-revalidate=86400`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '200':
           description: OK
           content:
@@ -637,10 +716,15 @@ paths:
     get:
       tags: [benchmarks]
       summary: Leaderboard for one run (synthetic or publicly consented subjects only)
+      description: |
+        Public, no login, CDN-cached like the list. Unknown, unpublished and non-public runs are 404
+        (a malformed id is 404 before any database call). Samples are committed thumbnails under
+        `/bench/<slug>/` of public subjects only; there are never storage links.
       security: []
       parameters:
         - { name: runId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '200':
           description: OK
           content:
@@ -741,6 +825,29 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
+    WorkerStatus:
+      type: object
+      required: [mode, state, lastSeenAt]
+      properties:
+        mode: { type: string, enum: [local, modal] }
+        state: { type: string, enum: [online, busy, starting, paused, offline, on_demand] }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+    DeleteAccountResponse:
+      type: object
+      required: [deleted, filesPending]
+      properties:
+        deleted:
+          type: object
+          required: [characters, photos, generations, images, jobs, objects]
+          properties:
+            characters: { type: integer }
+            photos: { type: integer }
+            generations: { type: integer }
+            images: { type: integer }
+            jobs: { type: integer }
+            objects: { type: integer, description: stored files deleted }
+        filesPending: { type: boolean, description: some files are left for the automatic cleanup }
+        message: { type: string }
     Problem:
       type: object
       description: RFC 9457 Problem Details plus ClipCart fields.

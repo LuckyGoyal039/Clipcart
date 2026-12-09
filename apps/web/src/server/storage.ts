@@ -42,6 +42,7 @@ export const EXT_BY_TYPE: Record<string, string> = {
 };
 
 export const keys = {
+  userPrefix: (userId: string) => `u/${userId}/`,
   characterPrefix: (userId: string, characterId: string) => `u/${userId}/c/${characterId}/`,
   photo: (userId: string, characterId: string, photoId: string, contentType: string) =>
     `u/${userId}/c/${characterId}/photos/${photoId}.${EXT_BY_TYPE[contentType] ?? "bin"}`,
@@ -109,6 +110,18 @@ export async function deletePrefix(prefix: string): Promise<number> {
       count += objs.length;
     }
     token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return count;
+}
+
+/** How many objects are under a prefix (stops counting at `max`). */
+export async function countPrefix(prefix: string, max = 10_000): Promise<number> {
+  let count = 0;
+  let token: string | undefined;
+  do {
+    const page = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }));
+    count += (page.Contents ?? []).length;
+    token = page.IsTruncated && count < max ? page.NextContinuationToken : undefined;
   } while (token);
   return count;
 }

@@ -1,4 +1,4 @@
-import { Images, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Images, Sparkles, Trophy, UserRound, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   id: string;
@@ -25,7 +25,15 @@ export const APP_NAV: NavConfig = {
       // A generation's detail page belongs to the gallery.
       match: (p) => isUnder(p, "/generations"),
     },
+    { id: "account", label: "Account", href: "/account", icon: UserRound },
   ],
+  // Public pages that signed-in people also use.
+  secondary: [{ id: "leaderboard", label: "Leaderboard", href: "/leaderboard", icon: Trophy, testId: "nav-leaderboard" }],
+};
+
+/** Links in the public header (landing page, leaderboard); no login needed. */
+export const PUBLIC_NAV: NavConfig = {
+  primary: [{ id: "leaderboard", label: "Leaderboard", href: "/leaderboard", icon: Trophy, testId: "public-nav-leaderboard" }],
 };
 
 /** True when `path` is `href` itself or a page under it (segment-aware: /characters-old is not /characters). */

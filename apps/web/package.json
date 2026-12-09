@@ -14,6 +14,8 @@
     "test:e2e": "playwright test --project=api --project=e2e",
     "e2e:cleanup": "tsx e2e/cleanup.ts",
     "test:e2e:extra": "playwright test --project=e2e-extra",
+    "test:e2e:leaderboard": "playwright test --project=leaderboard --workers=4",
+    "test:e2e:leaderboard:hardening": "playwright test -c e2e/leaderboard-hardening/ui/playwright.config.ts --project h3-empty && playwright test -c e2e/leaderboard-hardening/ui/playwright.config.ts --project h3 && playwright test -c e2e/leaderboard-hardening/gate/playwright.config.ts && playwright test -c e2e/leaderboard-hardening/contract/playwright.config.ts",
     "test:e2e:full": "playwright test --project=full",
     "test:e2e:modal": "playwright test -c playwright.modal.config.ts",
     "test:e2e:google": "playwright test -c playwright.google.config.ts",

@@ -36,6 +36,13 @@
       "when": 1796720674638,
       "tag": "0004_eval_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796722513156,
+      "tag": "0005_worker_heartbeats",
+      "breakpoints": true
     }
   ]
 }

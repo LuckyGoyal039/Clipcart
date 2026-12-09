@@ -22,6 +22,19 @@ export default defineConfig({
   },
   projects: [
     { name: "api", testMatch: /api\/.*\.spec\.ts/ },
+    // Public leaderboard (no login). Order: empty state -> seed throwaway runs -> parallel specs -> cleanup.
+    // Needs a server with CLIPCART_BENCH_CACHE_SECONDS=0 (runs are seeded seconds before the checks):
+    //   pnpm --filter web test:e2e:leaderboard (see the script) against a production build.
+    { name: "leaderboard-empty", testMatch: /leaderboard[\/]empty\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "leaderboard-seed", testMatch: /leaderboard[\/]seed\.setup\.ts$/, dependencies: ["leaderboard-empty"], teardown: "leaderboard-cleanup" },
+    { name: "leaderboard-cleanup", testMatch: /leaderboard[\/]cleanup\.teardown\.ts$/ },
+    {
+      name: "leaderboard",
+      testMatch: /leaderboard[\/](page|api)\.spec\.ts$/,
+      dependencies: ["leaderboard-seed"],
+      fullyParallel: true,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
     { name: "e2e", testMatch: /e2e[\/](quick-flow|theme|options-ui|photo-analysis)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the CPU analyzer running for test users:
     //   clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local" (python/local_gpu/README.md)

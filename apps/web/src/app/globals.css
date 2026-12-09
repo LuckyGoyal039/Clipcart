@@ -1,4 +1,10 @@
 @import "tailwindcss";
+/*
+ * Design-system tokens (palette, semantic colours, type/radius/shadow/z scales) so ds components
+ * render in the app. Imported first: the token blocks below still win for the names they define,
+ * so existing pages look exactly as before. E2 replaces those blocks with this import alone.
+ */
+@import "../styles/tokens/index.css";
 
 /* `dark:` utilities follow the `.dark` class (set on <html> before paint), never the OS setting. */
 @custom-variant dark (&:where(.dark, .dark *));
