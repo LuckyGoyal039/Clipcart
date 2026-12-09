@@ -24,7 +24,6 @@ export const CHARS_PER_SECOND = 14;
 
 /** videos.stage values of a talking video, in order (Python clipcart_core.talking.api.STAGES). */
 export const TALKING_STAGES = ["queued", "preparing", "speaking", "loading_model", "rendering", "uploading", "done"] as const;
-export const SPEAKING_STAGE_LABEL = "Making the voice";
 
 export const SCRIPT_MESSAGES = {
   length: `Must be 1-${SCRIPT_MAX} characters`,

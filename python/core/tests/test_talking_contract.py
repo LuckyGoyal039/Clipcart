@@ -50,3 +50,23 @@ def test_video_kinds_and_job_types_match_the_worker():
     assert _ts_list(SCHEMA_TS, "VIDEO_KINDS") == ["animate", "talking"]
     assert _ts_list(SCHEMA_TS, "VIDEO_JOB_TYPES") == ["generate_video", "generate_talking"]
     assert 'VIDEO_JOB_TYPES = ("generate_video", "generate_talking")' in DB_PY
+
+
+def test_openapi_matches():
+    import yaml
+
+    spec = yaml.safe_load((REPO / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8"))
+    s = spec["components"]["schemas"]
+    assert s["VoiceId"]["enum"] == list(voices.VOICES)
+    assert s["VideoKind"]["enum"] == ["animate", "talking"]
+    assert s["VideoStage"]["enum"] == list(api.STAGES)
+    assert s["CreateTalkingVideoRequest"]["properties"]["script"]["maxLength"] == api.SCRIPT_MAX
+    assert "/api/v1/videos/talking" in spec["paths"]
+
+
+def test_the_migration_checks_match():
+    mig = next((REPO / "apps" / "web" / "src" / "db" / "migrations").glob("*_talking_videos.sql")).read_text("utf-8")
+    assert "'animate','talking'" in mig
+    assert "'generate_video','generate_talking'" in mig
+    assert f"BETWEEN 1 AND {api.MAX_AUDIO_MS}" in mig
+    assert f"\"duration_s\" BETWEEN 1 AND {api.MAX_AUDIO_MS // 1000}" in mig

@@ -6,6 +6,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { characterPhotos, characters, generationImages, generations, jobs, VIDEO_JOB_TYPES, videos } from "@/db/schema";
 import type { CreateVideoBody } from "@/lib/video-schemas";
 import { VIDEO_STAGES, type Video, type VideoStage } from "@/lib/video-types";
+import { voiceLabel, type VoiceId } from "@/lib/voices";
 import { db } from "./db";
 import { ApiError, notFound } from "./http";
 import { presignGet } from "./storage";
@@ -122,6 +123,7 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
           photoId: v.sourcePhotoId,
           thumbnailUrl: sourceThumb,
         },
+        kind: v.kind,
         prompt: v.prompt,
         durationS: v.durationS,
         motion: v.motion,
@@ -146,6 +148,15 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
               }
             : null,
         engine: v.engine,
+        talking:
+          v.kind === "talking"
+            ? {
+                voice: v.voice as VoiceId,
+                voiceLabel: voiceLabel(v.voice ?? ""),
+                audioDurationMs: v.audioDurationMs,
+                ttsEngine: v.ttsEngine,
+              }
+            : null,
         timings: {
           queueMs: v.queueMs ?? (v.startedAt ? v.startedAt.getTime() - v.createdAt.getTime() : null),
           runMs: v.runMs,

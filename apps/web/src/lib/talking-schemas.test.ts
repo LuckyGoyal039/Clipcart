@@ -13,6 +13,7 @@ import {
   scriptSchema,
 } from "./talking-schemas";
 import { VIDEO_PROMPT_MAX } from "./video-schemas";
+import { STAGE_LABEL, VIDEO_STAGES, stagesFor } from "./video-types";
 import { DEFAULT_VOICE, VOICES, VOICE_IDS, voiceLabel } from "./voices";
 
 type Case = { input: string; valid: boolean; reason: string; note: string };
@@ -79,7 +80,8 @@ describe("createTalkingSchema", () => {
   it("checks the voice against the catalogue, case-sensitively", () => {
     expect(paths({ ...ok, voice: "EN_US_FEMALE" })).toEqual(["voice"]);
     expect(paths({ ...ok, voice: "zira" })).toEqual(["voice"]);
-    const { voice: _omit, ...noVoice } = ok;
+    const noVoice: Record<string, unknown> = { ...ok };
+    delete noVoice.voice;
     expect(paths(noVoice)).toEqual(["voice"]);
   });
 
@@ -116,8 +118,12 @@ describe("talking constants", () => {
     expect(voiceLabel("other")).toBe("other");
   });
 
-  it("stages add speaking after preparing", () => {
+  it("stages add speaking after preparing, for talking videos only", () => {
     expect(TALKING_STAGES).toEqual(["queued", "preparing", "speaking", "loading_model", "rendering", "uploading", "done"]);
+    expect([...VIDEO_STAGES]).toEqual([...TALKING_STAGES]);
+    expect(stagesFor("talking")).toEqual([...TALKING_STAGES]);
+    expect(stagesFor("animate")).toEqual(["queued", "preparing", "loading_model", "rendering", "uploading", "done"]);
+    expect(STAGE_LABEL.speaking).toBe("Making the voice");
   });
 
   it("video kinds and job types, and the SQL list built from them", () => {
