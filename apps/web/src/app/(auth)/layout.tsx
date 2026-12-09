@@ -20,8 +20,8 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         </Link>
         <div className="relative mx-auto w-full max-w-md">
           <div className="grid grid-cols-2 gap-3" aria-hidden>
-            <ImageFrame src="/samples/face-a.webp" alt="" aspect="portrait" className="translate-y-6 shadow-raised" topLeft={<ScoreBadge overlay value={0.62} label="Strong match" tone="strong" size="sm" />} />
-            <ImageFrame src="/samples/face-b.webp" alt="" aspect="portrait" className="shadow-raised" topLeft={<ScoreBadge overlay value={0.57} label="Strong match" tone="strong" size="sm" />} />
+            <ImageFrame src="/samples/face-a.webp" alt="" aspect="portrait" loading="lazy" className="translate-y-6 shadow-raised" topLeft={<ScoreBadge overlay value={0.62} label="Strong match" tone="strong" size="sm" />} />
+            <ImageFrame src="/samples/face-b.webp" alt="" aspect="portrait" loading="lazy" className="shadow-raised" topLeft={<ScoreBadge overlay value={0.57} label="Strong match" tone="strong" size="sm" />} />
           </div>
           <h2 className="mt-14 text-h2">Same face. Any scene.</h2>
           <p className="mt-2 text-body text-muted">Generate images of a person that keep their face, and see how well each one matched.</p>
