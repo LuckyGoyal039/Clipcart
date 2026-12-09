@@ -1,11 +1,13 @@
 "use client";
 import { ArrowLeft, Download, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import Link from "next/link";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
+import { Badge } from "@/components/ds/badge/badge";
 import { Button, buttonVariants } from "@/components/ds/button/button";
-import { Card, CardHeader } from "@/components/ds/card/card";
+import { Card } from "@/components/ds/card/card";
 import { ConfirmDialog } from "@/components/ds/dialog/confirm-dialog";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
@@ -31,25 +33,68 @@ export const sourceHref = (v: Pick<Video, "source" | "characterId">): string | n
 const fmtBytes = (n: number | null) => (n == null ? "-" : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const fmtMs = (n: number | null) => (n == null ? "-" : n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 
-function Meta({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-label uppercase text-muted">{label}</dt>
-      <dd className="mt-0.5 truncate font-mono text-sm tabular-nums">{children}</dd>
-    </div>
-  );
-}
-
-/** A video's page body: progress while active, the player and actions when done, the error when failed. */
+/**
+ * A video's page body, in the generation detail's two-pane layout: the clip (or its source with a shimmer while it
+ * is made) on the left; status, prompt, live progress or the error, the details and the actions on the right.
+ */
 export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired, now, className }: VideoDetailProps) {
   const active = v.status === "queued" || v.status === "running";
   const src = sourceHref(v);
   const file = v.video;
+  const ratio = file?.width && file.height ? { width: file.width, height: file.height } : undefined;
+  const meta: [string, string][] = [
+    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${v.durationS} s`],
+    ["Size", file?.width && file.height ? `${file.width}×${file.height}` : "-"],
+    ["File", fmtBytes(file?.sizeBytes ?? null)],
+    ["FPS", file?.fps != null ? String(file.fps) : "-"],
+    ["Motion", MOTION_LABEL[v.motion]],
+    ["Aspect", ASPECT_LABEL[v.aspect]],
+    ["Engine", v.engine ?? "-"],
+    ["Render time", fmtMs(v.timings.runMs)],
+    ["Created", new Date(v.createdAt).toLocaleString()],
+  ];
   return (
-    <div className={cn("grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]", className)} data-testid="video-detail" data-status={v.status}>
-      <div className="min-w-0 space-y-4">
-        {active && (
-          <Card>
+    <div className={cn("grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]", className)} data-testid="video-detail" data-status={v.status}>
+      <div className="min-w-0">
+        {v.status === "succeeded" && file ? (
+          <VideoPlayer
+            url={file.url}
+            poster={file.posterUrl}
+            width={file.width}
+            height={file.height}
+            label={v.prompt}
+            onExpired={onExpired}
+            className="mx-auto w-full max-w-3xl"
+          />
+        ) : (
+          <ImageFrame
+            src={v.source.thumbnailUrl}
+            alt={v.prompt}
+            ratio={ratio}
+            aspect="square"
+            state={active ? "loading" : v.status === "failed" ? "error" : v.source.thumbnailUrl ? "ready" : "empty"}
+            errorLabel="No video: it failed"
+            className="mx-auto w-full max-w-3xl rounded-panel shadow-raised ring-1 ring-line"
+            testId="video-stage"
+          />
+        )}
+      </div>
+
+      <aside className="min-w-0 space-y-4">
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!active && <StatusBadge status={v.status} config={GENERATION_STATUS} size="md" testId="video-status" />}
+            {v.characterName && (
+              <Link href={`/characters/${v.characterId}`} className="min-w-0 max-w-full rounded-pill focus-ring">
+                <Badge className="hover:text-fg">{v.characterName}</Badge>
+              </Link>
+            )}
+            <Badge>{v.durationS} s · {MOTION_LABEL[v.motion]}</Badge>
+          </div>
+          <p className="text-base leading-relaxed text-fg wrap-anywhere" data-testid="video-prompt-text">
+            {v.prompt}
+          </p>
+          {active && (
             <VideoProgress
               status={v.status}
               stage={v.stage}
@@ -60,35 +105,46 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
               canceling={canceling}
               now={now}
             />
-          </Card>
-        )}
-        {v.status === "succeeded" && file && (
-          <VideoPlayer url={file.url} poster={file.posterUrl} width={file.width} height={file.height} label={v.prompt} onExpired={onExpired} />
-        )}
-        {v.status === "failed" && (
-          <Alert tone="bad" title="This video failed" testId="video-error">
-            <p>{v.error?.message ?? "The video failed."}</p>
-            <p className="mt-1 font-mono text-caption" data-testid="video-error-code">
-              {v.error?.code ?? "INTERNAL"}
-            </p>
-          </Alert>
-        )}
-        {v.status === "canceled" && (
-          <Alert tone="neutral" title="Canceled" testId="video-canceled">
-            This video was canceled before it started.
-          </Alert>
-        )}
+          )}
+          {v.status === "failed" && (
+            <Alert tone="bad" title="This video failed" testId="video-error">
+              <p>{v.error?.message ?? "The video failed."}</p>
+              <p className="mt-1 font-mono text-caption" data-testid="video-error-code">
+                {v.error?.code ?? "INTERNAL"}
+              </p>
+            </Alert>
+          )}
+          {v.status === "canceled" && (
+            <Alert tone="neutral" title="Canceled" testId="video-canceled">
+              This video was canceled before it started.
+            </Alert>
+          )}
+        </Card>
+
+        <Card>
+          <h2 className="mb-3 text-label uppercase text-muted">Details</h2>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+            {meta.map(([k, val]) => (
+              <div key={k} className={cn("min-w-0", k === "Created" && "col-span-2")}>
+                <dt className="text-caption text-muted">{k}</dt>
+                <dd className="truncate font-mono text-sm text-fg" title={val}>
+                  {val}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+
         <div className="flex flex-wrap items-center gap-2">
-          {!active && <StatusBadge status={v.status} config={GENERATION_STATUS} size="md" testId="video-status" />}
           {v.status === "succeeded" && file && (
             // A same-origin route that redirects to an attachment URL (the `download` attribute is ignored across origins).
-            <a href={`/api/v1/videos/${v.id}/download`} className={buttonVariants({ variant: "primary", size: "md" })} data-testid="video-download">
+            <a href={`/api/v1/videos/${v.id}/download`} className={buttonVariants({ variant: "primary", size: "sm" })} data-testid="video-download">
               <Download aria-hidden />
               Download
             </a>
           )}
           {src && (
-            <LinkButton href={src} variant="secondary" leadingIcon={ArrowLeft} testId="video-source">
+            <LinkButton href={src} variant="secondary" size="sm" leadingIcon={ArrowLeft} testId="video-source">
               Source
             </LinkButton>
           )}
@@ -101,53 +157,14 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
               onConfirm={onDelete}
               testId="video-delete-confirm"
               trigger={
-                <Button variant="danger" leadingIcon={Trash2} testId="video-delete">
+                <Button variant="danger" size="sm" leadingIcon={Trash2} className="ml-auto" testId="video-delete">
                   Delete
                 </Button>
               }
             />
           )}
         </div>
-      </div>
-      <Card className="h-fit">
-        <CardHeader title="Details" />
-        <p className="mt-3 break-words text-body" data-testid="video-prompt-text">
-          {v.prompt}
-        </p>
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
-          <Meta label="Duration">{file?.durationMs != null ? fmtMs(file.durationMs) : `${v.durationS} s`}</Meta>
-          <Meta label="Size">{file ? `${file.width}×${file.height}` : "-"}</Meta>
-          <Meta label="File">{fmtBytes(file?.sizeBytes ?? null)}</Meta>
-          <Meta label="FPS">{file?.fps ?? "-"}</Meta>
-          <Meta label="Motion">{MOTION_LABEL[v.motion]}</Meta>
-          <Meta label="Aspect">{ASPECT_LABEL[v.aspect]}</Meta>
-          <Meta label="Engine">{v.engine ?? "-"}</Meta>
-          <Meta label="Render time">{fmtMs(v.timings.runMs)}</Meta>
-          <Meta label="Created">
-            <time dateTime={v.createdAt}>{new Date(v.createdAt).toLocaleString()}</time>
-          </Meta>
-        </dl>
-      </Card>
+      </aside>
     </div>
-  );
-}
-
-/** A small local load error (ds Alert + retry), so this page does not depend on the shared ErrorPanel. */
-export function VideoLoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
-  return (
-    <Alert
-      tone="bad"
-      title="Could not load"
-      testId="video-load-error"
-      actions={
-        onRetry ? (
-          <Button size="sm" variant="secondary" onClick={onRetry}>
-            Try again
-          </Button>
-        ) : undefined
-      }
-    >
-      {message}
-    </Alert>
   );
 }

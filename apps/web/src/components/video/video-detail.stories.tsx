@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { NOW, failedVideo, queuedVideo, sampleVideo } from "./__fixtures__/videos";
-import { VideoDetail, VideoLoadError } from "./video-detail";
+import { VideoDetail } from "./video-detail";
 
 const meta = {
   title: "Video/VideoDetail",
@@ -18,9 +18,9 @@ export const Done: Story = {
     await expect(c.getByTestId("video-player")).toBeInTheDocument();
     await expect(c.getByTestId("video-download")).toHaveAttribute("href", `/api/v1/videos/${sampleVideo().id}/download`);
     await expect(c.getByTestId("video-source")).toHaveAttribute("href", `/generations/${sampleVideo().source.generationId}`);
-    await expect(c.getByText("kenburns@1")).toBeInTheDocument();
-    await expect(c.getByText("320×180")).toBeInTheDocument();
-    await expect(c.getByText("793 KB")).toBeInTheDocument();
+    await expect(c.getByTitle("kenburns@1")).toBeInTheDocument();
+    await expect(c.getByTitle("320×180")).toBeInTheDocument();
+    await expect(c.getByTitle("793 KB")).toBeInTheDocument();
     await userEvent.click(c.getByTestId("video-delete"));
     const dialog = await within(document.body).findByRole("alertdialog");
     await expect(dialog).toHaveTextContent("Delete this video?");
@@ -56,12 +56,5 @@ export const FromAPhotoWithTheSourceGone: Story = {
   args: { video: sampleVideo({ source: { kind: "character_photo", generationId: null, imageId: null, photoId: null, thumbnailUrl: null } }) },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByTestId("video-source")).toHaveAttribute("href", `/characters/${sampleVideo().characterId}`);
-  },
-};
-
-export const LoadError: Story = {
-  render: () => <VideoLoadError message="Network error. Check your connection." onRetry={fn()} />,
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByTestId("video-load-error")).toHaveTextContent("Network error");
   },
 };

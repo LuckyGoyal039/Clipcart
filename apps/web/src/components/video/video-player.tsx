@@ -47,7 +47,7 @@ export function VideoPlayer({ url, poster, width, height, label, onExpired, clas
   const ratio = width && height ? `${width} / ${height}` : "16 / 9";
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="relative overflow-hidden rounded-2xl bg-black" style={{ aspectRatio: ratio }}>
+      <div className="relative overflow-hidden rounded-panel bg-black shadow-raised ring-1 ring-line" style={{ aspectRatio: ratio }}>
         {!failed && (
           <video
             ref={ref}

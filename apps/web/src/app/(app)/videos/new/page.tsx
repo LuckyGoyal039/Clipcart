@@ -4,7 +4,8 @@ import { Suspense, useState } from "react";
 import { PageHeader } from "@/components/ds/page-header/page-header";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { AnimateForm, type AnimateValues } from "@/components/video/animate-form";
-import { VideoLoadError } from "@/components/video/video-detail";
+import { Alert } from "@/components/ds/alert/alert";
+import { LoadError } from "@/components/load-error";
 import { useApi } from "@/hooks/use-api";
 import { api, ApiProblem } from "@/lib/api";
 import type { Generation, Photo } from "@/lib/api-types";
@@ -18,6 +19,14 @@ const clip = (s: string) => [...s].slice(0, VIDEO_PROMPT_MAX).join("");
 type Source =
   | { kind: "generation_image"; generationId: string; imageId: string }
   | { kind: "character_photo"; characterId: string; photoId: string };
+
+function Notice({ children }: { children: string }) {
+  return (
+    <Alert tone="warn" title="Nothing to animate" testId="animate-notice">
+      {children}
+    </Alert>
+  );
+}
 
 function readSource(q: URLSearchParams): Source | null {
   const g = q.get("generationId"), i = q.get("imageId"), c = q.get("characterId"), p = q.get("photoId");
@@ -41,16 +50,16 @@ export default function NewVideoPage() {
 function FromQuery() {
   const source = readSource(useSearchParams());
   if (!source) {
-    return <VideoLoadError message="Pick an image from the gallery or an accepted photo of a character, then choose Animate." />;
+    return <Notice>Pick an image from the gallery or an accepted photo of a character, then choose Animate.</Notice>;
   }
   return source.kind === "generation_image" ? <FromGeneration source={source} /> : <FromPhoto source={source} />;
 }
 
 function FromGeneration({ source }: { source: Extract<Source, { kind: "generation_image" }> }) {
   const { data, error, reload } = useApi<Generation>(`/api/v1/generations/${source.generationId}`);
-  if (error) return <VideoLoadError message={problemText(error)} onRetry={() => void reload()} />;
+  if (error) return <LoadError error={error} onRetry={reload} />;
   const img = data?.images.find((x) => x.id === source.imageId);
-  if (data && !img) return <VideoLoadError message="This image does not exist (any more)." />;
+  if (data && !img) return <Notice>This image does not exist (any more).</Notice>;
   return (
     <Form
       key={data ? "ready" : "loading"}
@@ -63,10 +72,10 @@ function FromGeneration({ source }: { source: Extract<Source, { kind: "generatio
 
 function FromPhoto({ source }: { source: Extract<Source, { kind: "character_photo" }> }) {
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${source.characterId}/photos`);
-  if (error) return <VideoLoadError message={problemText(error)} onRetry={() => void reload()} />;
+  if (error) return <LoadError error={error} onRetry={reload} />;
   const photo = data?.data.find((p) => p.id === source.photoId);
-  if (data && !photo) return <VideoLoadError message="This photo does not exist (any more)." />;
-  if (photo && photo.status !== "accepted") return <VideoLoadError message="Only photos that passed the face check can be animated." />;
+  if (data && !photo) return <Notice>This photo does not exist (any more).</Notice>;
+  if (photo && photo.status !== "accepted") return <Notice>Only photos that passed the face check can be animated.</Notice>;
   return (
     <Form
       key={data ? "ready" : "loading"}

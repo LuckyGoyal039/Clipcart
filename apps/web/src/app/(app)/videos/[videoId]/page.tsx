@@ -1,35 +1,30 @@
 "use client";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { PageHeader } from "@/components/ds/page-header/page-header";
+import { Breadcrumbs } from "@/components/ds/breadcrumbs/breadcrumbs";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { notify } from "@/components/ds/toast/toast";
-import { VideoDetail, VideoLoadError } from "@/components/video/video-detail";
+import { LoadError } from "@/components/load-error";
+import { VideoDetail } from "@/components/video/video-detail";
 import { useApi } from "@/hooks/use-api";
 import { useLiveResource } from "@/hooks/use-live-resource";
-import { api, ApiProblem } from "@/lib/api";
+import { api, toastError } from "@/lib/api";
 import { isActiveVideo, type Video } from "@/lib/video-types";
 
-const problemText = (e: unknown) => (e instanceof ApiProblem ? `${e.problem.detail ?? e.problem.title} (${e.code})` : String(e));
+const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 export default function VideoPage() {
   const { videoId } = useParams<{ videoId: string }>();
   const { data, error, reload } = useApi<Video>(`/api/v1/videos/${videoId}`);
-  return (
-    <div>
-      <PageHeader title="Video" breadcrumbs={[{ label: "Videos", href: "/videos" }, { label: "Video" }]} />
-      {error ? (
-        <VideoLoadError message={problemText(error)} onRetry={() => void reload()} />
-      ) : !data ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Skeleton className="aspect-video" />
-          <Skeleton className="h-72" />
-        </div>
-      ) : (
-        <Live initial={data} />
-      )}
-    </div>
-  );
+  if (error) return <LoadError error={error} onRetry={reload} />;
+  if (!data)
+    return (
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]" aria-busy>
+        <Skeleton shape="image" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  return <Live initial={data} />;
 }
 
 function Live({ initial }: { initial: Video }) {
@@ -43,7 +38,7 @@ function Live({ initial }: { initial: Video }) {
       setVideo(await api<Video>(`/api/v1/videos/${video.id}/cancel`, { method: "POST" }));
       notify.success("Canceled");
     } catch (e) {
-      notify.error("Could not cancel", { description: problemText(e) });
+      toastError(e);
       void refetch();
     } finally {
       setCanceling(false);
@@ -56,9 +51,15 @@ function Live({ initial }: { initial: Video }) {
       notify.success("Video deleted");
       router.replace("/videos");
     } catch (e) {
-      notify.error("Could not delete", { description: problemText(e) });
+      toastError(e);
     }
   }
 
-  return <VideoDetail video={video} onCancel={cancel} canceling={canceling} onDelete={remove} onExpired={() => void refetch()} />;
+  return (
+    <div>
+      <h1 className="sr-only">Video: {short(video.prompt, 80)}</h1>
+      <Breadcrumbs className="mb-6 min-w-0" items={[{ label: "Videos", href: "/videos" }, { label: short(video.prompt, 48) }]} />
+      <VideoDetail video={video} onCancel={cancel} canceling={canceling} onDelete={remove} onExpired={() => void refetch()} />
+    </div>
+  );
 }
