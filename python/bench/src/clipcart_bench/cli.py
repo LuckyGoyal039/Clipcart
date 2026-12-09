@@ -56,6 +56,7 @@ class Runtime:
     maker_factory: Callable[[bool], Any] | None = None
     use_watchdog: bool = False
     methods: tuple[str, ...] | None = None  # face methods run_job_fn accepts; None = ask the installed core
+    cost_basis: str | None = None  # where the images are made (summary costBasis); None = the laptop GPU
 
     def close(self) -> None:
         if self.watchdog is not None:
@@ -290,7 +291,8 @@ def cmd_run(args: argparse.Namespace, factory: RuntimeFactory, *, resume: bool =
         conf = build_config(args, src, cal_sha, methods, git)
         conf = conf.model_copy(update={"notes": tuple(notes)})
         executor = LocalExecutor(rt.engine, rt.faces, run_job_fn=rt.run_job_fn, gpu_type=rt.gpu_type,
-                                 empty_cache_fn=rt.empty_cache)
+                                 empty_cache_fn=rt.empty_cache,
+                                 **({"cost_basis": rt.cost_basis} if rt.cost_basis else {}))
         guards = Guards(max_images=args.max_images, max_cost_usd=args.max_cost, max_minutes=args.max_minutes)
         worst = worst_case_cost(conf.n_images, executor.est_cost_per_image_usd)
         if worst > guards.max_cost_usd:
