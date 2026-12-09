@@ -343,10 +343,9 @@ test("Studio keeps Generate off until /me answers, and reloads /me after a 429",
     },
   );
   const before = meCalls;
-  const meReload = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/me");
   await page.getByTestId("generate-button").click();
-  await meReload;
-  expect(meCalls).toBeGreaterThan(before);
+  // meCalls is bumped inside the route handler, which can run after the "request" event: poll the counter itself.
+  await expect.poll(() => meCalls).toBeGreaterThan(before);
   await expect(page.getByText("USER_DAILY_LIMIT").first()).toBeVisible();
 });
 
