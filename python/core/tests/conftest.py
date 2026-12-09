@@ -51,3 +51,18 @@ def tiny_engine(tiny_root: Path, tiny_ip_checkpoint: Path):
 
     pipe = tiny_pipeline.build_instantid_pipeline(tiny_root / "engine")
     return SdxlInstantIdEngine.from_pipeline(pipe, tiny_ip_checkpoint, "cpu")
+
+
+@pytest.fixture(autouse=True)
+def _ffmpeg_gate(request):
+    """`ffmpeg`-marked tests skip when ffmpeg/ffprobe are missing; CLIPCART_REQUIRE_FFMPEG=1 (CI) fails them instead."""
+    if request.node.get_closest_marker("ffmpeg") is None:
+        return
+    import os
+    import shutil
+
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        return
+    if os.environ.get("CLIPCART_REQUIRE_FFMPEG") == "1":
+        pytest.fail("ffmpeg/ffprobe not on PATH and CLIPCART_REQUIRE_FFMPEG=1")
+    pytest.skip("ffmpeg/ffprobe not on PATH")
