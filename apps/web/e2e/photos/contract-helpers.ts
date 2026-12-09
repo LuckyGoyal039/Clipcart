@@ -9,6 +9,7 @@ import path from "node:path";
 import { expect, type APIRequestContext, type APIResponse } from "@playwright/test";
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
+import { postCharacter } from "../support/seed";
 
 loadEnvFile();
 export const sql = postgres(process.env.DATABASE_URL!, { prepare: false, max: 4, onnotice: () => {} });
@@ -52,10 +53,9 @@ export async function newUser(ctx: APIRequestContext, email: string) {
   }
 }
 
+/** Past the 5-characters-per-user limit the extra ones are seeded over SQL (support/seed.ts). */
 export async function newCharacter(ctx: APIRequestContext, name = `H1 ${Date.now()}-${seq++}`): Promise<string> {
-  const res = await ctx.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } });
-  expect(res.status(), await res.text()).toBe(201);
-  return (await res.json()).id;
+  return postCharacter(ctx, name);
 }
 
 export type FileIn = { data: Buffer; type: string };
