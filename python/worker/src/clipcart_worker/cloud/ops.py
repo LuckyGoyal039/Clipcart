@@ -174,13 +174,11 @@ class ModalApi:
             return None
 
     def replace_secret(self, env: str, values: dict[str, str]) -> None:
+        """Overwrite in place (what `modal secret create --force` does). Deleting and re-creating would give the
+        Secret a new id and break every function of an already deployed app until the next deploy."""
         import modal
 
-        try:
-            modal.Secret.objects.delete(c.SECRET_NAME, environment_name=env)
-        except Exception:  # noqa: BLE001 - did not exist
-            pass
-        modal.Secret.objects.create(c.SECRET_NAME, values, environment_name=env)
+        modal.Secret._create_deployed(c.SECRET_NAME, values, environment_name=env, overwrite=True)
 
 
 def _local_config() -> Any:
@@ -252,6 +250,7 @@ def cmd_secret(args: Any, api: ModalApi, out: TextIO) -> int:
     f = _write_wake_file(args.env, {"MODAL_WAKE_TOKEN": token, "MODAL_WAKE_URL": wake.get("MODAL_WAKE_URL", "")})
     print(f"Secret {c.SECRET_NAME!r} written in environment {args.env!r} with keys: {sorted(values)}", file=out)
     print(f"wake token kept in {f} (give the web app MODAL_WAKE_TOKEN from there; never paste it in chat)", file=out)
+    print("running containers keep the old values until they scale down; new containers read the new ones", file=out)
     return EXIT_OK
 
 
