@@ -163,6 +163,27 @@ HOUSEKEEP_CRON: Final[str] = "17 3 * * *"  # daily, 03:17 UTC: old pending uploa
 HOUSEKEEP_TIMEOUT_S: Final[int] = 900
 CONTROL_WORKER_ID: Final[str] = "modal:control"  # worker_heartbeats row: paused reason for the web badge
 
+# ------------------------------------------------------------------ M4 LoRA training (train_worker)
+LORA_VOLUME_NAME: Final[str] = "clipcart-loras"  # created by hand (free): `modal volume create clipcart-loras`
+LORA_MOUNT: Final[str] = "/loras"  # mounted on run_worker (read), train_worker (write) and sweep (GC)
+TRAIN_GPU: Final[str] = "A10"
+TRAIN_CPU_REQUEST: Final[float] = 2.0
+TRAIN_CPU_LIMIT: Final[float] = 4.0
+TRAIN_MEMORY_MIB: Final[int] = 16384
+TRAIN_MAX_SOFT_DEADLINE_S: Final[int] = 2000  # the largest preset soft deadline (clipcart_core.lora.presets)
+TRAIN_TIMEOUT_S: Final[int] = 2700  # >= max soft deadline + 300 (load, save, commit, finish); a hung run <= ~$1.08
+TRAIN_MAX_CONTAINERS: Final[int] = 1
+TRAIN_SCALEDOWN_S: Final[int] = 60  # one training per call: no reason to stay warm
+TRAIN_PREFIX: Final[str] = "modal-train:"  # jobs.locked_by of a training (NOT "modal:": the generate sweep skips it)
+TRAIN_HEARTBEAT_S: Final[int] = 60  # jobs.locked_at refresh while training
+TRAIN_STALE_AFTER_S: Final[int] = 900  # a training with no heartbeat for this long is dead
+TRAIN_QUEUE_TIMEOUT_MIN: Final[int] = 90  # a training still waiting this long is failed (TIMEOUT)
+TRAIN_PROGRESS_MIN_S: Final[int] = 5  # loras.step writes at most every 5 s
+TRAIN_LEDGER_KIND: Final[str] = "train_lora"  # usage_events.kind of a training row
+TRAIN_CLEANUP_S: Final[int] = 60  # = clipcart_core.lora.presets.TRAIN_CLEANUP_S
+# Reserve used when a loras row has no config.reserveUsd: the largest preset reserve (standard, worst rate).
+TRAIN_RESERVE_FALLBACK_USD: Final[Decimal] = Decimal("0.826763")
+
 # ------------------------------------------------------------------ pins (versions from python/local_gpu/uv.lock)
 LIGHT_PINS: Final[tuple[str, ...]] = ("psycopg==3.3.9", "psycopg-binary==3.3.9")
 GPU_EXTRA_PINS: Final[tuple[str, ...]] = LIGHT_PINS + (

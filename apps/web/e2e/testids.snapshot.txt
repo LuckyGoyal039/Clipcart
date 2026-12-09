@@ -76,6 +76,16 @@ leaderboard-empty
 leaderboard-unavailable
 link-after-sign-in
 live-progress
+lora-blocked
+lora-error
+lora-latest
+lora-panel
+lora-preset-*
+lora-progress
+lora-status
+lora-steps
+lora-strength
+lora-train
 meta-identity
 meta-method
 method-*

@@ -22,12 +22,14 @@ class ErrorCode(StrEnum):
     WORKER_CRASHED = "WORKER_CRASHED"
     INTERNAL = "INTERNAL"
     GENERATION_DISABLED = "GENERATION_DISABLED"
-    # Reserved: contract names that M0 never raises (M3 upload, M4 LoRA).
-    STORAGE_ERROR = "STORAGE_ERROR"
+    # M4 LoRA: the trained file is gone or not on this worker; a training lost its photos.
     LORA_FILE_MISSING = "LORA_FILE_MISSING"
+    NOT_ENOUGH_PHOTOS = "NOT_ENOUGH_PHOTOS"
+    # Reserved: a contract name the core never raises (the worker raises it around uploads).
+    STORAGE_ERROR = "STORAGE_ERROR"
 
 
-RESERVED_CODES: frozenset[ErrorCode] = frozenset({ErrorCode.STORAGE_ERROR, ErrorCode.LORA_FILE_MISSING})
+RESERVED_CODES: frozenset[ErrorCode] = frozenset({ErrorCode.STORAGE_ERROR})
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,15 @@ REASONS: tuple[ReasonSpec, ...] = (
     _spec(_C.INTERNAL, "modal_error", False, False, "client"),
     _spec(_C.INTERNAL, "output_write_failed", False, False, "client"),
     _spec(_C.INTERNAL, "unexpected_local", False, False, "client"),
+    # M4 LoRA (all final: a training runs once, a LoRA generation fails the same way on a retry).
+    _spec(_C.LORA_FILE_MISSING, "lora_file_missing", False, False, "remote"),
+    _spec(_C.LORA_FILE_MISSING, "lora_not_on_this_worker", False, False, "client"),
+    _spec(_C.VALIDATION_FAILED, "lora_file_invalid", False, False, "remote"),
+    _spec(_C.VALIDATION_FAILED, "lora_needs_full_gpu", False, False, "remote"),
+    _spec(_C.NOT_ENOUGH_PHOTOS, "photos_removed", False, False, "remote"),
+    _spec(_C.INTERNAL, "non_finite_loss", False, False, "remote"),
+    # The adapter could not be taken out of the shared UNet: the container must not serve another request.
+    _spec(_C.INTERNAL, "lora_unload_failed", False, True, "remote"),
 )
 
 _BY_KEY: dict[tuple[ErrorCode, str], ReasonSpec] = {(s.code, s.reason): s for s in REASONS}

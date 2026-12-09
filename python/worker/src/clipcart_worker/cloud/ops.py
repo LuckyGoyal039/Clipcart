@@ -9,6 +9,7 @@
     uv run python -m clipcart_worker.cloud.ops pause   --env main --i-mean-prod    # kill switch (not gated)
     uv run python -m clipcart_worker.cloud.ops resume  --env main --i-mean-prod
     uv run python -m clipcart_worker.cloud.ops stop    --env dev [--dry-run]       # not gated: stopping is free
+    uv run python -m clipcart_worker.cloud.ops fail-train-queue --confirm          # LoRA rollback: SQL only, free
 
 `deploy` also deploys the real-models app (python/real_models/rm_app.py) into the same environment, unless
 --no-real-models; `stop` stops both.
@@ -18,6 +19,8 @@ from python/ with CLIPCART_MODAL_ENV set for that subprocess. With the paid gate
 anything; without --confirm it exits 2. Nothing here prints a secret value: the `secret` command reads only the
 key names it needs from the env file and prints key names only. It never reads DATABASE_URL_PROD.
 The runner and the Modal client calls are injected so tests never start a subprocess or reach Modal.
+`fail-train-queue` fails every waiting LoRA training and its lora (runbook section 10, rollback); it reads
+DATABASE_URL from the environment of this shell only, and its connection is injected in tests.
 """
 
 from __future__ import annotations
@@ -115,6 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--confirm", action="store_true")
     w.add_argument("--env", choices=c.ENVIRONMENTS, default="dev", help="environment whose app runs the fetch")
     sub.add_parser("costs", help="print the worst-case cost lines (free)")
+    f = sub.add_parser("fail-train-queue", help="fail every waiting LoRA training (rollback; SQL only, free)")
+    f.add_argument("--confirm", action="store_true", help="really fail them")
     return p
 
 
@@ -279,11 +284,31 @@ def cmd_status(args: Any, api: ModalApi, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _train_queue_from_env() -> Any:
+    from clipcart_worker.cloud.settings import CloudSettings
+    from clipcart_worker.cloud.train_sql import connect_train_queue
+
+    settings = CloudSettings.from_environ()
+    settings.require("DATABASE_URL")
+    return connect_train_queue(settings.database_url, "clipcart-ops")
+
+
 def main(argv: Sequence[str] | None = None, *, runner: Runner = subprocess.run, out: TextIO | None = None,
-         api: ModalApi | None = None) -> int:
+         api: ModalApi | None = None, train_queue: Callable[[], Any] = _train_queue_from_env) -> int:
     out = out or sys.stdout
     api = api or ModalApi()
     args = build_parser().parse_args(list(argv) if argv is not None else None)
+    if args.cmd == "fail-train-queue":
+        if not args.confirm:
+            print("not failing anything: add --confirm (fails every WAITING LoRA training and its lora).", file=out)
+            return EXIT_USAGE
+        q = train_queue()
+        try:
+            ids = q.fail_queue()
+        finally:
+            q.close()
+        print(f"failed {len(ids)} waiting LoRA training(s)", file=out)
+        return EXIT_OK
     if args.cmd == "costs":
         _print_costs(out)
         return EXIT_OK

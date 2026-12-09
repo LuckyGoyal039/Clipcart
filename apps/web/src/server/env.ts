@@ -66,8 +66,13 @@ const schema = z.object({
   MODAL_PROXY_TOKEN_ID: z.preprocess(trimToUndefined, z.string().optional()),
   MODAL_PROXY_TOKEN_SECRET: z.preprocess(trimToUndefined, z.string().optional()),
   VERCEL_ENV: z.string().optional(),
+  // M4 LoRA training and the LoRA face methods. Off by default; it needs the paid cloud GPU (WORKER_MODE=modal).
+  LORA_ENABLED: bool,
   ...googleShape,
 }).superRefine((v, ctx) => {
+  if (v.LORA_ENABLED && v.WORKER_MODE !== "modal") {
+    ctx.addIssue({ code: "custom", path: ["LORA_ENABLED"], message: "needs WORKER_MODE=modal (LoRA runs on Modal only)" });
+  }
   if (!!v.MODAL_PROXY_TOKEN_ID !== !!v.MODAL_PROXY_TOKEN_SECRET) {
     ctx.addIssue({
       code: "custom",

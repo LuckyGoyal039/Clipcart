@@ -12,6 +12,10 @@ Guards on the laptop (inside a container modal.is_local() is False, so they are 
   the Secret's CLIPCART_ENV must match it in the container (settings.check_stage), so a dev deploy never
   touches the production database.
 
+M4 LoRA (from the lora-training branch): `train_worker` (A10) trains ONE LoRA per call into the `clipcart-loras`
+Volume of the environment (created by hand, free: `modal volume create clipcart-loras --env <env>`); run_gpu reads
+it, the sweep garbage-collects it. Both are wired the same way in dev and main.
+
 Functions (no keep-warm anywhere: idle costs $0):
 - run_gpu      L4, max 1 container: drains `generate` jobs with the shared worker code (drain.py)
 - run_analyze  CPU 2 cores, max 1 container: drains `analyze_photos` jobs (face models only)
@@ -47,6 +51,8 @@ BAKED_ENV = {"CLIPCART_MODAL_ENV": MODAL_ENV}
 app = modal.App(c.APP_NAME)
 # Stored once in `main`; created by `ops weights` only (never by a deploy).
 weights = modal.Volume.from_name(c.VOLUME_NAME, environment_name=c.WEIGHTS_ENVIRONMENT, create_if_missing=False)
+# User data, so one per environment (created by hand, free).
+loras = modal.Volume.from_name(c.LORA_VOLUME_NAME, create_if_missing=False)
 secret = modal.Secret.from_name(c.SECRET_NAME)
 state = modal.Dict.from_name(c.STATE_DICT, create_if_missing=True)  # breakers + kill switch; a Dict is free
 
@@ -86,7 +92,7 @@ def _stop_fetching_inputs() -> None:
     max_containers=c.RUN_WORKER_MAX_CONTAINERS,
     scaledown_window=c.SCALEDOWN_WINDOW_S,
     retries=c.RETRIES,
-    volumes={c.WEIGHTS_MOUNT: weights},
+    volumes={c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras},
     secrets=[secret],
     env={**c.CONTAINER_ENV, **BAKED_ENV, "CLIPCART_MODELS_DIR": c.WEIGHTS_MOUNT},
 )
@@ -94,7 +100,8 @@ def run_gpu() -> dict:
     from clipcart_worker.cloud import drain
     from clipcart_worker.cloud.constants import GPU_POOL
 
-    return drain.drain(drain.default_deps(state, stop_fetching_inputs=_stop_fetching_inputs, pool=GPU_POOL))
+    return drain.drain(drain.default_deps(state, stop_fetching_inputs=_stop_fetching_inputs, pool=GPU_POOL,
+                                          lora_reload=loras.reload))
 
 
 @app.function(
@@ -136,6 +143,25 @@ def run_media() -> dict:
     return drain.drain(drain.default_deps(state, stop_fetching_inputs=_stop_fetching_inputs, pool=MEDIA_POOL))
 
 
+@app.function(
+    image=gpu_image,
+    gpu=c.TRAIN_GPU,
+    cpu=(c.TRAIN_CPU_REQUEST, c.TRAIN_CPU_LIMIT),
+    memory=c.TRAIN_MEMORY_MIB,
+    timeout=c.TRAIN_TIMEOUT_S,
+    max_containers=c.TRAIN_MAX_CONTAINERS,
+    scaledown_window=c.TRAIN_SCALEDOWN_S,
+    retries=c.RETRIES,
+    volumes={c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras},
+    secrets=[secret],
+    env={**c.CONTAINER_ENV, **BAKED_ENV, "CLIPCART_MODELS_DIR": c.WEIGHTS_MOUNT},
+)
+def train_worker() -> dict:
+    from clipcart_worker.cloud import train
+
+    return train.train_once(train.default_deps(state, commit=loras.commit))
+
+
 def _pool_spawns() -> dict:
     return {"gpu": run_gpu.spawn, "analyze": run_analyze.spawn, "media": run_media.spawn}
 
@@ -154,7 +180,7 @@ def _pool_spawns() -> dict:
 def wake():
     from clipcart_worker.cloud import wake as w
 
-    return w.asgi_app(lambda: w.default_deps(state, spawn=_pool_spawns()))
+    return w.asgi_app(lambda: w.default_deps(state, spawn=_pool_spawns(), spawn_train=train_worker.spawn))
 
 
 @app.function(
@@ -167,11 +193,13 @@ def wake():
     cpu=c.LIGHT_CPU,
     memory=c.LIGHT_MEMORY_MIB,
     env=BAKED_ENV,
+    volumes={c.LORA_MOUNT: loras},
 )
 def sweep() -> dict:
     from clipcart_worker.cloud import sweep as s
 
-    return s.sweep(s.default_deps(state, spawn=_pool_spawns()))
+    return s.sweep(s.default_deps(state, spawn=_pool_spawns(), spawn_train=train_worker.spawn,
+                                  lora_reload=loras.reload, lora_commit=loras.commit))
 
 
 @app.function(

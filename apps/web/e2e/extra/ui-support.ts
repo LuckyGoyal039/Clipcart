@@ -36,8 +36,7 @@ export async function putFixture(key: string) {
 }
 
 /** Signs a user up through the UI and returns a logged-in context plus ids. */
-export async function newUser(browser: Browser, baseURL: string, tag: string, characters: string[]) {
-  const email = h2Email(tag);
+export async function newUser(browser: Browser, baseURL: string, tag: string, characters: string[], email = h2Email(tag)) {
   const ctx = await browser.newContext({ baseURL });
   const page = await ctx.newPage();
   await signUp(page, email);

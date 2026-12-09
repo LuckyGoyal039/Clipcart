@@ -3,7 +3,9 @@
 accelerate==1.16.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e \
     --hash=sha256:43c446b9affb145220946a63fe32e14e968fcfca645d25b5f1f3fdbc375657ae
-    # via clipcart-core
+    # via
+    #   clipcart-core
+    #   peft
 aiohappyeyeballs==2.7.1 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:065665c041c42a5938ed220bdcd7230f22527fbec085e1853d2402c8a3615d9d \
     --hash=sha256:9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472
@@ -147,6 +149,7 @@ huggingface-hub==2.6.0 ; (platform_machine == 'x86_64' and sys_platform == 'linu
     #   clipcart-core
     #   diffusers
     #   kernels
+    #   peft
     #   tokenizers
     #   transformers
 hyperframe==6.1.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
@@ -250,6 +253,7 @@ numpy==2.4.6 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (pl
     #   onnx
     #   onnxruntime
     #   opencv-python-headless
+    #   peft
     #   scikit-image
     #   scipy
     #   tifffile
@@ -339,8 +343,13 @@ packaging==26.4 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or 
     #   kernels
     #   lazy-loader
     #   onnxruntime
+    #   peft
     #   scikit-image
     #   transformers
+peft==0.22.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
+    --hash=sha256:397f09710e3e1b6ad730211468839aa271732b51a50e99d4f44f2a6e8d9a9f0b \
+    --hash=sha256:e7fca396b98e6c1b0b02538e45efd84875c4d0d074c29c837e372cd7c845647a
+    # via clipcart-core
 pillow==13.0.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:73ee25cf8cf8b75d5a5aeed7cb6588f5e5dbfbb0fde51707b630bbb23897645c \
     --hash=sha256:83b37abd87b590acd8f47ca8a61f70893322b11834d36e07c2298dacad4d14d2 \
@@ -376,7 +385,9 @@ psutil==7.2.2 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (p
     --hash=sha256:076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9 \
     --hash=sha256:b58fabe35e80b264a4e3bb23e6b96f9e45a3df7fb7eed419ac0e5947c61e47cc \
     --hash=sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988
-    # via accelerate
+    # via
+    #   accelerate
+    #   peft
 pydantic==2.14.4 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc \
     --hash=sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba
@@ -407,6 +418,7 @@ pyyaml==6.0.4 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (p
     #   accelerate
     #   huggingface-hub
     #   kernels
+    #   peft
     #   transformers
 regex==2026.12.6 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:3bc501495616d757c09d41024b639f9c0618e0914ab8d9026e40052dff922366 \
@@ -438,6 +450,7 @@ safetensors==0.8.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') 
     #   accelerate
     #   clipcart-core
     #   diffusers
+    #   peft
     #   transformers
 scikit-image==0.26.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:21a818ee6ca2f2131b9e04d8eb7637b5c18773ebe7b399ad23dcc5afaa226d2d \
@@ -497,17 +510,21 @@ torch==2.15.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (p
     # via
     #   accelerate
     #   clipcart-core
+    #   peft
 tqdm==4.70.1 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73 \
     --hash=sha256:cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4
     # via
     #   huggingface-hub
     #   insightface
+    #   peft
     #   transformers
 transformers==5.26.0 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') \
     --hash=sha256:0465a77e99685ac4770c6d5d1eb259556378f3a48ad9a59726e4dd148d65d666 \
     --hash=sha256:2d004b7a9b721d2ce91cacdedc938215cdf5627a1cb4bf86a0e9c3d314a62dd1
-    # via clipcart-core
+    # via
+    #   clipcart-core
+    #   peft
 triton==3.9.0 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:1622118a038b0c6e16fa4a0305da62c8b3c15904ee1cc4d4e65846a25969e41e \
     --hash=sha256:5e52ab4e2f1d64f0ac494c9aa723697b793f81a91c4cae4c36608ca0bc4267bf

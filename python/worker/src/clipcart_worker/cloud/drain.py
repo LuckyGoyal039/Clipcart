@@ -207,6 +207,9 @@ class DrainDeps:
     sleep: Callable[[float], None] = time.sleep
     pool: Pool = GPU_POOL
     make_heartbeat: Callable[[CloudSettings, Pool], Any] | None = None  # None: no badge row (tests)
+    # M4: LoRA files on the mounted Volume (None: no LoRA store, LoRA jobs fail final like on the laptop)
+    lora_root: Path | None = None
+    lora_reload: Callable[[], Any] | None = None
 
     def __post_init__(self) -> None:
         if self.make_repo is None:
@@ -244,9 +247,28 @@ def _make_heartbeat(settings: CloudSettings, pool: Pool) -> Any:
                      f"modal:{settings.stage or 'unknown'}", pool.types, kind="modal")
 
 
-def default_deps(state: Any, stop_fetching_inputs: Callable[[], Any] | None = None, pool: Pool = GPU_POOL) -> DrainDeps:
+def default_deps(state: Any, stop_fetching_inputs: Callable[[], Any] | None = None, pool: Pool = GPU_POOL,
+                 lora_reload: Callable[[], Any] | None = None) -> DrainDeps:
+    from clipcart_worker.cloud.constants import LORA_MOUNT
+
+    # M4: only the GPU pool mounts the LoRA Volume (a LoRA generation is a generate job)
+    lora_root = Path(LORA_MOUNT) if pool.name == "gpu" else None
     return DrainDeps(breaker=Breaker(state).for_pool(pool.name), stop_fetching_inputs=stop_fetching_inputs or _no_op,
-                     pool=pool, make_repo=lambda s: _make_repo(s, pool), make_heartbeat=_make_heartbeat)
+                     pool=pool, make_repo=lambda s: _make_repo(s, pool), make_heartbeat=_make_heartbeat,
+                     lora_root=lora_root, lora_reload=lora_reload)
+
+
+def lora_store(deps: DrainDeps, repo: Any) -> Any:
+    """DirLoraStore over the mounted Volume (rows read on the worker's own connection), or NoLoraStore."""
+    from clipcart_local.loras import LORA_ROW_SQL, DirLoraStore, NoLoraStore
+
+    if deps.lora_root is None:
+        return NoLoraStore()
+
+    def fetch(lora_id: str) -> Any:
+        return repo.conn.execute(LORA_ROW_SQL, (lora_id,)).fetchone()
+
+    return DirLoraStore(deps.lora_root, fetch, reload=deps.lora_reload)
 
 
 class _Hooks:
@@ -367,7 +389,7 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
         else:
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
                          cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,
-                         alive=getattr(hb, "touch", None))
+                         alive=getattr(hb, "touch", None), loras=lora_store(deps, repo))
         hooks = _Hooks(hb) if hb is not None else None
         while True:
             if deps.clock() - start > pool.drain_stop_s:

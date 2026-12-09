@@ -29,8 +29,9 @@ CLOUD_APP = WORKER_PKG / "cloud_app.py"
 CLOUD_DIR = WORKER_PKG / "cloud"
 REQ = PYTHON_DIR / "worker" / "requirements.modal.txt"
 
-LIGHT_MODULES = ("constants", "settings", "logs", "queue_sql", "breaker", "spawn_policy", "wake", "sweep")
-GPU_MODULES = ("drain", "ledger_repo", "costs", "caching_storage", "housekeep")
+LIGHT_MODULES = ("constants", "settings", "logs", "queue_sql", "breaker", "spawn_policy", "wake", "sweep", "train_sql",
+                 "lora_gc")
+GPU_MODULES = ("drain", "ledger_repo", "costs", "caching_storage", "housekeep", "train")
 LAPTOP_ONLY = ("ops.py",)  # operator CLI: runs on the laptop, talks to Modal; never imported by a container
 BLOCKED = ("PIL", "torch", "numpy", "structlog", "boto3", "botocore", "clipcart_core", "cv2", "diffusers",
            "onnxruntime", "insightface", "clipcart_local.worker", "clipcart_local.storage", "clipcart_local.config",
@@ -126,8 +127,9 @@ def test_function_kwargs_come_from_the_constants():
     # the timeout covers a 4-image job (numImages 1-4) claimed just before the drain stops claiming
     assert c.RUN_WORKER_TIMEOUT_S >= c.DRAIN_STOP_S + c.JOB_MAX_S + 60 and c.MAX_IMAGES == 4
     assert rg["cpu"] == "(c.CPU_REQUEST, c.CPU_LIMIT)" and rg["memory"] == "c.MEMORY_MIB" and rg["retries"] == "c.RETRIES"
+    assert rg["volumes"] == "{c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras}"
+    assert ra["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
     for kw in (rg, ra):
-        assert kw["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
         assert "CLIPCART_MODELS_DIR" in kw["env"] and "c.CONTAINER_ENV" in kw["env"] and "BAKED_ENV" in kw["env"]
     # the photo checker never takes a GPU
     assert "gpu" not in ra and ra["cpu"] == "c.ANALYZE_CPU" and ra["timeout"] == "c.ANALYZE_TIMEOUT_S"
@@ -139,6 +141,7 @@ def test_function_kwargs_come_from_the_constants():
     assert "gpu" not in hk and hk["schedule"] == "modal.Cron(c.HOUSEKEEP_CRON)"
     for kw in (rg, ra, wk, sw, hk):
         assert kw["secrets"] == "[secret]" and "BAKED_ENV" in kw["env"]
+    assert sw["volumes"] == "{c.LORA_MOUNT: loras}" and "volumes" not in wk  # sweep GCs LoRA files; wake never
     assert sw["schedule"] == "modal.Period(minutes=SWEEP_PERIOD_MIN)" and sw["timeout"] == "c.SWEEP_TIMEOUT_S"
     assert c.SWEEP_PERIOD_MIN_BY_ENV == {"main": 30, "dev": 120}
     assert wk["timeout"] == "c.WAKE_TIMEOUT_S"
@@ -154,10 +157,28 @@ def test_function_kwargs_come_from_the_constants():
     assert "secrets" not in fw and "gpu" not in fw and fw["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
 
 
+def test_train_worker_shape():
+    """M4: one A10, one container, no retries, the 2700 s timeout; mounts the weights and the LoRA Volume."""
+    tw = _app_function_kwargs(_functions()["train_worker"])
+    assert tw["image"] == "gpu_image" and tw["gpu"] == "c.TRAIN_GPU" and c.TRAIN_GPU == "A10"
+    assert tw["max_containers"] == "c.TRAIN_MAX_CONTAINERS" and c.TRAIN_MAX_CONTAINERS == 1
+    assert tw["retries"] == "c.RETRIES" and c.RETRIES == 0
+    assert tw["timeout"] == "c.TRAIN_TIMEOUT_S" and c.TRAIN_TIMEOUT_S == 2700
+    assert tw["scaledown_window"] == "c.TRAIN_SCALEDOWN_S" and tw["memory"] == "c.TRAIN_MEMORY_MIB"
+    assert tw["cpu"] == "(c.TRAIN_CPU_REQUEST, c.TRAIN_CPU_LIMIT)" and tw["secrets"] == "[secret]"
+    assert tw["volumes"] == "{c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras}"
+    assert "schedule" not in tw and "min_containers" not in tw
+    src = CLOUD_APP.read_text(encoding="utf-8")
+    assert "train.train_once(train.default_deps(state, commit=loras.commit))" in src
+    assert "spawn_train=train_worker.spawn" in src and "lora_reload=loras.reload" in src
+    assert "lora_commit=loras.commit" in src
+
+
 def test_named_objects_and_forbidden_calls():
     src = CLOUD_APP.read_text(encoding="utf-8")
     assert ("modal.Volume.from_name(c.VOLUME_NAME, environment_name=c.WEIGHTS_ENVIRONMENT, create_if_missing=False)"
             in src)
+    assert "modal.Volume.from_name(c.LORA_VOLUME_NAME, create_if_missing=False)" in src
     assert "modal.Dict.from_name(c.STATE_DICT, create_if_missing=True)" in src
     assert src.count("create_if_missing=True") == 1  # only the free Dict
     assert "modal.Secret.from_name(c.SECRET_NAME)" in src

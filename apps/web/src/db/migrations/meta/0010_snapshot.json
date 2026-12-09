@@ -1,6 +1,6 @@
 {
   "id": "a40b97f9-997e-4688-b0a5-70c54fe5afc8",
-  "prevId": "5ba3afa5-f464-42d3-97b0-63caae85b7ac",
+  "prevId": "a151f8fa-e979-4f3e-9393-e26a59f173a7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1239,6 +1239,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "generations_lora_idx": {
+          "name": "generations_lora_idx",
+          "columns": [
+            {
+              "expression": "lora_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1266,6 +1281,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "generations_lora_id_loras_id_fk": {
+          "name": "generations_lora_id_loras_id_fk",
+          "tableFrom": "generations",
+          "tableTo": "loras",
+          "columnsFrom": [
+            "lora_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1439,6 +1467,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "jobs_train_user_day_idx": {
+          "name": "jobs_train_user_day_idx",
+          "columns": [
+            {
+              "expression": "(\"payload\"->>'userId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "type = 'train_lora'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1453,6 +1503,233 @@
         "jobs_status_check": {
           "name": "jobs_status_check",
           "value": "\"jobs\".\"status\" IN ('waiting','running','done','failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.loras": {
+      "name": "loras",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "character_id": {
+          "name": "character_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "base_model": {
+          "name": "base_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "preset": {
+          "name": "preset",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "trigger_word": {
+          "name": "trigger_word",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config": {
+          "name": "config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "photo_ids": {
+          "name": "photo_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step": {
+          "name": "step",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_steps": {
+          "name": "total_steps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "volume_path": {
+          "name": "volume_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "train_seconds": {
+          "name": "train_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cost_usd": {
+          "name": "cost_usd",
+          "type": "numeric(10, 4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_message": {
+          "name": "error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "loras_char_idx": {
+          "name": "loras_char_idx",
+          "columns": [
+            {
+              "expression": "character_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "loras_one_active_idx": {
+          "name": "loras_one_active_idx",
+          "columns": [
+            {
+              "expression": "character_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "status IN ('queued','training')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "loras_character_id_characters_id_fk": {
+          "name": "loras_character_id_characters_id_fk",
+          "tableFrom": "loras",
+          "tableTo": "characters",
+          "columnsFrom": [
+            "character_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "loras_character_id_idempotency_key_key": {
+          "name": "loras_character_id_idempotency_key_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "character_id",
+            "idempotency_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "loras_preset_check": {
+          "name": "loras_preset_check",
+          "value": "\"loras\".\"preset\" IN ('quick','standard')"
+        },
+        "loras_status_check": {
+          "name": "loras_status_check",
+          "value": "\"loras\".\"status\" IN ('queued','training','ready','failed','canceled')"
+        },
+        "loras_trigger_word_check": {
+          "name": "loras_trigger_word_check",
+          "value": "\"loras\".\"trigger_word\" ~ '^[a-z]{3,12}$'"
+        },
+        "loras_total_steps_check": {
+          "name": "loras_total_steps_check",
+          "value": "\"loras\".\"total_steps\" IS NULL OR \"loras\".\"total_steps\" BETWEEN 1 AND 1500"
+        },
+        "loras_step_check": {
+          "name": "loras_step_check",
+          "value": "\"loras\".\"step\" IS NULL OR (\"loras\".\"step\" >= 0 AND (\"loras\".\"total_steps\" IS NULL OR \"loras\".\"step\" <= \"loras\".\"total_steps\"))"
+        },
+        "loras_ready_has_path_check": {
+          "name": "loras_ready_has_path_check",
+          "value": "\"loras\".\"status\" <> 'ready' OR \"loras\".\"volume_path\" IS NOT NULL"
+        },
+        "loras_photo_ids_check": {
+          "name": "loras_photo_ids_check",
+          "value": "cardinality(\"loras\".\"photo_ids\") BETWEEN 1 AND 20"
         }
       },
       "isRLSEnabled": false

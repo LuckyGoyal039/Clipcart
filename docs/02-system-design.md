@@ -112,12 +112,20 @@ CREATE TABLE loras (
   cost_usd      numeric(10,4),
   error_code    text,
   error_message text,
+  idempotency_key text,                     -- M4: replay of POST /characters/{id}/loras
   created_at    timestamptz NOT NULL DEFAULT now(),
   started_at    timestamptz,
   completed_at  timestamptz,
-  updated_at    timestamptz NOT NULL DEFAULT now()
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  -- M4 (migration 0009_loras, idempotent): CHECKs on preset/status, trigger_word ~ '^[a-z]{3,12}$', total_steps 1..1500,
+  -- 0 <= step <= total_steps, ready => volume_path set, 1..20 photo_ids
+  UNIQUE (character_id, idempotency_key)
 );
 CREATE INDEX loras_char_idx ON loras (character_id, created_at DESC);
+CREATE UNIQUE INDEX loras_one_active_idx ON loras (character_id) WHERE status IN ('queued','training');
+-- also: generations_lora_idx ON generations (lora_id);
+--       jobs_train_user_day_idx ON jobs ((payload->>'userId'), created_at) WHERE type = 'train_lora'
+--       (the 2-trainings-per-day count reads jobs, so deleting a character cannot reset it)
 
 CREATE TABLE generations (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -322,6 +330,24 @@ claim never takes a second analyze job for a character while one runs. Code:
   of 3; a crashed worker's final failure puts its photos back to `uploaded` with an error.
 - Thresholds are versioned (`ANALYZER_VERSION`); a new version re-analyses every photo.
 
+### Migration order (drizzle)
+
+- The drizzle migrator ignores `idx` and file names. It reads the newest `created_at` in
+  `drizzle.__drizzle_migrations` and applies only journal entries whose `when` is greater. An entry dated before a
+  migration a DB already applied is skipped there forever, with no error.
+- Rule: branches that add migrations in parallel each date theirs after every `when` already in `dev` and already
+  applied on the shared dev DB. Whoever merges LAST renumbers: new number after the last one in `dev`, new `when`
+  after every known `when`, snapshot `prevId` set to the latest snapshot in `dev`, and SQL made idempotent
+  (`CREATE ... IF NOT EXISTS`, constraints / FKs / triggers added inside `DO` blocks that check `pg_constraint` /
+  `pg_trigger` first) when any DB may already have the old version.
+- Example: the LoRA migration was `0006_loras` (when 1796729808587) and the dev DB applied it. `0007_videos`
+  (1796796472859, in `dev`, also on the dev DB) came after it and V4 brings `0008_talking_videos` (1796810000000), so
+  it is now `0009_loras` (when 1796840000000, idempotent, snapshot chained on 0007). On the dev DB it runs once more
+  and changes nothing; on a fresh or prod DB it creates everything. Cloud-first's `0010_*` (1796850000000) sorts
+  after it. When V4 merges after loras, 0008 keeps its number and `when` (below 0009 is fine on a fresh DB, but a DB
+  that already applied 0009 would skip it: V4 then renumbers after the newest `when` in `dev`, per the rule). `src/db/migrations-journal.test.ts` checks the order and the guards;
+  `src/db/migration-0009-loras.test.ts` (opt-in, a throwaway local Postgres) proves both paths with the real migrator.
+
 ## 4. API
 
 See [`api/openapi.yaml`](api/openapi.yaml). Open it in https://editor.swagger.io or the
@@ -329,7 +355,10 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
 
 ## 5. Worker on Modal
 
-- One Modal app `clipcart-worker`: `run_worker` (GPU, A10G), `train_lora` (GPU), `wake` (web endpoint, CPU), `sweep` (scheduled, CPU).
+- One Modal app `clipcart-worker`: `run_worker` (GPU, A10G), `train_worker` (GPU, M4 LoRA), `wake` (web endpoint, CPU), `sweep` (scheduled, CPU).
+- Other GPUs for training (L4, A100-40GB) are NOT priced in `pricing.GPU_USD_S` and so cannot be used; their
+  numbers (unverified estimates: L4 ~1.6x slower than the A10 at a similar price, A100-40GB ~2x faster at ~2.5x
+  the price) need a re-check on modal.com/pricing and a new `RATES_DATE` first.
 - Model weights on a Modal Volume (downloaded once). Loaded in `@modal.enter()` once per container.
 - `wake`: checks bearer token, calls `run_worker.spawn()`, returns 202.
 - `run_worker`: loop `takeNextJob → process → finishJob/failJob` until queue empty, then return. Container stays warm for `scaledown_window`.
@@ -349,6 +378,35 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
     job's rows; `jobs.result.pipeline = 'modal'`. The budget is checked before every claim.
   - `wake` and `sweep` run on a light CPU image (stdlib + psycopg only); they fail open with one spawn when the
     DB is unreachable (safe because `run_worker` has `max_containers = 1`).
+- M4 LoRA as built (locked until runbook section 10; the web flag `LORA_ENABLED` is off by default):
+  - `train_worker` (A10, `max_containers = 1`, `retries = 0`, timeout 2700 s, scaledown 60 s) trains ONE LoRA per
+    call (`cloud/train.py`, our own small trainer `clipcart_core/lora/train.py`: one caption `a photo of ohwx
+    person`, face-centred crops, UNet attention LoRA via peft, no prior preservation). Jobs `type = 'train_lora'`,
+    payload `{loraId, characterId, userId}`, `max_attempts = 1` (every failure is final), `locked_by =
+    'modal-train:<task>:<pid>'` (never `modal:`: the generate sweep and the laptop never touch them).
+  - The file goes to the Modal Volume `clipcart-loras` (`/loras`) at `u/{userId}/c/{characterId}/{loraId}.safetensors`
+    (written to a `.tmp` dir, renamed, then `commit()`); `loras.volume_path` stores that path. It never goes to S3
+    and the API never returns it. `run_worker` mounts the Volume read-side (one `reload()` when a file is missing).
+  - Generation: `lora` = the LoRA on plain SDXL (prompt_only base), `lora_instantid` = LoRA + InstantID. The engine
+    loads the LoRA for one call and always unloads it, restoring the exact attention processors and every
+    `requires_grad` flag (peft flips them; the tiny A/B/A test caught the drift); a LoRA layer left behind retires
+    the container (`INTERNAL/lora_unload_failed`). LoRA needs `offload = none`, so it runs on Modal only.
+  - `wake` also runs the training spawn check (waiting training, none running, spend + reserve <= budget, breaker
+    closed); it fails CLOSED on a DB error, and the wake response is unchanged. The `sweep` mounts the LoRA Volume:
+    it fails stale (15 min without heartbeat), overdue (90 min waiting) and orphan trainings, spawns
+    `train_worker` when needed and deletes LoRA files whose lora row is not queued/training/ready (character or
+    account deleted -> file gone within 30 min).
+  - Training deadline (decided 2026-12-09): the standard preset's soft deadline is **2000 s**, not the 2200 s of the
+    first plan. Why: every queued/running training reserves its worst case (soft deadline + 60 s cleanup + 15 s boot
+    at the worst A10 rate, ~$0.000398/s). At 2000 s that is $0.827, so the default `DAILY_BUDGET_USD = 1.00` still
+    leaves ~$0.17 for images on a training day; 2200 s would reserve $0.906 and leave ~$0.09 (barely one 4-image
+    job). The cost: less headroom. The estimate is 180 s load + 800 steps x 1.8 s/step = ~1620 s (27 min), 19%
+    under 2000 s; the run still fits at up to ~2.27 s/step. Past the deadline the training fails for good
+    (`TIMEOUT/soft_deadline`, `max_attempts = 1`) and its seconds are charged. The hard Modal timeout stays 2700 s
+    (>= 2000 + 300 s for load, save and commit). If the first real run (runbook section 10 step 6) measures more
+    than ~2.0 s/step, raise `soft_deadline_s` in `clipcart_core/lora/presets.py` and `lora-presets.json` together
+    (a parity test keeps them equal; `test_lora_presets.py` fails if a reserve passes the budget), plus
+    `TRAIN_MAX_SOFT_DEADLINE_S`, and redo the budget line in runbook step 4. Quick stays 1200 s (~10 min est.).
 
 ## 6. Live progress
 
@@ -363,7 +421,11 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 - JSON logs: pino (Next.js), structlog (Python). Fields: ts, level, msg, requestId, userId, jobId, generationId, durationMs.
 - No Sentry (D16). Unhandled errors are logged as JSON with stack traces and requestId; job failures are kept in the DB.
 - Durable error record in DB: `jobs.last_error`, `*.error_code`, `*.error_message`.
-- Error codes split into retryable (GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED, STORAGE_ERROR) and final (NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, VALIDATION).
+- Error codes split into retryable (GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED, STORAGE_ERROR) and final (NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, NOT_ENOUGH_PHOTOS, VALIDATION).
+- M4 reasons (all final; exit codes 50-56 in `clipcart_worker/exit_codes.py`): `LORA_FILE_MISSING/lora_file_missing`,
+  `LORA_FILE_MISSING/lora_not_on_this_worker` (the laptop), `VALIDATION_FAILED/lora_file_invalid`,
+  `VALIDATION_FAILED/lora_needs_full_gpu`, `NOT_ENOUGH_PHOTOS/photos_removed`, `INTERNAL/non_finite_loss`,
+  `INTERNAL/lora_unload_failed` (retires the container). A training job is never retried (`max_attempts = 1`).
 - Retry with backoff: `run_after = now() + 30s * 2^attempts`.
 - Users see `code` + safe message + requestId; never stack traces.
 
@@ -372,17 +434,18 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 | Layer | Guard | Default |
 |---|---|---|
 | Modal | Workspace budget | $30/month |
-| Modal | `timeout` | generate 300 s (M0 CLI) / 2520 s per M3 `run_worker` call (covers a 4-image job claimed at the 1200 s drain stop), analyze 300 s, train 3600 s |
+| Modal | `timeout` | generate 300 s (M0 CLI) / 2520 s per M3 `run_worker` call (covers a 4-image job claimed at the 1200 s drain stop), analyze 300 s, train 2700 s (`train_worker`: the largest soft deadline 2000 s + 300 s and more; a hung run costs at most ~$1.11) |
 | Modal | `max_containers` | generate 1 (M3: one A10 drains the queue serially; extra wakes queue as inputs), train 1 |
 | Modal | `scaledown_window` | 120 s |
 | App | Kill switch env `GENERATION_ENABLED` | true |
 | App | Global daily budget `DAILY_BUDGET_USD` (sum of usage_events today) | 1.00 |
-| App | Per user per day (same for every signed-in user; no allowlist) | 50 images (`DAILY_IMAGE_LIMIT_PER_USER`; counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 LoRA trainings |
+| App | Per user per day (same for every signed-in user; no allowlist) | 50 images (`DAILY_IMAGE_LIMIT_PER_USER`; counts requested images: sum of `numImages` of today's queued, running and succeeded generations), 2 LoRA trainings (counted from `jobs`, any state, also after the character is deleted) |
+| App | LoRA training (M4, `LORA_ENABLED`) | 1 queued/running training per user and per character; steps <= 1500; soft deadline quick 1200 s / standard 2000 s (why 2000: §5 "Training deadline"); every queued/running training reserves its worst case (quick $0.508, standard $0.827) and the POST refuses when today's spend + reserves + the new reserve > `DAILY_BUDGET_USD`; the training and generation POSTs share the per-user advisory lock `gen:<userId>` and the generation check also counts the reserves; the worker re-checks spend + reserve before it claims |
 | App | Queued jobs per user | 3 generations and 8 images (queued + running) |
 | App | Characters per user | 5 |
 | App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
 | App | Idempotency-Key on paid POSTs | 24 h |
-| Queue | max_attempts | 3 |
+| Queue | max_attempts | 3 (train_lora: 1) |
 | Bench | `--max-cost` flag; quick mode by default | $1 |
 | Neon | Sweeper every 30 min, not every minute | — |
 | Storage | Sweeper deletes `pending_upload` leftovers after 1 day (Neon stores lifecycle rules but does not run them) | — |
@@ -615,7 +678,7 @@ VAE tiling; 768x448 / 448x768 / 576x576, 8k+1 frames); fallback Wan 2.2 TI2V-5B.
 the 6 GB GPU at a time), `ffmpeg.encode_frames`, a weights manifest entry and a THIRD_PARTY_NOTICES row; the worker,
 DB, API and UI do not change. Gate: peak VRAM under 5.6 GB for 5 s at 768x448.
 
-**Migration note (read before merging `lora-training`).** `0007_videos` is numbered 0007 and its journal `when`
+**Migration note (resolved: loras is now `0009_loras`, see §3 "Migration order").** `0007_videos` is numbered 0007 and its journal `when`
 (1796796472859) is after the parked lora branch's `0006_loras` (1796729808587), which the dev DB has already applied.
 The drizzle migrator ignores `idx` and applies an entry only when its `when` is greater than the newest applied one, so
 any DB that applied 0007 without 0006 (prod, CI, a fresh branch) will **silently skip loras**. At that merge either

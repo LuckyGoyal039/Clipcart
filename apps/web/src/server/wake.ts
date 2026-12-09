@@ -12,6 +12,9 @@
  *   character and server instance.
  * - postWake: Bearer MODAL_WAKE_TOKEN (+ Modal proxy auth headers when set), 8 s timeout, never throws, never
  *   logs the token. Without a wake URL it logs once and does nothing (the Modal sweep is the safety net).
+ * - scheduleTrainWake (M4): after a LoRA training is queued, POST the same endpoint after the response. It does
+ *   NOT touch generations (no last_wake_at). The endpoint never parses the body and starts the training worker
+ *   itself when a training is waiting.
  */
 import { after } from "next/server";
 import { sql } from "drizzle-orm";
@@ -26,7 +29,7 @@ const REWAKE_PRECHECK_MS = 50_000;
 const PHOTO_REWAKE_MS = 60_000;
 
 export type WakeReason = "created" | "rewake";
-export type WakeKind = "generation" | "photos" | "video";
+export type WakeKind = "generation" | "photos" | "video" | "lora";
 
 export function workerMode(): "local" | "modal" {
   return env().WORKER_MODE;
@@ -124,6 +127,12 @@ export async function maybeRewakePhotos(characterId: string, requestId: string, 
   } catch (err) {
     log.warn("worker_rewake_failed", { requestId, characterId, error: err instanceof Error ? err.name : "unknown" });
   }
+}
+
+/** M4: a LoRA training was queued. In modal mode, wake the worker after the response (no DB write). */
+export function scheduleTrainWake(loraId: string, requestId: string): void {
+  if (workerMode() !== "modal") return;
+  after(() => postWake(loraId, requestId, "created", "lora"));
 }
 
 /** POST path: in modal mode, stamp last_wake_at and wake the worker after the response. */

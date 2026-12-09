@@ -25,12 +25,14 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+from clipcart_core.errors import JobError
 from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
 from clipcart_local import analyze, policy, video_job
 from clipcart_local.db import JOB_TYPES, LostLock
+from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
 from clipcart_local.heartbeat import Heartbeat
@@ -66,6 +68,7 @@ class Runtime:
     clock: Callable[[], float] = time.monotonic
     progress_interval: float = 1.0
     disabled_face_methods: frozenset[str] = frozenset()  # per-method kill switch (CLIPCART_DISABLED_FACE_METHODS)
+    loras: LoraStore = field(default_factory=NoLoraStore)  # LoRA files: none on the laptop, the Volume on Modal
     video_engine: Any = None  # clipcart_core.video engine (generate_video), checked and loaded at startup
     video_deadline_s: float = DEFAULT_VIDEO_DEADLINE_S
     video_repo: Callable[[Any], Any] | None = None  # tests: Runtime -> VideoRepo-like; default VideoRepo(repo.conn)
@@ -153,6 +156,12 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
     method = str(gen.get("face_method") or "")
     if method in rt.disabled_face_methods:  # per-method kill switch, before any GPU work
         return _fail(rt, job, gen["id"], policy.method_disabled_failure(method), jlog)
+    lora = None
+    if method in LORA_METHODS:  # M4: resolve the LoRA once per job, before any GPU work; a failure is final
+        try:
+            lora = rt.loras.resolve(gen, _lora_strength(gen))
+        except JobError as exc:
+            return _fail(rt, job, gen["id"], Failure(exc.code.value, exc.reason, exc.message, False), jlog)
     n = max(1, int(gen.get("num_images") or 1))
     saved = rt.repo.saved_images(gen["id"])
     todo = [i for i in range(n) if i not in saved]
@@ -185,11 +194,12 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
             rate_usd_s=Decimal(0),
             pipeline="local",
             image_index=i,
+            **({"lora": lora} if lora is not None else {}),
         )
         cold = 0
         if outcome["status"] != "succeeded":
             failure = Failure.from_outcome_error(outcome["error"] or {})
-            retire = bool(outcome.get("retire")) and failure.reason == "cuda_error"
+            retire = policy.must_retire(failure, bool(outcome.get("retire")))
             failed_at = i
             break
 
@@ -254,6 +264,17 @@ def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], refe
     if partial is not None:
         return JobResult("succeeded", partial, retire)
     return JobResult("succeeded")
+
+
+LORA_METHODS = ("lora", "lora_instantid")
+
+
+def _lora_strength(gen: dict[str, Any]) -> float:
+    settings = gen.get("settings") or {}
+    try:
+        return float(settings.get("loraStrength", 0.9)) if isinstance(settings, dict) else 0.9
+    except (TypeError, ValueError):
+        return 0.9
 
 
 def _success_stats(rt: Runtime, gen: dict[str, Any], rows: dict[int, dict[str, Any]], last: dict[str, Any] | None,
@@ -479,7 +500,8 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
             hooks.done(job, stop)
         done += 1
         if res.retire:
-            log.error("worker_retiring", reason="cuda_error", hint="restart the worker")
+            log.error("worker_retiring", reason=res.failure.reason if res.failure else "unknown",
+                      hint="restart the worker")
             return EXIT_RETIRED
         if once or (max_jobs is not None and done >= max_jobs):
             return EXIT_OK

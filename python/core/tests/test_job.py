@@ -346,6 +346,7 @@ def test_retirement_table():
         ("INTERNAL", "cuda_error"),
         ("INTERNAL", "non_finite_output"),
         ("INTERNAL", "unexpected_remote"),
+        ("INTERNAL", "lora_unload_failed"),
     }
     for s in REASONS:
         if s.code in (ErrorCode.VALIDATION_FAILED, ErrorCode.NO_FACE_IN_REFERENCE) or s.reason == "soft_deadline":

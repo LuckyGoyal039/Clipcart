@@ -31,6 +31,8 @@ export type Me = {
   usageToday: { images: number; loraTrainings: number; costUsd: string };
   limits: { imagesPerDay: number; loraTrainingsPerDay: number; characters: number; queuedJobs: number };
   capacity: Capacity;
+  /** loraTraining: false until the paid cloud GPU is switched on (LORA_ENABLED). */
+  features: { loraTraining: boolean };
 };
 
 export type Character = {
@@ -87,6 +89,29 @@ export type Photo = {
   height: number | null;
   createdAt: string;
 };
+
+export type LoraStatus = "queued" | "training" | "ready" | "failed" | "canceled";
+
+export type Lora = {
+  id: string;
+  characterId: string;
+  baseModel: "sdxl";
+  preset: "quick" | "standard";
+  status: LoraStatus;
+  progress: number;
+  step: number | null;
+  totalSteps: number | null;
+  photoCount: number;
+  triggerWord: string;
+  trainSeconds: number | null;
+  costUsd: string | null;
+  error: { code: string; message: string; retryable: boolean } | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+};
+
+export const TERMINAL_LORA_STATUSES: LoraStatus[] = ["ready", "failed", "canceled"];
 
 export type UploadTicket = {
   photoId: string;
