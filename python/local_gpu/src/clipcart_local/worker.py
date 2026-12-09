@@ -281,6 +281,19 @@ def _fail(rt: Runtime, job: dict[str, Any], generation_id: Any, failure: Failure
     return JobResult(status, failure)
 
 
+def fail_job(rt: Runtime, job: dict[str, Any], failure: Failure, jlog: Any = None) -> JobResult:
+    """Fail (or retry) a job after a crash in its handler, with its subject row, by job type.
+
+    run_loop's crash path uses this so no job type is left `running` by a worker bug."""
+    jlog = jlog or log.bind(jobId=str(job["id"]), jobType=str(job.get("type")))
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    handler = FAILERS.get(str(job.get("type")))
+    if handler is not None:
+        return handler(rt, job, failure, jlog)
+    gid = payload.get("generationId") if job.get("type") == "generate" else None
+    return _fail(rt, job, gid, failure, jlog)
+
+
 def _unknown(rt: Runtime, job: dict[str, Any]) -> JobResult:
     f = Failure("VALIDATION_FAILED", "unknown_job_type", f"This worker cannot run {str(job.get('type'))[:40]!r} jobs.", False)
     return _fail(rt, job, None, f, log.bind(jobId=str(job["id"]), jobType=str(job.get("type"))))
@@ -291,6 +304,9 @@ HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
     "generate": process_job,
     "analyze_photos": analyze.process_analyze,
 }
+
+# Job types whose subject row is not a generation register their crash handler here (fail_job).
+FAILERS: dict[str, Callable[[Runtime, dict[str, Any], Failure, Any], JobResult]] = {}
 
 
 # ---------------------------------------------------------------------------- loop
@@ -339,7 +355,6 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
                 hooks.idle(stop)
             _interruptible_sleep(stop, poll_s, sleep)
             continue
-        gid = (job.get("payload") or {}).get("generationId")
         if hooks is not None:
             hooks.busy(job)
         try:
@@ -347,7 +362,7 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
         except KeyboardInterrupt:
             log.warning("job_aborted", jobId=str(job["id"]))
             try:
-                rt.repo.release(job, gid)
+                rt.repo.release(job)  # the repo finds the subject row from the job type
             except Exception as exc:  # noqa: BLE001
                 log.warning("release_failed", error=type(exc).__name__)
             return EXIT_INTERRUPTED
@@ -358,7 +373,7 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
         except Exception as exc:  # noqa: BLE001 - a bug in the worker must not leave the job 'running'
             log.error("worker_error", jobId=str(job["id"]), error=type(exc).__name__, exc_info=True)
             try:
-                _fail(rt, job, gid, policy.worker_failure(), log)
+                fail_job(rt, job, policy.worker_failure())
             except Exception as exc2:  # noqa: BLE001
                 log.error("fail_write_failed", error=type(exc2).__name__)
             res = JobResult("failed")

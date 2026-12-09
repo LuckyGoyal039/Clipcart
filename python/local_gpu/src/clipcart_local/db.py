@@ -127,29 +127,34 @@ class PgRepo:
                  "types": self.types},
             ).fetchall()
             for r in rows:
-                if r["type"] == "analyze_photos":
-                    cid = (r["payload"] or {}).get("characterId")
-                    if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
-                        # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
-                        self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
-                    continue
-                gid = (r["payload"] or {}).get("generationId")
-                if not gid:
-                    continue
-                if r["status"] == "waiting":
-                    self.conn.execute(
-                        "UPDATE generations SET status='queued', stage='queued', progress=0, updated_at=now() "
-                        "WHERE id=%s AND status IN ('queued','running')",
-                        (gid,),
-                    )
-                else:
-                    self.conn.execute(
-                        "UPDATE generations SET status='failed', error_code='WORKER_CRASHED', "
-                        "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
-                        "WHERE id=%s AND status IN ('queued','running')",
-                        (gid,),
-                    )
+                self._reset_subject(r)
         return rows
+
+    def _reset_subject(self, r: dict[str, Any]) -> None:
+        """reset_stale's per-type follow-up: the job's subject row goes back to queued (or failed)."""
+        payload = r["payload"] if isinstance(r["payload"], dict) else {}
+        if r["type"] == "analyze_photos":
+            cid = payload.get("characterId")
+            if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
+                # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
+                self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
+        elif r["type"] == "generate":
+            gid = payload.get("generationId")
+            if not gid:
+                return
+            if r["status"] == "waiting":
+                self.conn.execute(
+                    "UPDATE generations SET status='queued', stage='queued', progress=0, updated_at=now() "
+                    "WHERE id=%s AND status IN ('queued','running')",
+                    (gid,),
+                )
+            else:
+                self.conn.execute(
+                    "UPDATE generations SET status='failed', error_code='WORKER_CRASHED', "
+                    "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
+                    "WHERE id=%s AND status IN ('queued','running')",
+                    (gid,),
+                )
 
     # --------------------------------------------------------------------- queue
     def claim(self) -> dict[str, Any] | None:
@@ -315,8 +320,12 @@ class PgRepo:
             (json.dumps({"skipped": why}), job["id"], self.worker_id),
         )
 
-    def release(self, job: dict[str, Any], generation_id: Any | None) -> None:
-        """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted."""
+    def release(self, job: dict[str, Any], generation_id: Any | None = None) -> None:
+        """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted.
+
+        The subject row is found from the job type (a generate job's payload.generationId). The
+        optional `generation_id` is kept for older callers (the Modal drain) and wins when given."""
+        payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
         with self.conn.transaction():
             self.conn.execute(
                 """
@@ -326,11 +335,13 @@ class PgRepo:
                 """,
                 (job["id"], self.worker_id),
             )
-            if generation_id is not None:
+            gid = generation_id if generation_id is not None else (
+                payload.get("generationId") if job.get("type", "generate") == "generate" else None)
+            if gid is not None:
                 self.conn.execute(
                     "UPDATE generations SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
                     "WHERE id = %s AND status = 'running'",
-                    (generation_id,),
+                    (gid,),
                 )
 
 

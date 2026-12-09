@@ -94,7 +94,7 @@ class FakePhotoRepo:
     def finish_skipped(self, job, why: str) -> None:
         self._own(job).update(status="done", result={"skipped": why})
 
-    def release(self, job, gid) -> None:
+    def release(self, job, gid=None) -> None:
         j = self._own(job)
         j.update(status="waiting", locked_by=None, attempts=j["attempts"] - 1)
 
