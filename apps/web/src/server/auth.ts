@@ -1,10 +1,12 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
 import { db } from "./db";
 import { env } from "./env";
 import { accountOptions, authErrorURL, googleRedirectUri, isGoogleEnabled, socialProviders, userOptions } from "./google-auth";
+import { PROFILE_PATHS, profileProblem } from "./profile-rules";
 import * as schema from "@/db/schema";
 import { FRESH_SIGN_IN_MINUTES } from "@/lib/account-delete";
 
@@ -44,6 +46,14 @@ function createAuth() {
     // "Fresh" = signed in within the last few minutes. Our account deletion uses the same window for users with
     // no password (src/lib/account-delete.ts); Better Auth's own fresh-only endpoints follow it too.
     freshAge: FRESH_SIGN_IN_MINUTES * 60,
+  },
+  // Name and image limits on sign-up and profile updates (Better Auth accepts any string by itself).
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (!PROFILE_PATHS.has(ctx.path)) return;
+      const problem = profileProblem(ctx.body);
+      if (problem) throw new APIError("BAD_REQUEST", { message: problem, code: "INVALID_PROFILE" });
+    }),
   },
   telemetry: { enabled: false },
   plugins: [nextCookies()],

@@ -22,8 +22,8 @@ export const APP_NAV: NavConfig = {
       label: "Gallery",
       href: "/gallery",
       icon: Images,
-      // A generation's detail page belongs to the gallery.
-      match: (p) => isUnder(p, "/generations"),
+      // A generation's detail page and the video pages belong to the gallery.
+      match: (p) => isUnder(p, "/generations") || isUnder(p, "/videos"),
     },
     { id: "account", label: "Account", href: "/account", icon: UserRound },
   ],

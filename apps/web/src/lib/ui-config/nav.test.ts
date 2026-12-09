@@ -25,6 +25,10 @@ describe("activeNavId", () => {
   it("uses custom matchers (gallery also owns /generations/*)", () => {
     expect(activeNavId(APP_NAV, "/generations/42")).toBe("gallery");
     expect(activeNavId(APP_NAV, "/generations")).toBe("gallery");
+    expect(activeNavId(APP_NAV, "/videos")).toBe("gallery");
+    expect(activeNavId(APP_NAV, "/videos/42")).toBe("gallery");
+    expect(activeNavId(APP_NAV, "/videos/new?imageId=1")).toBe("gallery");
+    expect(activeNavId(APP_NAV, "/videos-old")).toBeNull();
   });
   it("returns null when nothing matches", () => {
     expect(activeNavId(APP_NAV, "/sign-in")).toBeNull();

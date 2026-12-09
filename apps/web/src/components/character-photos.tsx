@@ -1,5 +1,5 @@
 "use client";
-import { RotateCw, Star, Trash2 } from "lucide-react";
+import { Clapperboard, RotateCw, Star, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
@@ -9,11 +9,13 @@ import { Card, CardHeader } from "@/components/ds/card/card";
 import { ConfirmDialog } from "@/components/ds/dialog/confirm-dialog";
 import { IconButton } from "@/components/ds/icon-button/icon-button";
 import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { LinkButton } from "@/components/ds/link-button/link-button";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { notify } from "@/components/ds/toast/toast";
 import { LoadError } from "@/components/load-error";
 import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
+import { useVideosEnabled } from "@/components/video/video-feature";
 import { useApi } from "@/hooks/use-api";
 import { usePhotoPolling } from "@/hooks/use-photo-polling";
 import { usePhotoUploads } from "@/hooks/use-photo-uploads";
@@ -56,6 +58,7 @@ export function CharacterPhotos({
   refreshKey?: number;
 }) {
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${character.id}/photos`);
+  const videosOn = useVideosEnabled();
   const uploads = usePhotoUploads();
   const [uploading, setUploading] = useState(false);
   const [rechecking, setRechecking] = useState<string | null>(null);
@@ -179,6 +182,18 @@ export function CharacterPhotos({
               />
               <div className="flex min-w-0 items-center justify-between gap-1">
                 <PhotoStatusBadge photo={p} />
+                {p.status === "accepted" && videosOn && (
+                  <LinkButton
+                    href={`/videos/new?characterId=${character.id}&photoId=${p.id}`}
+                    variant="ghost"
+                    size="sm"
+                    leadingIcon={Clapperboard}
+                    aria-label="Animate photo"
+                    title="Make a short video from this photo"
+                    testId="photo-animate"
+                    className="h-6 w-6 shrink-0 px-0"
+                  />
+                )}
                 {(p.status === "rejected" || (p.status === "uploaded" && p.analysisError)) && (
                   <IconButton
                     icon={RotateCw}

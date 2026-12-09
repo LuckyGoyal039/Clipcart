@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REQUIRED = ("DATABASE_URL", "S3_ENDPOINT", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_BUCKET")
+# Optional keys (video engine, ffmpeg paths): read from the file too; the process environment wins as above.
+OPTIONAL = ("CLIPCART_VIDEO_ENGINE", "CLIPCART_FFMPEG", "CLIPCART_FFPROBE")
 # python/local_gpu/src/clipcart_local/config.py -> repo root is parents[4]
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -63,7 +65,7 @@ def load_env(path: Path | None = None, environ: Mapping[str, str] | None = None)
     values: dict[str, str] = {}
     if path.is_file():
         values.update(parse_env_text(path.read_text(encoding="utf-8-sig")))
-    for k in REQUIRED:
+    for k in (*REQUIRED, *OPTIONAL):
         if environ.get(k):
             values[k] = environ[k]
     return values
@@ -78,6 +80,9 @@ class Settings:
     s3_secret_access_key: str = field(repr=False)
     s3_bucket: str = field(repr=False)
     worker_id: str = ""
+    video_engine: str | None = None  # CLIPCART_VIDEO_ENGINE (None -> kenburns)
+    ffmpeg: str | None = None  # CLIPCART_FFMPEG (None -> PATH)
+    ffprobe: str | None = None  # CLIPCART_FFPROBE (None -> PATH)
 
     @classmethod
     def from_env(cls, path: Path | None = None, environ: Mapping[str, str] | None = None) -> Settings:
@@ -94,6 +99,9 @@ class Settings:
             s3_secret_access_key=v["S3_SECRET_ACCESS_KEY"],
             s3_bucket=v["S3_BUCKET"],
             worker_id=worker_id(),
+            video_engine=v.get("CLIPCART_VIDEO_ENGINE") or None,
+            ffmpeg=v.get("CLIPCART_FFMPEG") or None,
+            ffprobe=v.get("CLIPCART_FFPROBE") or None,
         )
 
 

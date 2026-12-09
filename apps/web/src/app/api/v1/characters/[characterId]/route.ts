@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { characters, generations, jobs } from "@/db/schema";
+import { characters, generations, jobs, videos } from "@/db/schema";
 import { getOwnedCharacter, serializeCharacters } from "@/server/characters";
 import { db } from "@/server/db";
 import { ApiError, authed, json, noContent, uuidParam } from "@/server/http";
@@ -22,6 +22,25 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
     if (running.length > 0) {
       throw new ApiError(409, "CHARACTER_BUSY", "Character is busy", "A generation is running for this character. Try again when it finishes.");
     }
+    const runningVideos = await tx
+      .select({ id: videos.id })
+      .from(videos)
+      .where(and(eq(videos.characterId, c.id), eq(videos.status, "running")));
+    if (runningVideos.length > 0) {
+      throw new ApiError(409, "CHARACTER_BUSY", "Character is busy", "A video is being made for this character. Try again when it finishes.");
+    }
+    // Retire the waiting video jobs of this character's queued videos (the rows cascade with the character; a job
+    // claimed meanwhile hits LostLock in the worker's guarded touch and uploads nothing).
+    await tx
+      .update(jobs)
+      .set({ status: "failed", lastError: "character deleted", finishedAt: new Date() })
+      .where(
+        and(
+          eq(jobs.status, "waiting"),
+          eq(jobs.type, "generate_video"),
+          sql`${jobs.payload}->>'characterId' = ${c.id}`,
+        ),
+      );
     const queued = await tx
       .select({ id: generations.id })
       .from(generations)
@@ -40,7 +59,7 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
     }
     await tx.delete(characters).where(eq(characters.id, c.id));
   });
-  // Hard delete of face data: every object under the character prefix.
+  // Hard delete of face data: every object under the character prefix (photos, gen/ and vid/ files).
   try {
     const n = await deletePrefix(keys.characterPrefix(user.id, c.id));
     log.info("character_files_deleted", { requestId, userId: user.id, characterId: c.id, objects: n });
