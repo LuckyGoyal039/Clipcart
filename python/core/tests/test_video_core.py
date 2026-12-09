@@ -117,6 +117,74 @@ def test_engine_identity() -> None:
     assert api.engine_label(e) == "kenburns@1"
 
 
+# ------------------------------------------------------------------ V3 request parsing and capabilities
+IMG_ID = "11111111-2222-4333-8444-555555555555"
+GEN_ID = "22222222-2222-4333-8444-555555555555"
+ROW = {"motion": "pan_left", "aspect": "square", "duration_s": 3, "seed": 9, "settings": {}}
+
+
+def test_parse_request_v2_row_reads_the_motion_column() -> None:
+    req, end = api.parse_request(ROW)
+    assert req == api.VideoRequest(aspect="square", duration_s=3, seed=9, camera="pan_left", intensity=50)
+    assert end is None
+    assert api.parse_request({**ROW, "settings": None})[0].camera == "pan_left"
+
+
+def test_parse_request_v1_round_trip() -> None:
+    settings = {"v": 1, "camera": "dolly_in", "intensity": 70,
+                "end": {"kind": "generation_image", "imageId": IMG_ID, "generationId": GEN_ID}, "future": [1]}
+    req, end = api.parse_request({**ROW, "motion": "zoom_in", "settings": settings})
+    assert (req.camera, req.intensity) == ("dolly_in", 70)
+    assert end == api.EndFrameRef("generation_image", image_id=IMG_ID, generation_id=GEN_ID)
+    req, end = api.parse_request({**ROW, "settings": {"v": 1, "camera": "static", "intensity": 0,
+                                                       "end": {"kind": "character_photo", "photoId": IMG_ID}}})
+    assert (req.camera, req.intensity) == ("static", 0)
+    assert end == api.EndFrameRef("character_photo", photo_id=IMG_ID)
+
+
+@pytest.mark.parametrize("settings", [
+    {"camera": "spin"}, {"camera": "ZOOM_IN"}, {"camera": None}, {"camera": 1},
+    {"intensity": -1}, {"intensity": 101}, {"intensity": 50.5}, {"intensity": "50"}, {"intensity": True},
+    {"intensity": None},
+    {"end": [IMG_ID]}, {"end": 5}, {"end": {"kind": "video", "imageId": IMG_ID}},
+    {"end": {"kind": "generation_image", "imageId": "not-a-uuid"}},
+    {"end": {"kind": "generation_image", "imageId": IMG_ID, "generationId": "x"}},
+    {"end": {"kind": "generation_image", "imageId": IMG_ID, "photoId": IMG_ID}},
+    {"end": {"kind": "character_photo", "imageId": IMG_ID}},
+    {"end": {"kind": "character_photo", "photoId": IMG_ID, "imageId": IMG_ID}},
+    {"v": 2}, {"v": True},
+])
+def test_parse_request_rejects_tampered_settings(settings: dict) -> None:
+    with pytest.raises(ValueError):
+        api.parse_request({**ROW, "settings": settings})
+
+
+def test_parse_request_rejects_a_non_object_and_a_bad_motion() -> None:
+    with pytest.raises(ValueError):
+        api.parse_request({**ROW, "settings": "camera=static"})
+    with pytest.raises(ValueError):
+        api.parse_request({**ROW, "motion": "spin"})
+
+
+def test_capabilities_unsupported_and_json() -> None:
+    req = api.VideoRequest(aspect="square", duration_s=3, seed=1, camera="dolly_in", intensity=80)
+    assert api.FULL_CAPABILITIES.unsupported(req, True) == []
+    assert api.LEGACY_CAPABILITIES.unsupported(req, True) == ["camera", "end_frame", "intensity"]
+    assert api.LEGACY_CAPABILITIES.unsupported(api.VideoRequest("square", 3, 1, "zoom_in", 50), False) == []
+    narrow = api.VideoCapabilities(frozenset({"auto"}), True, False, durations=(3,), aspects=("square",))
+    assert narrow.unsupported(api.VideoRequest("source", 5, 1, "auto"), False) == ["duration", "aspect"]
+    j = api.FULL_CAPABILITIES.to_json()
+    assert list(j) == ["cameras", "intensity", "endFrame", "durations", "aspects"]
+    assert j["cameras"] == list(api.CAMERAS) and j["durations"] == [3, 4, 5] and j["aspects"] == list(api.ASPECTS)
+    assert api.LEGACY_CAPABILITIES.to_json()["cameras"] == list(api.MOTIONS)
+    assert api.capabilities_of(object()) == api.LEGACY_CAPABILITIES
+
+
+def test_video_settings_v2_keyword_form_still_builds() -> None:
+    s = api.VideoSettings(width=768, height=768, fps=24, frames=72, duration_s=3, motion="zoom_in", seed=1)
+    assert (s.camera, s.intensity, s.end_image, s.extra) == (None, 50, None, {})
+
+
 # ------------------------------------------------------------------ prepare
 def _png(img: Image.Image, **kw) -> bytes:
     buf = io.BytesIO()

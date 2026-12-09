@@ -1392,6 +1392,20 @@ components:
       type: string
       enum: [auto, zoom_in, zoom_out, pan_left, pan_right]
       description: A camera move. `auto` lets the engine choose (the placeholder zooms in).
+    VideoCamera:
+      type: string
+      enum: [auto, zoom_in, zoom_out, pan_left, pan_right, static, slow_push, dolly_in, dolly_out, crash_zoom, whip_pan,
+             tilt_up, tilt_down, crane_up, crane_down, orbit_left, orbit_right, handheld]
+      description: |
+        A camera preset (V3). The first five are the V2 motions. `videos.motion` stores the nearest legacy motion:
+        static, tilt_up, tilt_down and handheld -> auto; slow_push, dolly_in, crash_zoom, crane_down -> zoom_in;
+        dolly_out, crane_up -> zoom_out; orbit_left -> pan_left; whip_pan, orbit_right -> pan_right.
+    VideoIntensity:
+      type: integer
+      minimum: 0
+      maximum: 100
+      default: 50
+      description: How strong the camera move is. 0 = no move; 50 = the V2 strength; ignored by `static`.
     VideoAspect:
       type: string
       enum: [source, landscape, portrait, square]
