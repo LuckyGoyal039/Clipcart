@@ -12,6 +12,7 @@ import re
 import shutil
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -143,17 +144,34 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
 
     # 3a. What the user asked for (V3 settings jsonb; {} on a V2 row). A tampered row is final.
     try:
-        req, _end_ref = vapi.parse_request(video)
+        req, end_ref = vapi.parse_request(video)
     except ValueError:
         jlog.info("job_claimed", engine=label)
         return _fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
     # enums and ints only (never the prompt)
-    jlog.info("job_claimed", engine=label, camera=req.camera, intensity=req.intensity, endFrame=_end_ref is not None)
+    jlog.info("job_claimed", engine=label, camera=req.camera, intensity=req.intensity, endFrame=end_ref is not None)
 
-    # 3b. The source row was deleted (its FK set to null): never animate it, even if its file is still there.
+    # 3b. Can this engine make it? The web app checks the published capabilities too; this is the last word, and it
+    # runs before any download. An engine without intensity renders the default strength.
+    bad = vapi.capabilities_of(engine).unsupported(req, end_ref is not None)
+    if set(bad) - {"intensity"}:
+        jlog.warning("unsupported_setting", fields=bad)
+        return _fail(rt, repo, job, vid, policy.unsupported_setting_failure(), jlog)
+    if "intensity" in bad:
+        jlog.info("intensity_ignored", intensity=req.intensity)
+        req = replace(req, intensity=vapi.DEFAULT_INTENSITY)
+
+    # 3c. The source row was deleted (its FK set to null): never animate it, even if its file is still there.
     if (video["source_kind"] == "generation_image" and video.get("source_image_id") is None) or (
             video["source_kind"] == "character_photo" and video.get("source_photo_id") is None):
         return _fail(rt, repo, job, vid, policy.source_missing_failure(), jlog)
+    # 3d. The end frame: its row must still exist and belong to this video's user and character (a lookup, before
+    # any download; the storage key comes from the live row, never from settings).
+    end_key = None
+    if end_ref is not None:
+        end_key = repo.load_end_source(video, end_ref)
+        if end_key is None:
+            return _fail(rt, repo, job, vid, policy.end_source_missing_failure(), jlog)
     try:
         data = rt.storage.get(video["source_storage_key"])
     except StorageNotFound:
@@ -161,10 +179,24 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
     except StorageError as exc:
         jlog.warning("source_download_failed", error=str(exc))
         return _fail(rt, repo, job, vid, policy.video_storage_failure("source_download_failed"), jlog)
+    end_data = None
+    if end_key is not None:
+        try:
+            end_data = rt.storage.get(end_key)
+        except StorageNotFound:
+            return _fail(rt, repo, job, vid, policy.end_source_missing_failure(), jlog)
+        except StorageError as exc:
+            jlog.warning("end_source_download_failed", error=str(exc))
+            return _fail(rt, repo, job, vid, policy.video_storage_failure("end_source_download_failed"), jlog)
     try:
         image = prepare.load_source(data)
     except vapi.VideoError as err:
         return _fail(rt, repo, job, vid, policy.source_invalid_failure(err.reason), jlog)
+    if end_data is not None:
+        try:
+            req = replace(req, end_image=prepare.load_source(end_data))
+        except vapi.VideoError as err:
+            return _fail(rt, repo, job, vid, policy.source_invalid_failure("end_" + err.reason), jlog)
 
     tmp_root = video_tmp_root()
     tmp_root.mkdir(parents=True, exist_ok=True)
