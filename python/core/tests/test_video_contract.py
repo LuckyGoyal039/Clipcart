@@ -40,3 +40,34 @@ def test_job_type_and_size_cap() -> None:
     assert "'generate_video'" in MIGRATION
     assert f"BETWEEN 1 AND {api.MAX_VIDEO_BYTES}" in MIGRATION
     assert re.search(rf"MAX_VIDEO_BYTES = {api.MAX_VIDEO_BYTES:_}", SCHEMA_TS)
+
+
+def test_openapi_matches() -> None:
+    import yaml
+
+    spec = yaml.safe_load((REPO / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8"))
+    s = spec["components"]["schemas"]
+    assert s["VideoMotion"]["enum"] == list(api.MOTIONS)
+    assert s["VideoAspect"]["enum"] == list(api.ASPECTS)
+    assert s["VideoStatus"]["enum"] == list(api.STATUSES)
+    assert s["VideoStage"]["enum"] == list(api.STAGES)
+    req = s["CreateVideoRequest"]["properties"]
+    assert req["durationS"]["enum"] == list(api.DURATIONS)
+    assert req["prompt"]["maxLength"] == 500
+    assert s["Video"]["properties"]["video"]["properties"]["sizeBytes"]["maximum"] == api.MAX_VIDEO_BYTES
+
+
+def test_ts_stage_list_matches() -> None:
+    types_ts = (WEB / "src" / "lib" / "video-types.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const VIDEO_STAGES = \[(.*?)\]", types_ts, re.S)
+    assert m and re.findall(r'"([a-z_]+)"', m.group(1)) == list(api.STAGES)
+    schemas_ts = (WEB / "src" / "lib" / "video-schemas.ts").read_text(encoding="utf-8")
+    assert "export const VIDEO_DURATIONS = [3, 4, 5] as const;" in schemas_ts and api.DURATIONS == (3, 4, 5)
+    assert "export const VIDEO_PROMPT_MAX = 500;" in schemas_ts
+
+
+def test_key_layout_matches_storage_ts() -> None:
+    storage_ts = (WEB / "src" / "server" / "storage.ts").read_text(encoding="utf-8")
+    assert "videoPrefix: (userId: string, characterId: string, videoId: string) => `u/${userId}/c/${characterId}/vid/${videoId}/`" in storage_ts
+    policy = (REPO / "python" / "local_gpu" / "src" / "clipcart_local" / "policy.py").read_text(encoding="utf-8")
+    assert 'return f"u/{user_id}/c/{character_id}/vid/{video_id}/"' in policy

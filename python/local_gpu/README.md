@@ -95,6 +95,24 @@ what it has and queues a follow-up job.
 Do not leave the GPU worker and a CPU analyzer polling idle 24/7: each poll keeps the Neon compute
 awake (free plan: 100 CU-hours/month).
 
+## Videos (`generate_video`, V2)
+
+The worker runs the configured video engine (`clipcart_core.video`, default the CPU Ken Burns placeholder, which needs
+ffmpeg with libx264 on PATH). The default types include `generate_video`; if the engine check fails (no ffmpeg) the
+worker logs `video_disabled` and keeps the other types. A video-only worker needs no GPU, no GPU lock, no SDXL and no
+face models, so it can run beside the GPU worker or the bench:
+
+```powershell
+uv run --frozen --no-sync clipcart-local-worker --types generate_video                      # video only (exit 3 without ffmpeg)
+uv run --frozen --no-sync clipcart-local-worker --types generate_video --video-engine kenburns --video-deadline-seconds 600
+uv run --frozen --no-sync clipcart-local-worker --types generate_video --once --job-id <id> --user-email-like "e2e-vid-%@test.clipcart.local"  # one test job
+```
+
+Per job: download the source, center-crop and resize, render the mp4 (progress `rendering` 5-90 %), validate it with
+ffprobe (h264, yuv420p, size, duration, faststart, <= 50 MB), make the poster + 256 px thumb, then upload to
+`u/{userId}/c/{characterId}/vid/{videoId}/` only while the job and the video row are still ours. Design:
+docs/02-system-design.md §14. The web app needs `VIDEO_ENABLED=true`.
+
 ## Auto-start on Windows, pause, status
 
 `service\install-worker-task.ps1` registers a scheduled task that starts the worker 60 s after you log on (below-normal
@@ -146,7 +164,12 @@ uv run --frozen pytest -m integration -k "sweeper_integration or cloud_sql"  # r
 uv run --frozen pytest -m integration -s  # ONE real job: dev DB + storage + GPU; cleans up after itself
 uv run --frozen pytest -m gpu -s          # GPU only: instantid -> prompt_only -> instantid, no leak (~5 min)
 uv run --frozen pytest -m integration tests/test_analyze_integration.py -s  # photo analysis only: CPU, no GPU
+uv run --frozen pytest -m ffmpeg          # the video tests that run real ffmpeg (they also run by default when ffmpeg is on PATH)
 ```
+
+`ffmpeg`-marked tests skip when ffmpeg is not on PATH; `CLIPCART_REQUIRE_FFMPEG=1` (set on CI) makes that a failure.
+The real placeholder worker end to end runs from the web app: `pnpm --filter web exec playwright test --project=videos-real`
+(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`).
 
 The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,
 photo (fixture A, uploaded to storage), generation and job, runs `clipcart-local-worker --once --job-id <its job>`
