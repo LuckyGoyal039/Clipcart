@@ -1,13 +1,17 @@
 /**
- * Waking the cloud GPU worker (WORKER_MODE=modal). In local mode every function here is a no-op: the laptop
- * worker polls the jobs table on its own.
+ * Waking the Modal cloud worker (WORKER_MODE=modal, the default). In local mode every function here is a no-op.
  *
- * - scheduleWake: after a generation is queued (POST), stamp last_wake_at and POST the Modal wake endpoint,
- *   after the response is sent.
+ * The wake endpoint counts the runnable jobs of EVERY pool (images on the GPU, photo checks on CPU, ...) and
+ * spawns each pool with work, so one call wakes whatever is waiting; the body is never parsed by the worker.
+ * - scheduleQueueWake: after ANY job is queued (generation POST, photo upload / re-check / delete), POST the
+ *   wake endpoint after the response is sent.
+ * - scheduleWake: the generation flavour (also stamps generations.last_wake_at).
  * - maybeRewake: on a status poll (GET) of a generation still queued after 60 s, atomically claim the
- *   right to re-wake (at most once per 60 s per generation, decided in SQL before the response), then POST
- *   the wake endpoint after the response.
- * - postWake: Bearer MODAL_WAKE_TOKEN, 8 s timeout, never throws, never logs the token.
+ *   right to re-wake (at most once per 60 s per generation, decided in SQL before the response).
+ * - maybeRewakePhotos: on a photo-list poll while a photo check has waited 60 s, at most once per 60 s per
+ *   character and server instance.
+ * - postWake: Bearer MODAL_WAKE_TOKEN (+ Modal proxy auth headers when set), 8 s timeout, never throws, never
+ *   logs the token. Without a wake URL it logs once and does nothing (the Modal sweep is the safety net).
  */
 import { after } from "next/server";
 import { sql } from "drizzle-orm";
@@ -19,43 +23,90 @@ export const WAKE_TIMEOUT_MS = 8000;
 // The re-wake throttle is 60 s (written as interval '60 seconds' in the SQL below).
 // JS precheck that saves a DB round trip on young generations; SQL makes the real (atomic) decision.
 const REWAKE_PRECHECK_MS = 50_000;
+const PHOTO_REWAKE_MS = 60_000;
 
 export type WakeReason = "created" | "rewake";
+export type WakeKind = "generation" | "photos" | "video";
 
 export function workerMode(): "local" | "modal" {
   return env().WORKER_MODE;
 }
 
+let warnedNoUrl = false;
+
 /** POST the wake endpoint. Resolves in all cases (logs the outcome); the token never leaves this function. */
-export async function postWake(generationId: string, requestId: string, reason: WakeReason): Promise<void> {
+export async function postWake(subjectId: string, requestId: string, reason: WakeReason, kind: WakeKind = "generation"): Promise<void> {
   const e = env();
   const started = Date.now();
-  if (!e.MODAL_WAKE_URL || !e.MODAL_WAKE_TOKEN) return;
+  if (!e.MODAL_WAKE_URL || !e.MODAL_WAKE_TOKEN) {
+    if (!warnedNoUrl) {
+      warnedNoUrl = true;
+      log.warn("worker_wake_not_configured", { hint: "set MODAL_WAKE_URL and MODAL_WAKE_TOKEN; jobs start on the Modal sweep only" });
+    }
+    return;
+  }
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${e.MODAL_WAKE_TOKEN}`,
+    "Content-Type": "application/json",
+    "X-Request-Id": requestId,
+  };
+  if (e.MODAL_PROXY_TOKEN_ID && e.MODAL_PROXY_TOKEN_SECRET) {
+    headers["Modal-Key"] = e.MODAL_PROXY_TOKEN_ID;
+    headers["Modal-Secret"] = e.MODAL_PROXY_TOKEN_SECRET;
+  }
   try {
     const res = await fetch(e.MODAL_WAKE_URL, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${e.MODAL_WAKE_TOKEN}`,
-        "Content-Type": "application/json",
-        "X-Request-Id": requestId,
-      },
-      body: JSON.stringify({ generationId, reason }),
+      headers,
+      // The worker never parses the body; generations keep their original shape for the logs and the tests.
+      body: JSON.stringify(kind === "generation" ? { generationId: subjectId, reason } : { kind, id: subjectId, reason }),
       signal: AbortSignal.timeout(WAKE_TIMEOUT_MS),
       cache: "no-store",
     });
     // The body is small and not needed; drain it so the socket is released.
     await res.text().catch(() => "");
-    const fields = { requestId, generationId, reason, status: res.status, durationMs: Date.now() - started };
+    const fields = { requestId, kind, subjectId, reason, status: res.status, durationMs: Date.now() - started };
     if (res.ok) log.info("worker_wake", fields);
     else log.warn("worker_wake", fields);
   } catch (err) {
     log.warn("worker_wake", {
       requestId,
-      generationId,
+      kind,
+      subjectId,
       reason,
       error: err instanceof Error ? err.name : "unknown",
       durationMs: Date.now() - started,
     });
+  }
+}
+
+/** Any enqueue: wake the cloud worker after the response is sent (modal mode only). */
+export function scheduleQueueWake(kind: WakeKind, subjectId: string, requestId: string, reason: WakeReason = "created"): void {
+  if (workerMode() !== "modal") return;
+  after(() => postWake(subjectId, requestId, reason, kind));
+}
+
+/**
+ * Photo-list poll: a photo check still waiting after 60 s gets one more wake (per character, at most once per
+ * 60 s per server instance). The wake call itself runs after the response.
+ */
+const photoRewakes = new Map<string, number>();
+export async function maybeRewakePhotos(characterId: string, requestId: string, now = Date.now()): Promise<void> {
+  if (workerMode() !== "modal") return;
+  const last = photoRewakes.get(characterId);
+  if (last !== undefined && now - last < PHOTO_REWAKE_MS) return;
+  try {
+    const rows = await db.execute<{ id: string }>(sql`
+      select id from jobs
+       where type = 'analyze_photos' and status = 'waiting' and payload->>'characterId' = ${characterId}
+         and run_after < now() - interval '60 seconds'
+       limit 1`);
+    if (rows.length === 0) return;
+    photoRewakes.set(characterId, now);
+    if (photoRewakes.size > 5000) photoRewakes.clear(); // bounded memory on a long-lived instance
+    after(() => postWake(characterId, requestId, "rewake", "photos"));
+  } catch (err) {
+    log.warn("worker_rewake_failed", { requestId, characterId, error: err instanceof Error ? err.name : "unknown" });
   }
 }
 
@@ -68,7 +119,7 @@ export function scheduleWake(generationId: string, requestId: string, reason: Wa
     } catch (err) {
       log.warn("worker_wake_stamp_failed", { requestId, generationId, error: err instanceof Error ? err.name : "unknown" });
     }
-    await postWake(generationId, requestId, reason);
+    await postWake(generationId, requestId, reason, "generation");
   });
 }
 
@@ -90,7 +141,7 @@ export async function maybeRewake(
          and created_at < now() - interval '60 seconds'
          and (last_wake_at is null or last_wake_at < now() - interval '60 seconds')
       returning id`);
-    if (rows.length > 0) after(() => postWake(g.id, requestId, "rewake"));
+    if (rows.length > 0) after(() => postWake(g.id, requestId, "rewake", "generation"));
   } catch (err) {
     log.warn("worker_rewake_failed", { requestId, generationId: g.id, error: err instanceof Error ? err.name : "unknown" });
   }

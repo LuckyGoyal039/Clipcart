@@ -49,16 +49,33 @@ const schema = z.object({
   // Image -> video (V2) kill switch; unset = off, the same semantics as GENERATION_ENABLED.
   VIDEO_ENABLED: bool,
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
-  // Who drains the jobs queue: the laptop worker (local, polls) or the Modal worker (modal, woken over HTTP).
-  WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("local")),
-  // Checked only when WORKER_MODE=modal; any value (or none) is accepted in local mode.
+  // The cloud worker's monthly gate (same value as the Modal Secret's MONTHLY_BUDGET_USD): prod 16, dev 10.
+  MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(10),
+  // Who drains the jobs queue. "modal" (the default): the Modal cloud worker, woken over HTTP after every
+  // enqueue. "local" (being retired): the laptop worker polls; wakes are no-ops.
+  WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("modal")),
+  // The Modal wake endpoint (ops deploy prints it) and its bearer token (the Secret's MODAL_WAKE_TOKEN).
+  // In modal mode, without them no wake is sent (logged once): jobs then start on the Modal sweep only
+  // (every 30 min in prod). A Vercel production deploy (VERCEL_ENV=production) requires both.
   MODAL_WAKE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
   MODAL_WAKE_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  // Modal proxy auth on the wake endpoint (deployed with proxy auth on in prod): a workspace proxy token.
+  MODAL_PROXY_TOKEN_ID: z.preprocess(trimToUndefined, z.string().optional()),
+  MODAL_PROXY_TOKEN_SECRET: z.preprocess(trimToUndefined, z.string().optional()),
+  VERCEL_ENV: z.string().optional(),
   ...googleShape,
 }).superRefine((v, ctx) => {
+  if (!!v.MODAL_PROXY_TOKEN_ID !== !!v.MODAL_PROXY_TOKEN_SECRET) {
+    ctx.addIssue({
+      code: "custom",
+      path: [v.MODAL_PROXY_TOKEN_ID ? "MODAL_PROXY_TOKEN_SECRET" : "MODAL_PROXY_TOKEN_ID"],
+      message: "set both Modal proxy token values or neither",
+    });
+  }
   if (v.WORKER_MODE !== "modal") return;
+  const required = v.VERCEL_ENV === "production"; // a production deploy on Vercel must wake the worker
   if (!v.MODAL_WAKE_URL) {
-    ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_URL"], message: "required when WORKER_MODE=modal" });
+    if (required) ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_URL"], message: "required when WORKER_MODE=modal" });
   } else {
     let url: URL | null = null;
     try {
@@ -72,7 +89,9 @@ const schema = z.object({
     }
   }
   if (!v.MODAL_WAKE_TOKEN) {
-    ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_TOKEN"], message: "required when WORKER_MODE=modal" });
+    if (required || v.MODAL_WAKE_URL) {
+      ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_TOKEN"], message: "required when WORKER_MODE=modal" });
+    }
   } else if (v.MODAL_WAKE_TOKEN.length < 32) {
     ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_TOKEN"], message: "must be at least 32 characters" });
   }

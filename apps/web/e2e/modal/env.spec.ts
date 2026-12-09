@@ -1,6 +1,7 @@
 /**
  * parseServerEnv on fixtures (no server needed): local mode must boot whatever the MODAL_* lines say;
- * modal mode must refuse to boot without a usable wake URL and a long enough token.
+ * modal mode (the default) must refuse a malformed wake URL or a short token, and a Vercel production
+ * deploy must have both.
  */
 import { expect, test } from "@playwright/test";
 import { parseServerEnv } from "../../src/server/env";
@@ -21,19 +22,19 @@ function parse(extra: Record<string, string | undefined>) {
   return parseServerEnv({ ...BASE, ...extra });
 }
 
-test("local mode with empty MODAL_* lines (as in .env.example) boots", () => {
+test("modal (the default) with empty MODAL_* lines (as in .env.example) boots off Vercel production", () => {
   const r = parse({ MODAL_WAKE_URL: "", MODAL_WAKE_TOKEN: "" });
   expect(r.ok).toBe(true);
   if (r.ok) {
-    expect(r.env.WORKER_MODE).toBe("local");
+    expect(r.env.WORKER_MODE).toBe("modal");
     expect(r.env.MODAL_WAKE_URL).toBeUndefined();
     expect(r.env.MODAL_WAKE_TOKEN).toBeUndefined();
   }
 });
 
-test("local mode with the MODAL_* keys absent boots", () => {
+test("with the MODAL_* keys absent it boots in modal mode (wakes are skipped, the Modal sweep starts jobs)", () => {
   const r = parse({});
-  expect(r.ok && r.env.WORKER_MODE).toBe("local");
+  expect(r.ok && r.env.WORKER_MODE).toBe("modal");
 });
 
 test("local mode with a malformed wake URL and a short token still boots", () => {
@@ -41,9 +42,9 @@ test("local mode with a malformed wake URL and a short token still boots", () =>
   expect(r.ok).toBe(true);
 });
 
-test("an empty WORKER_MODE means local", () => {
+test("an empty WORKER_MODE means modal", () => {
   const r = parse({ WORKER_MODE: "" });
-  expect(r.ok && r.env.WORKER_MODE).toBe("local");
+  expect(r.ok && r.env.WORKER_MODE).toBe("modal");
 });
 
 test("an unknown WORKER_MODE is rejected", () => {
@@ -52,9 +53,9 @@ test("an unknown WORKER_MODE is rejected", () => {
   if (!r.ok) expect(r.names).toEqual(["WORKER_MODE"]);
 });
 
-test("modal mode without URL and token names both keys", () => {
+test("a Vercel production deploy in modal mode without URL and token names both keys", () => {
   for (const extra of [{}, { MODAL_WAKE_URL: "", MODAL_WAKE_TOKEN: "" }]) {
-    const r = parse({ WORKER_MODE: "modal", ...extra });
+    const r = parse({ WORKER_MODE: "modal", VERCEL_ENV: "production", ...extra });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.names.sort()).toEqual(["MODAL_WAKE_TOKEN", "MODAL_WAKE_URL"]);
   }
@@ -86,4 +87,25 @@ test("errors name keys, never values", () => {
   const r = parse({ WORKER_MODE: "modal", MODAL_WAKE_URL: "http://secret-host-marker/wake", MODAL_WAKE_TOKEN: "secret-token-marker" });
   expect(r.ok).toBe(false);
   expect(JSON.stringify(r)).not.toContain("secret-");
+});
+
+test("a wake URL without a token is refused even off production", () => {
+  const r = parse({ MODAL_WAKE_URL: "https://ws--clipcart-wake.modal.run" });
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.names).toEqual(["MODAL_WAKE_TOKEN"]);
+});
+
+test("Modal proxy token values come as a pair", () => {
+  const one = parse({ MODAL_PROXY_TOKEN_ID: "wk-abc" });
+  expect(one.ok).toBe(false);
+  if (!one.ok) expect(one.names).toEqual(["MODAL_PROXY_TOKEN_SECRET"]);
+  expect(parse({ MODAL_PROXY_TOKEN_ID: "wk-abc", MODAL_PROXY_TOKEN_SECRET: "ws-def" }).ok).toBe(true);
+});
+
+test("MONTHLY_BUDGET_USD defaults to 10 and must be a non-negative number", () => {
+  const r = parse({});
+  expect(r.ok && r.env.MONTHLY_BUDGET_USD).toBe(10);
+  expect(parse({ MONTHLY_BUDGET_USD: "-1" }).ok).toBe(false);
+  const r16 = parse({ MONTHLY_BUDGET_USD: "16" });
+  expect(r16.ok && r16.env.MONTHLY_BUDGET_USD).toBe(16);
 });

@@ -95,6 +95,9 @@ export default defineConfig({
       timeout: 180_000,
       use: { ...devices["Desktop Chrome"], channel: "msedge", viewport: { width: 1280, height: 800 } },
     },
+    // PAID, opt-in (E2E_MODAL_REAL=1, skips otherwise): the whole flow on the Modal DEV deployment (photo check on
+    // the CPU pool, image on the L4). Spend capped by E2E_MAX_SPEND_USD (default 0.50). docs/runbooks/modal-environments.md
+    { name: "modal-real", testMatch: /modal-real[\/].*\.spec\.ts$/, timeout: 900_000, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

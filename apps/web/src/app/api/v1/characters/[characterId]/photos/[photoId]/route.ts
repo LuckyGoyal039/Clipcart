@@ -5,6 +5,7 @@ import { db } from "@/server/db";
 import { authed, noContent, notFound, uuidParam } from "@/server/http";
 import { log } from "@/server/log";
 import { enqueueAnalysis, photoThumbKey } from "@/server/photo-analysis";
+import { scheduleQueueWake } from "@/server/wake";
 import { deleteObject } from "@/server/storage";
 
 /**
@@ -14,13 +15,17 @@ import { deleteObject } from "@/server/storage";
 export const DELETE = authed(async ({ user, params, requestId }) => {
   const c = await getOwnedCharacter(user.id, uuidParam(params.characterId, "Character"));
   const photoId = uuidParam(params.photoId, "Photo");
+  let requeued = false;
   const row = await db.transaction(async (tx) => {
     const [deleted] = await tx
       .delete(characterPhotos)
       .where(and(eq(characterPhotos.id, photoId), eq(characterPhotos.characterId, c.id)))
       .returning();
     if (!deleted) return null;
-    if (deleted.status === "accepted") await enqueueAnalysis(tx, c.id, { requestId, reason: "delete" });
+    if (deleted.status === "accepted") {
+      await enqueueAnalysis(tx, c.id, { requestId, reason: "delete" });
+      requeued = true;
+    }
     const [{ n }] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(characterPhotos)
@@ -29,6 +34,7 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
     return deleted;
   });
   if (!row) throw notFound("Photo");
+  if (requeued) scheduleQueueWake("photos", c.id, requestId);
   for (const key of new Set([row.storageKey, row.analysis?.thumbKey ?? photoThumbKey(user.id, c.id, row.id)])) {
     try {
       await deleteObject(key);
