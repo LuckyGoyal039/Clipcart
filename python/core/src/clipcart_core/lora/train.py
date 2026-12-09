@@ -84,6 +84,15 @@ def _dtype_for(device: str) -> Any:
     return torch.bfloat16 if str(device).startswith("cuda") else torch.float32
 
 
+def fp16_variant(folder: Path, weight_file: str) -> str | None:
+    """"fp16" when the folder only has the fp16 file (`<name>.fp16.safetensors`, what weights.py downloads),
+    else None (a plain `<name>.safetensors`, e.g. a test model). Without it from_pretrained raises OSError."""
+    stem, ext = weight_file.rsplit(".", 1)
+    if (folder / weight_file).exists():
+        return None
+    return "fp16" if (folder / f"{stem}.fp16.{ext}").exists() else None
+
+
 def load_train_components(models_dir: Path, *, dtype: Any = None) -> dict[str, Any]:
     """SDXL base (tokenizers, text encoders, UNet, DDPM scheduler) + the fp16-fix VAE, from local files only, on
     the CPU. `train_lora` moves each part to the device when it needs it."""
@@ -99,11 +108,15 @@ def load_train_components(models_dir: Path, *, dtype: Any = None) -> dict[str, A
     return {
         "tokenizer": CLIPTokenizer.from_pretrained(str(root), subfolder="tokenizer", **kw),
         "tokenizer_2": CLIPTokenizer.from_pretrained(str(root), subfolder="tokenizer_2", **kw),
-        "text_encoder": CLIPTextModel.from_pretrained(str(root), subfolder="text_encoder", torch_dtype=dt, **kw),
+        "text_encoder": CLIPTextModel.from_pretrained(
+            str(root), subfolder="text_encoder", torch_dtype=dt,
+            variant=fp16_variant(root / "text_encoder", "model.safetensors"), **kw),
         "text_encoder_2": CLIPTextModelWithProjection.from_pretrained(
-            str(root), subfolder="text_encoder_2", torch_dtype=dt, **kw),
+            str(root), subfolder="text_encoder_2", torch_dtype=dt,
+            variant=fp16_variant(root / "text_encoder_2", "model.safetensors"), **kw),
         "unet": UNet2DConditionModel.from_pretrained(
-            str(root), subfolder="unet", torch_dtype=dt, use_safetensors=True, **kw),
+            str(root), subfolder="unet", torch_dtype=dt, use_safetensors=True,
+            variant=fp16_variant(root / "unet", "diffusion_pytorch_model.safetensors"), **kw),
         "vae": AutoencoderKL.from_pretrained(str(Path(models_dir) / VAE_DIR), torch_dtype=dt, use_safetensors=True, **kw),
         "noise_scheduler": DDPMScheduler.from_pretrained(str(root), subfolder="scheduler", **kw),
     }
