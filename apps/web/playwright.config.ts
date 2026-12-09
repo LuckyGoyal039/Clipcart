@@ -72,6 +72,14 @@ export default defineConfig({
     // (Ken Burns engine, CPU only, no GPU lock). Needs ffmpeg and %LOCALAPPDATA%/clipcart/venv-gpu-v2 (an editable
     // install of this checkout; override with CLIPCART_E2E_VENV). Not under e2e/api/, so test:e2e never needs ffmpeg.
     { name: "videos-real", testMatch: /videos[\/]worker-real\.spec\.ts$/, timeout: 300_000 },
+    // Video UI with the same real worker, in branded Edge: Playwright's bundled Chromium cannot play H.264.
+    {
+      name: "videos-ui",
+      testMatch: /videos[\/]ui-.*\.spec\.ts$/,
+      timeout: 300_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], channel: "msedge", viewport: { width: 1440, height: 900 } },
+    },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record
