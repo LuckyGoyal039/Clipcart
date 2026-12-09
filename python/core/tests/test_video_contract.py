@@ -56,6 +56,20 @@ def test_intensity_bounds_match() -> None:
     assert (api.INTENSITY_MIN, api.INTENSITY_MAX, api.DEFAULT_INTENSITY) == (0, 100, 50)
 
 
+def test_heartbeat_capabilities_shape_matches_the_web_schema() -> None:
+    caps_ts = (WEB / "src" / "lib" / "video-capabilities.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const heartbeatVideoEngineSchema = z\.object\(\{(.*?)\n\}\);", caps_ts, re.S)
+    assert m
+    ts_keys = re.findall(r"^\s{2}(\w+):", m.group(1), re.M)
+    assert sorted(ts_keys) == sorted([*api.FULL_CAPABILITIES.to_json(), "engine"])
+    import yaml
+
+    spec = yaml.safe_load((REPO / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8"))
+    vc = spec["components"]["schemas"]["VideoCapabilities"]["properties"]
+    assert set(vc) == {*api.FULL_CAPABILITIES.to_json(), "engine", "source"}
+    assert vc["cameras"]["items"]["$ref"].endswith("/VideoCamera")
+
+
 def test_statuses_match() -> None:
     assert "VIDEO_STATUSES = GENERATION_STATUSES" in SCHEMA_TS
     assert _ts_tuple("GENERATION_STATUSES") == list(api.STATUSES) == _check_values("status")

@@ -16,8 +16,10 @@ import {
   parseQuery,
   readJson,
 } from "@/server/http";
+import { unsupportedSettings } from "@/lib/video-capabilities";
 import { log } from "@/server/log";
 import { newestFirst, olderThan } from "@/server/pagination";
+import { getVideoCapabilities } from "@/server/video-capabilities";
 import { resolveSource, serializeVideos, type VideoRow } from "@/server/videos";
 
 export const GET = authed(async ({ req, user, requestId }) => {
@@ -47,8 +49,9 @@ export const GET = authed(async ({ req, user, requestId }) => {
 
 /**
  * Queue a video from one of the user's generated images or accepted photos. Checks, in order: signed in, kill
- * switches (GENERATION_ENABLED, VIDEO_ENABLED), body, idempotency replay, source owned (404) and ready (409),
- * the end frame (V3: owned 404, ready 409, same character 422), then inside the per-user lock: replay again, active
+ * switches (GENERATION_ENABLED, VIDEO_ENABLED), body, idempotency replay, the live engines' capabilities (V3: 422 per
+ * unsupported field), source owned (404) and ready (409), the end frame (V3: owned 404, ready 409, same character
+ * 422), then inside the per-user lock: replay again, active
  * cap (2 queued + running), daily cap (10 per UTC day). An end-frame video counts as one video.
  * Inserts the video and its generate_video job in one transaction; the laptop worker polls `jobs`.
  */
@@ -81,6 +84,15 @@ export const POST = authed(async ({ req, user, requestId }) => {
   if (idempotencyKey) {
     const [prev] = await findPrev(db);
     if (prev) return replay(prev);
+  }
+
+  // What the live video workers can make (V3). An option one of them lacks is refused here, before any lookup.
+  const unsupported = unsupportedSettings(body, await getVideoCapabilities());
+  if (unsupported.length) {
+    const n = unsupported.length;
+    throw new ApiError(422, "VALIDATION_FAILED", "Request validation failed", `${n} field${n === 1 ? " is" : "s are"} invalid.`, {
+      errors: unsupported,
+    });
   }
 
   const source = await resolveSource(user.id, body.source);

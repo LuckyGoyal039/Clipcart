@@ -722,7 +722,9 @@ paths:
         Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then `VIDEO_DISABLED`), request body,
         Idempotency-Key replay, source owned (404 for another user's image or photo) and ready (a photo must be
         `accepted`: 409 `SOURCE_NOT_READY`), the end frame if any (owned 404, ready 409, same character 422),
-        lazy expiry. Then, inside one transaction holding a per-user lock:
+        lazy expiry. Before the source lookups, `camera`, `endFrame`, `durationS` and `aspect` are checked against
+        `GET /api/v1/videos/capabilities` (422 "Not supported by the current video engine" per field; intensity is
+        never refused). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again, active cap (`USER_QUEUE_LIMIT`: 2 videos queued or running), daily cap
         (`USER_DAILY_LIMIT`: 10 queued, running or succeeded videos per UTC day; failed and canceled ones do not
         count). There is no global budget check for videos: the local placeholder costs nothing (a paid or cloud
@@ -761,6 +763,24 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/capabilities:
+    get:
+      tags: [videos]
+      summary: What the video engine can make right now (V3)
+      description: |
+        The intersection over the live local video workers' published capabilities (heartbeat `info.videoEngine`);
+        a worker that publishes none (pre-V3) counts as the five motions without intensity or end frame. With no
+        video worker online, the placeholder's full set (`source: default`). The animate form greys out the rest
+        and `POST /api/v1/videos` refuses it (422 per field). Memoized 15 s on the server; `Cache-Control: no-store`.
+        Never exposes host names or worker ids.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoCapabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/v1/videos/{videoId}:
     parameters:
@@ -1407,6 +1427,20 @@ components:
       maximum: 100
       default: 50
       description: How strong the camera move is. 0 = no move; 50 = the V2 strength; ignored by `static`.
+    VideoCapabilities:
+      type: object
+      required: [engine, source, cameras, intensity, endFrame, durations, aspects]
+      properties:
+        engine: { type: [string, 'null'], example: kenburns@2, description: The engine label(s) counted; null with source default. }
+        source: { type: string, enum: [worker, default] }
+        cameras:
+          type: array
+          items: { $ref: '#/components/schemas/VideoCamera' }
+          description: In VideoCamera order; always includes auto.
+        intensity: { type: boolean, description: false = intensity is ignored (renders at 50). }
+        endFrame: { type: boolean }
+        durations: { type: array, items: { type: integer } }
+        aspects: { type: array, items: { $ref: '#/components/schemas/VideoAspect' } }
     VideoAspect:
       type: string
       enum: [source, landscape, portrait, square]
