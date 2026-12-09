@@ -106,14 +106,18 @@ test.describe("computeWorkerStatus (plan §0.2)", () => {
 });
 
 test.describe("labels and titles (plan §3.3)", () => {
-  test("the six labels are exactly the plan's", () => {
+  test("the labels are exactly the plan's (cloud-first wording for the states a cloud GPU shows)", () => {
     expect(WORKER_STATUS_LABEL).toEqual({
       online: "GPU worker online",
-      busy: "GPU worker busy",
-      starting: "Starting up",
+      busy: "Cloud GPU busy",
+      starting: "Cloud GPU starting",
       paused: "Paused",
       offline: "GPU worker offline",
-      on_demand: "On demand",
+      on_demand: "Cloud GPU on demand",
+      warm: "Cloud GPU ready",
+      paused_budget: "Paused: budget used up",
+      paused_owner: "Paused by the owner",
+      unavailable: "Cloud GPU unavailable",
     });
   });
 

@@ -53,8 +53,8 @@ export function computeWorkerStatus(rows: HeartbeatRow[], mode: WorkerMode, capa
 
 export const WORKER_STATUS_LABEL: Record<WorkerState, string> = {
   online: "GPU worker online",
-  busy: "GPU worker busy",
-  starting: "Starting up",
+  busy: "Cloud GPU busy",
+  starting: "Cloud GPU starting",
   paused: "Paused",
   offline: "GPU worker offline",
   on_demand: "Cloud GPU on demand",
@@ -66,8 +66,8 @@ export const WORKER_STATUS_LABEL: Record<WorkerState, string> = {
 
 export const WORKER_STATUS_TITLE: Record<WorkerState, string> = {
   online: "The GPU worker is running and waiting for jobs.",
-  busy: "The GPU worker is making images. New ones wait their turn in the queue.",
-  starting: "The GPU worker is starting (loading models). New images wait in the queue.",
+  busy: "The cloud GPU is making images. New ones wait their turn in the queue.",
+  starting: "A cloud GPU is starting (loading models, about 1-2 minutes). New images wait in the queue.",
   paused: "The GPU worker is paused (the GPU is in use). New images wait in the queue.",
   offline:
     "New images wait in the queue. If no worker starts within 30 minutes they fail, and failed images do not count against your daily limit.",
