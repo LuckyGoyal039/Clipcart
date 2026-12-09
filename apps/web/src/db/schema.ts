@@ -376,6 +376,13 @@ export const videos = pgTable(
 );
 
 export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video"] as const;
+// V4: the job types whose payload is {videoId, characterId} and whose subject is a `videos` row. Cancel, lazy
+// expiry, queue position and character delete treat them alike. JOB_TYPES and jobs_type_check gain
+// "generate_talking" with the talking migration (V4 phase B); until then no such job can exist.
+export const VIDEO_KINDS = ["animate", "talking"] as const;
+export const VIDEO_JOB_TYPES = ["generate_video", "generate_talking"] as const;
+/** `('generate_video','generate_talking')` for raw SQL. Built from the constants above, never from input. */
+export const VIDEO_JOB_TYPES_SQL = `(${VIDEO_JOB_TYPES.map((t) => `'${t}'`).join(",")})`;
 export const JOB_STATUSES = ["waiting", "running", "done", "failed"] as const;
 
 export const jobs = pgTable(
