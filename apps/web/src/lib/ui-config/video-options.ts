@@ -5,11 +5,9 @@ import {
   VIDEO_ASPECTS,
   VIDEO_CAMERAS,
   VIDEO_DURATIONS,
-  VIDEO_MOTIONS,
   type VideoAspect,
   type VideoCamera,
   type VideoDuration,
-  type VideoMotion,
 } from "@/lib/video-schemas";
 import { ASPECT_LABEL, CAMERA_HINT, CAMERA_LABEL, STAGE_LABEL, VIDEO_STAGES } from "@/lib/video-types";
 
@@ -27,9 +25,6 @@ export const CAMERA_OPTIONS: Option<VideoCamera>[] = VIDEO_CAMERAS.map((c) => ({
   title: CAMERA_HINT[c],
   testId: `animate-motion-${c}`,
 }));
-
-/** V2's five motions (the first five cameras), until the animate form moves to the camera picker. */
-export const MOTION_OPTIONS: Option<VideoMotion>[] = CAMERA_OPTIONS.slice(0, VIDEO_MOTIONS.length) as Option<VideoMotion>[];
 
 export const ASPECT_OPTIONS: Option<VideoAspect>[] = VIDEO_ASPECTS.map((a) => ({ value: a, label: ASPECT_LABEL[a], testId: `animate-aspect-${a}` }));
 
