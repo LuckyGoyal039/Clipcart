@@ -94,7 +94,13 @@ class Threshold(_M):
     n_impostor: int
     n_genuine: int
     n_identities: int
-    provisional: bool
+    provisional: bool  # no calibration at all: the fixed smoke tau
+    # passed = the calibration gate passed; provisional = it failed and the owner accepted tau anyway
+    # (calibration_override says who, when and why); none = no calibration (smoke only).
+    calibration_status: Literal["passed", "provisional", "none"]
+    tau_ci_width: dict[str, float | None]
+    max_tau_ci_width: float
+    calibration_override: dict[str, str] | None
     warning: bool
     subject_far: float | None
     floor_far: dict[str, float | None]
@@ -192,6 +198,10 @@ def complete_rows(rows: Sequence[mx.ImageRow], methods: Sequence[str]) -> list[m
         have[(r.subject, r.prompt_id, r.seed)].add(r.method)
     need = set(methods)
     return [r for r in rows if need <= have[(r.subject, r.prompt_id, r.seed)]]
+
+
+def _ci_w(ci: Sequence[float] | None) -> float | None:
+    return None if not ci else round(float(ci[1]) - float(ci[0]), 4)
 
 
 def _r(v: float | None, nd: int = 4) -> float | None:
@@ -329,6 +339,11 @@ def build_summary(
     flags = list(head.flags) if head is not None else []
     if threshold.get("provisional"):
         flags.append("provisional_threshold")
+    # A run from before calibration statuses existed could only load a PASSED calibration.
+    cal_status = threshold.get("calibrationStatus") or ("none" if threshold.get("provisional") else "passed")
+    if cal_status == "provisional":
+        flags.append("provisional_calibration")
+    widths = threshold.get("tauCiWidth") or {}
     if config.mode == "smoke":
         flags.append("smoke_never_published")
     ci_warning = next((f for f in flags if f in ("too_few_subjects", "few_subjects")), None)
@@ -340,6 +355,11 @@ def build_summary(
         tar_ceiling=threshold.get("tarCeiling"), tar_ceiling_ci95=threshold.get("tarCeilingCi95"),
         n_impostor=int(threshold.get("nImpostor", 0)), n_genuine=int(threshold.get("nGenuine", 0)),
         n_identities=int(threshold.get("nIdentities", 0)), provisional=bool(threshold.get("provisional")),
+        calibration_status=cal_status,
+        tau_ci_width={"arcface": widths.get("arcface", _ci_w(threshold.get("arcfaceCi95"))),
+                      "sface": widths.get("sface", _ci_w(threshold.get("sfaceCi95")))},
+        max_tau_ci_width=float(threshold.get("maxTauCiWidth", 0.08)),
+        calibration_override=threshold.get("calibrationOverride") if cal_status == "provisional" else None,
         warning=warning, subject_far=_r(subject_far), floor_far=floor_fars,
     )
     total_cost = sum(r.cost_usd for r in rows)

@@ -58,10 +58,18 @@ export const DOWNLOAD_URL_TTL_S = 300;
 export const UPLOAD_URL_TTL_S = 600;
 export const VIEW_URL_TTL_S = 3600;
 
-export async function presignPut(key: string, contentType: string): Promise<string> {
-  return getSignedUrl(s3(), new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }), {
-    expiresIn: UPLOAD_URL_TTL_S,
-  });
+/**
+ * Presigned PUT valid 10 min for exactly one key. Content-Type is signed, and so is Content-Length when
+ * `sizeBytes` is given, so the store refuses (403) a body of another type or size: nobody can park a large or
+ * non-image object in the bucket, before or after /photos/complete checks it.
+ */
+export async function presignPut(key: string, contentType: string, sizeBytes?: number): Promise<string> {
+  const signed = new Set(["content-type", ...(sizeBytes === undefined ? [] : ["content-length"])]);
+  return getSignedUrl(
+    s3(),
+    new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType, ContentLength: sizeBytes }),
+    { expiresIn: UPLOAD_URL_TTL_S, signableHeaders: signed },
+  );
 }
 
 /**

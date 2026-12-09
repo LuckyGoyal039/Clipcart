@@ -5,6 +5,7 @@ import type { db } from "@/server/db";
 
 export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user
 export const MAX_ACTIVE_IMAGES = 8; // sum(numImages) over queued + running per user
+export const MAX_CHARACTERS_PER_USER = 5; // design §8; POST /characters answers 429 CHARACTER_LIMIT past it
 /**
  * Images per UTC day, the same for every signed-in user: sum(numImages) of today's queued, running
  * and succeeded generations.
