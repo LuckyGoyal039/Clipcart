@@ -21,7 +21,8 @@ export default defineConfig({
     extraHTTPHeaders: { Origin: BASE_URL },
   },
   projects: [
-    { name: "api", testMatch: /api\/.*\.spec\.ts/ },
+    // The video hardening API specs (adopted from the hostile V2 round) run with the API suite.
+    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/] },
     // Public leaderboard (no login). Order: empty state -> seed throwaway runs -> parallel specs -> cleanup.
     // Needs a server with CLIPCART_BENCH_CACHE_SECONDS=0 (runs are seeded seconds before the checks):
     //   pnpm --filter web test:e2e:leaderboard (see the script) against a production build.
@@ -70,6 +71,28 @@ export default defineConfig({
     // Real CPU analyzer, one job at a time: the tests start `clipcart-local-worker --once --job-id` themselves.
     // Do not run it while a long-running analyzer takes e2e-* jobs.
     { name: "analysis-once", testMatch: /photos[\/]contract-real\.spec\.ts$/, timeout: 240_000 },
+    // Video (V2) with the REAL placeholder worker: each test runs `clipcart-local-worker --once --job-id` itself
+    // (Ken Burns engine, CPU only, no GPU lock). Needs ffmpeg and %LOCALAPPDATA%/clipcart/venv-gpu-v2 (an editable
+    // install of this checkout; override with CLIPCART_E2E_VENV). Not under e2e/api/, so test:e2e never needs ffmpeg.
+    { name: "videos-real", testMatch: /videos[\/]worker-real\.spec\.ts$/, timeout: 300_000 },
+    // Video UI with the same real worker, in branded Edge: Playwright's bundled Chromium cannot play H.264.
+    {
+      name: "videos-ui",
+      testMatch: [/videos[\/]ui-.*\.spec\.ts$/, /videos-hardening[\/]ui-.*\.spec\.ts$/],
+      timeout: 300_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], channel: "msedge", viewport: { width: 1440, height: 900 } },
+    },
+    // The real worker under attack (adopted from the hostile V2 round): a slow-ffmpeg shim, kills mid-encode, odd sources,
+    // ffmpeg missing, the deadline, cancel races. CPU only, about 20 min. Run with --workers=1.
+    { name: "videos-hardening", testMatch: /videos-hardening[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
+    // Videos switched off: needs a server started WITHOUT VIDEO_ENABLED (unset = off). Branded Edge.
+    {
+      name: "videos-off",
+      testMatch: /videos-hardening[\/]off-.*\.spec\.ts$/,
+      timeout: 180_000,
+      use: { ...devices["Desktop Chrome"], channel: "msedge", viewport: { width: 1280, height: 800 } },
+    },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

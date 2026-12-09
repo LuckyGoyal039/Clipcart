@@ -1,8 +1,9 @@
 /**
- * Guards the drizzle journal against the ordering trap (docs/02-system-design.md, "Migration order"):
+ * Guards the drizzle journal against the ordering trap (docs/02-system-design.md §3, "Migration order"):
  * the migrator ignores `idx` and applies an entry only when its `when` is greater than the newest
  * created_at in drizzle.__drizzle_migrations. An entry dated before a migration a DB already applied
  * is skipped on that DB forever, silently.
+ * (Merged from dev's V2 version, which guarded 0007_videos, and lora-training's, which guards 0009_loras.)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -14,11 +15,18 @@ const journal = JSON.parse(fs.readFileSync(path.join(dir, "meta", "_journal.json
   entries: { idx: number; when: number; tag: string }[];
 };
 
+/** Newest `when` the shared dev DB has applied: 0007_videos (it also applied the old 0006_loras, 1796729808587). */
+const DEV_DB_LAST_APPLIED = 1796796472859;
 /**
- * `when` values the shared dev DB has applied, or other open branches will bring: the old 0006_loras
- * (applied on dev, replaced by 0009_loras), 0007_videos (applied on dev) and 0008_talking (planned).
+ * `when` values applied on the dev DB, or announced by open branches: the old 0006_loras (applied on dev, replaced
+ * by 0009_loras), 0007_videos (in dev) and V4's 0008_talking_videos. Cloud-first's 0010_* (1796850000000) comes
+ * after 0009 on purpose.
  */
-const KNOWN_ELSEWHERE = { "0006_loras (old)": 1796729808587, "0007_videos": 1796796472859, "0008_talking": 1796810000000 };
+const BEFORE_0009 = { "0006_loras (old)": 1796729808587, "0007_videos": 1796796472859, "0008_talking_videos": 1796810000000 };
+const CLOUD_FIRST_0010 = 1796850000000;
+
+const snapshotOf = (tag: string) =>
+  JSON.parse(fs.readFileSync(path.join(dir, "meta", `${tag.slice(0, 4)}_snapshot.json`), "utf8")) as { id: string; prevId: string };
 
 describe("migrations journal", () => {
   it("has strictly increasing `when` and idx values", () => {
@@ -28,29 +36,35 @@ describe("migrations journal", () => {
     }
   });
 
-  it("dates 0009_loras after every migration the dev DB applied or another branch brings", () => {
-    const loras = journal.entries.find((e) => e.tag === "0009_loras");
-    expect(loras).toEqual(expect.objectContaining({ idx: 9, when: 1796840000000 }));
-    for (const [name, when] of Object.entries(KNOWN_ELSEWHERE)) expect(loras!.when, name).toBeGreaterThan(when);
-    expect(journal.entries.map((e) => e.tag)).not.toContain("0006_loras");
+  it("ends after the newest migration the dev DB has applied", () => {
+    expect(journal.entries.at(-1)!.when).toBeGreaterThan(DEV_DB_LAST_APPLIED);
   });
 
-  it("has unique tags, and a .sql file and a snapshot for every tag", () => {
+  it("dates 0009_loras after every migration the dev DB applied or V4 brings, and before cloud-first's 0010", () => {
+    const loras = journal.entries.find((e) => e.tag === "0009_loras");
+    expect(loras).toEqual(expect.objectContaining({ idx: 9, when: 1796840000000 }));
+    for (const [name, when] of Object.entries(BEFORE_0009)) expect(loras!.when, name).toBeGreaterThan(when);
+    expect(loras!.when).toBeLessThan(CLOUD_FIRST_0010);
+  });
+
+  it("has unique tags, no 0006_ (the old loras number) and a .sql file and a snapshot for every tag", () => {
     const tags = journal.entries.map((e) => e.tag);
     expect(new Set(tags).size).toBe(tags.length);
+    expect(tags.filter((t) => t.startsWith("0006_"))).toEqual([]);
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);
       expect(fs.existsSync(path.join(dir, "meta", `${e.tag.slice(0, 4)}_snapshot.json`)), e.tag).toBe(true);
     }
   });
 
-  it("chains every snapshot on the one before it in journal order", () => {
+  it("chains every snapshot on the one before it in journal order (0009 on 0007)", () => {
     let prev = "00000000-0000-0000-0000-000000000000";
     for (const e of journal.entries) {
-      const snap = JSON.parse(fs.readFileSync(path.join(dir, "meta", `${e.tag.slice(0, 4)}_snapshot.json`), "utf8")) as { id: string; prevId: string };
+      const snap = snapshotOf(e.tag);
       expect(snap.prevId, e.tag).toBe(prev);
       prev = snap.id;
     }
+    expect(snapshotOf("0009_loras").prevId).toBe(snapshotOf("0007_videos").id);
   });
 
   it("keeps 0009_loras idempotent: every CREATE is IF NOT EXISTS and every ALTER / trigger is guarded", () => {

@@ -1,0 +1,150 @@
+"""Postgres access for generate_video jobs (the `videos` table). Built per job from the main repo's
+connection, so it reconnects together with it.
+
+Every write that finishes a job is guarded by `locked_by = <this worker>`, and every write to a video
+by its status, so a job that was reset, a video that was canceled, or a row that was deleted (a
+character delete cascades the video but leaves the job) is never overwritten: those raise LostLock.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from typing import Any
+
+from clipcart_local.db import LostLock
+from clipcart_local.policy import Failure
+
+LOAD_VIDEO_SQL = """
+SELECT id, user_id, character_id, source_kind, source_generation_id, source_image_id, source_photo_id,
+       source_storage_key, prompt, duration_s, motion, aspect, seed, settings, status
+  FROM videos WHERE id = %s
+"""
+
+# Refreshes the job lock (a heartbeat) and proves the video still exists and is still ours to finish.
+# Why the EXISTS: a character delete cascades the videos row but leaves the jobs row (the claim happened
+# while the video was still `queued`, so it passed CHARACTER_BUSY). A jobs-only guard would pass and the
+# worker would upload into a deleted character's prefix.
+TOUCH_SQL = """
+UPDATE jobs SET locked_at = now(), updated_at = now()
+ WHERE id = %(job)s AND status = 'running' AND locked_by = %(worker)s
+   AND EXISTS (SELECT 1 FROM videos WHERE id = %(vid)s AND status = 'running')
+"""
+
+FINISH_JOB_SQL = """
+UPDATE jobs SET status = 'done', finished_at = now(), result = %s, last_error = NULL, updated_at = now()
+ WHERE id = %s AND status = 'running' AND locked_by = %s
+"""
+
+FINISH_VIDEO_SQL = """
+UPDATE videos SET status = 'succeeded', stage = 'done', progress = 100,
+       storage_key = %(storage_key)s, poster_key = %(poster_key)s, thumb_key = %(thumb_key)s,
+       width = %(width)s, height = %(height)s, fps = %(fps)s, frame_count = %(frames)s,
+       duration_ms = %(duration_ms)s, size_bytes = %(size_bytes)s, run_ms = %(run_ms)s,
+       engine = %(engine)s, gpu_type = %(gpu_type)s,
+       started_at = COALESCE(started_at, now()), completed_at = now(),
+       error_code = NULL, error_message = NULL, updated_at = now()
+ WHERE id = %(vid)s AND status = 'running'
+"""
+
+
+class VideoRepo:
+    def __init__(self, conn: Any, worker_id: str) -> None:
+        self.conn = conn
+        self.worker_id = worker_id
+
+    def load_video(self, video_id: str) -> dict[str, Any] | None:
+        return self.conn.execute(LOAD_VIDEO_SQL, (video_id,)).fetchone()
+
+    def mark_started(self, video_id: Any, stage: str, progress: int, engine: str, gpu_type: str) -> None:
+        self.conn.execute(
+            """
+            UPDATE videos SET status = 'running', stage = %s, progress = %s, engine = %s, gpu_type = %s,
+                   started_at = COALESCE(started_at, now()),
+                   queue_ms = COALESCE(queue_ms, GREATEST(0, (EXTRACT(EPOCH FROM (now() - created_at)) * 1000)::int)),
+                   error_code = NULL, error_message = NULL, updated_at = now()
+             WHERE id = %s AND status IN ('queued', 'running')
+            """,
+            (stage, progress, engine, gpu_type, video_id),
+        )
+
+    def write_progress(self, video_id: Any, stage: str, progress: int) -> None:
+        self.conn.execute(
+            "UPDATE videos SET stage = %s, progress = %s, updated_at = now() WHERE id = %s AND status = 'running'",
+            (stage, progress, video_id),
+        )
+
+    def touch(self, job: dict[str, Any], video_id: Any) -> None:
+        cur = self.conn.execute(TOUCH_SQL, {"job": job["id"], "worker": self.worker_id, "vid": video_id})
+        if cur.rowcount != 1:
+            raise LostLock(job["id"])
+
+    def finish_success(self, job: dict[str, Any], video_id: Any, stats: dict[str, Any]) -> None:
+        """One transaction: job -> done, video -> succeeded. Either update hitting 0 rows (or a foreign key
+        violation) raises LostLock, which rolls back both."""
+        import psycopg
+
+        try:
+            with self.conn.transaction():
+                cur = self.conn.execute(FINISH_JOB_SQL, (json.dumps(stats["jobResult"]), job["id"], self.worker_id))
+                if cur.rowcount != 1:
+                    raise LostLock(job["id"])
+                cur = self.conn.execute(FINISH_VIDEO_SQL, {"vid": video_id, **stats["video"]})
+                if cur.rowcount != 1:
+                    raise LostLock(job["id"])
+        except psycopg.errors.ForeignKeyViolation:
+            raise LostLock(job["id"]) from None
+
+    def finish_failure(self, job: dict[str, Any], video_id: Any | None, failure: Failure,
+                       retry_delay: timedelta | None) -> str:
+        """retry_delay None -> final failure. Returns the new job status (a mirror of PgRepo.finish_failure)."""
+        with self.conn.transaction():
+            if retry_delay is not None:
+                cur = self.conn.execute(
+                    """
+                    UPDATE jobs SET status = 'waiting', run_after = now() + %s, locked_at = NULL, locked_by = NULL,
+                           last_error = %s, updated_at = now()
+                     WHERE id = %s AND status = 'running' AND locked_by = %s
+                    """,
+                    (retry_delay, failure.last_error, job["id"], self.worker_id),
+                )
+                status = "waiting"
+            else:
+                cur = self.conn.execute(
+                    """
+                    UPDATE jobs SET status = 'failed', finished_at = now(), last_error = %s,
+                           result = %s, updated_at = now()
+                     WHERE id = %s AND status = 'running' AND locked_by = %s
+                    """,
+                    (failure.last_error, json.dumps({"error": {"code": failure.code, "reason": failure.reason}}),
+                     job["id"], self.worker_id),
+                )
+                status = "failed"
+            if cur.rowcount != 1:
+                raise LostLock(job["id"])
+            if video_id is not None:
+                if status == "waiting":
+                    self.conn.execute(
+                        "UPDATE videos SET status = 'queued', stage = 'queued', progress = 0, updated_at = now() "
+                        "WHERE id = %s AND status IN ('queued', 'running')",
+                        (video_id,),
+                    )
+                else:
+                    self.conn.execute(
+                        """
+                        UPDATE videos SET status = 'failed', error_code = %s, error_message = %s,
+                               completed_at = now(), updated_at = now()
+                         WHERE id = %s AND status IN ('queued', 'running')
+                        """,
+                        (failure.code, failure.message, video_id),
+                    )
+        return status
+
+    def finish_skipped(self, job: dict[str, Any], why: str) -> None:
+        self.conn.execute(
+            """
+            UPDATE jobs SET status = 'done', finished_at = now(), result = %s, updated_at = now()
+             WHERE id = %s AND status = 'running' AND locked_by = %s
+            """,
+            (json.dumps({"skipped": why}), job["id"], self.worker_id),
+        )

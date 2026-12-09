@@ -1,6 +1,6 @@
 {
-  "id": "6d9c2906-c149-4672-89c5-d612af650121",
-  "prevId": "f5c5804b-03c0-4b4d-8c4a-27f90c271a52",
+  "id": "a151f8fa-e979-4f3e-9393-e26a59f173a7",
+  "prevId": "5ba3afa5-f464-42d3-97b0-63caae85b7ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1498,7 +1498,7 @@
       "checkConstraints": {
         "jobs_type_check": {
           "name": "jobs_type_check",
-          "value": "\"jobs\".\"type\" IN ('analyze_photos','train_lora','generate')"
+          "value": "\"jobs\".\"type\" IN ('analyze_photos','train_lora','generate','generate_video')"
         },
         "jobs_status_check": {
           "name": "jobs_status_check",
@@ -2108,6 +2108,459 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.videos": {
+      "name": "videos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "character_id": {
+          "name": "character_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_kind": {
+          "name": "source_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_generation_id": {
+          "name": "source_generation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_image_id": {
+          "name": "source_image_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_photo_id": {
+          "name": "source_photo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_storage_key": {
+          "name": "source_storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prompt": {
+          "name": "prompt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_s": {
+          "name": "duration_s",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "motion": {
+          "name": "motion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aspect": {
+          "name": "aspect",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seed": {
+          "name": "seed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "progress": {
+          "name": "progress",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "engine": {
+          "name": "engine",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "poster_key": {
+          "name": "poster_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumb_key": {
+          "name": "thumb_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "width": {
+          "name": "width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "height": {
+          "name": "height",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fps": {
+          "name": "fps",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "frame_count": {
+          "name": "frame_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gpu_type": {
+          "name": "gpu_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_ms": {
+          "name": "queue_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_ms": {
+          "name": "run_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_message": {
+          "name": "error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "videos_user_idx": {
+          "name": "videos_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "videos_char_idx": {
+          "name": "videos_char_idx",
+          "columns": [
+            {
+              "expression": "character_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "videos_source_generation_idx": {
+          "name": "videos_source_generation_idx",
+          "columns": [
+            {
+              "expression": "source_generation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "videos_source_image_idx": {
+          "name": "videos_source_image_idx",
+          "columns": [
+            {
+              "expression": "source_image_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "videos_source_photo_idx": {
+          "name": "videos_source_photo_idx",
+          "columns": [
+            {
+              "expression": "source_photo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "videos_user_id_user_id_fk": {
+          "name": "videos_user_id_user_id_fk",
+          "tableFrom": "videos",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "videos_character_id_characters_id_fk": {
+          "name": "videos_character_id_characters_id_fk",
+          "tableFrom": "videos",
+          "tableTo": "characters",
+          "columnsFrom": [
+            "character_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "videos_source_generation_id_generations_id_fk": {
+          "name": "videos_source_generation_id_generations_id_fk",
+          "tableFrom": "videos",
+          "tableTo": "generations",
+          "columnsFrom": [
+            "source_generation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "videos_source_image_id_generation_images_id_fk": {
+          "name": "videos_source_image_id_generation_images_id_fk",
+          "tableFrom": "videos",
+          "tableTo": "generation_images",
+          "columnsFrom": [
+            "source_image_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "videos_source_photo_id_character_photos_id_fk": {
+          "name": "videos_source_photo_id_character_photos_id_fk",
+          "tableFrom": "videos",
+          "tableTo": "character_photos",
+          "columnsFrom": [
+            "source_photo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "videos_storage_key_unique": {
+          "name": "videos_storage_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "storage_key"
+          ]
+        },
+        "videos_user_id_idempotency_key_key": {
+          "name": "videos_user_id_idempotency_key_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "idempotency_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "videos_source_kind_check": {
+          "name": "videos_source_kind_check",
+          "value": "\"videos\".\"source_kind\" IN ('generation_image','character_photo')"
+        },
+        "videos_source_check": {
+          "name": "videos_source_check",
+          "value": "(\"videos\".\"source_kind\" = 'generation_image' AND \"videos\".\"source_photo_id\" IS NULL) OR (\"videos\".\"source_kind\" = 'character_photo' AND \"videos\".\"source_image_id\" IS NULL AND \"videos\".\"source_generation_id\" IS NULL)"
+        },
+        "videos_prompt_check": {
+          "name": "videos_prompt_check",
+          "value": "char_length(\"videos\".\"prompt\") BETWEEN 1 AND 500"
+        },
+        "videos_duration_s_check": {
+          "name": "videos_duration_s_check",
+          "value": "\"videos\".\"duration_s\" BETWEEN 1 AND 10"
+        },
+        "videos_motion_check": {
+          "name": "videos_motion_check",
+          "value": "\"videos\".\"motion\" IN ('auto','zoom_in','zoom_out','pan_left','pan_right')"
+        },
+        "videos_aspect_check": {
+          "name": "videos_aspect_check",
+          "value": "\"videos\".\"aspect\" IN ('source','landscape','portrait','square')"
+        },
+        "videos_status_check": {
+          "name": "videos_status_check",
+          "value": "\"videos\".\"status\" IN ('queued','running','succeeded','failed','canceled')"
+        },
+        "videos_progress_check": {
+          "name": "videos_progress_check",
+          "value": "\"videos\".\"progress\" BETWEEN 0 AND 100"
+        },
+        "videos_size_bytes_check": {
+          "name": "videos_size_bytes_check",
+          "value": "\"videos\".\"size_bytes\" IS NULL OR \"videos\".\"size_bytes\" BETWEEN 1 AND 52428800"
+        },
+        "videos_succeeded_has_files_check": {
+          "name": "videos_succeeded_has_files_check",
+          "value": "\"videos\".\"status\" <> 'succeeded' OR (\"videos\".\"storage_key\" IS NOT NULL AND \"videos\".\"poster_key\" IS NOT NULL AND \"videos\".\"thumb_key\" IS NOT NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.worker_heartbeats": {

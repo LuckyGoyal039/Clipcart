@@ -1,0 +1,66 @@
+import { Play } from "lucide-react";
+import Link from "next/link";
+import type { CSSProperties } from "react";
+import { cn } from "@/components/ds/_internal/cn";
+import { Badge } from "@/components/ds/badge/badge";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { StatusBadge } from "@/components/ds/status-badge/status-badge";
+import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
+import type { Video } from "@/lib/video-types";
+
+export type VideoTileProps = {
+  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName">>;
+  href?: string;
+  className?: string;
+  style?: CSSProperties;
+};
+
+const glass = "border-line-strong bg-bg/70 text-fg backdrop-blur-md";
+
+/**
+ * One video in a grid (the gallery tile's look): the 256 px poster thumbnail only (never the mp4: egress), a play
+ * icon, the duration, and the status while it is not done. The link's name is its visible text.
+ */
+export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style }: VideoTileProps) {
+  const active = v.status === "queued" || v.status === "running";
+  const done = v.status === "succeeded" && !!v.video;
+  const src = done ? v.video!.thumbnailUrl : v.source.thumbnailUrl;
+  const state = active ? "loading" : v.status === "failed" ? "error" : src ? "ready" : "empty";
+  return (
+    <li className={cn("min-w-0", className)} style={style} data-testid="video-item" data-status={v.status} data-video-id={v.id}>
+      <Link href={href} className="group block rounded-card focus-ring">
+        <ImageFrame
+          src={src}
+          alt=""
+          state={state}
+          errorLabel="Video failed"
+          aspect="square"
+          imgProps={{ loading: "lazy" }}
+          className="ring-1 ring-line transition-[box-shadow,transform] duration-base ease-standard group-hover:-translate-y-0.5 group-hover:shadow-raised group-hover:ring-line-control"
+          slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
+          topLeft={!done ? <StatusBadge status={v.status} config={GENERATION_STATUS} /> : undefined}
+          topRight={
+            done ? (
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white">
+                <Play aria-hidden className="h-3.5 w-3.5 translate-x-px" data-testid="video-play-icon" />
+              </span>
+            ) : undefined
+          }
+          bottomRight={
+            <Badge className={`${glass} font-mono tabular-nums`} testId="video-duration">
+              {v.durationS}s
+            </Badge>
+          }
+        />
+        <div className="mt-2 min-w-0 px-0.5">
+          <p className="truncate text-sm text-fg" title={v.prompt} data-testid="video-prompt">
+            {v.prompt}
+          </p>
+          <p className="truncate text-caption text-muted">
+            {v.characterName ?? "Video"} · {new Date(v.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+          </p>
+        </div>
+      </Link>
+    </li>
+  );
+}

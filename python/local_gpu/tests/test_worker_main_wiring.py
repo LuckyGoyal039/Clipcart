@@ -91,6 +91,14 @@ def faked(monkeypatch, tmp_path):
     monkeypatch.setattr(W, "IdleSweeper", FakeSweeper)
     monkeypatch.setattr(W, "load_models", fake_load)
     monkeypatch.setattr(W, "run_loop", fake_loop)
+
+    class FakeVideoEngine:  # a CPU engine whose check passed (the real ffmpeg check is in test_video_worker_wiring)
+        name, version, needs_gpu = "fake", "1", False
+
+        def load(self) -> None:
+            rec.events.append("video_load")
+
+    monkeypatch.setattr(W, "load_video_engine", lambda override, settings=None: (FakeVideoEngine(), None))
     monkeypatch.setattr(W.StopFlag, "install", lambda self: None)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     return rec
@@ -98,11 +106,11 @@ def faked(monkeypatch, tmp_path):
 
 def test_startup_order(faked):
     assert W.main([]) == 0
-    assert faked.job_types == ("generate", "analyze_photos")  # the default worker runs both job types
-    assert faked.repo_kw["types"] == ("generate", "analyze_photos")
+    assert faked.job_types == ("generate", "analyze_photos", "generate_video")  # the default worker runs all three
+    assert faked.repo_kw["types"] == ("generate", "analyze_photos", "generate_video")
     assert faked.events == [
         "priority", "hb_start(disabled=False)", "wait_for_gpu", "hb_starting", "reset_stale", "sweep_startup",
-        "load_models", "run_loop", "hb_stop", "lock_release",
+        "load_models", "video_load", "run_loop", "hb_stop", "lock_release",
     ]
 
 

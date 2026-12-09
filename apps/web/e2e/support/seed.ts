@@ -5,6 +5,7 @@
  */
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
+import { expect, type APIRequestContext } from "@playwright/test";
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { presignPut } from "../../src/server/storage";
@@ -126,4 +127,23 @@ export async function utcDayStart(): Promise<Date> {
     const [r] = await sql<{ t: Date }[]>`select date_trunc('day', now() at time zone 'utc') at time zone 'utc' as t`;
     return r.t;
   });
+}
+
+/**
+ * POST /api/v1/characters for a signed-in request context. A user may hold 5 characters (429 CHARACTER_LIMIT);
+ * suites that need more for one user get the extra ones inserted straight into the database for that same user.
+ */
+export async function postCharacter(ctx: APIRequestContext, name: string): Promise<string> {
+  const res = await ctx.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } });
+  if (res.status() === 429 && ((await res.json()) as { code?: string }).code === "CHARACTER_LIMIT") {
+    const me = (await (await ctx.get("/api/v1/me")).json()) as { id: string };
+    return withSql(async (sql) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into characters (user_id, name, consent_version, consent_accepted_at)
+        values (${me.id}, ${name.trim()}, '2026-12-v1', now()) returning id`;
+      return row.id;
+    });
+  }
+  expect(res.status(), await res.text()).toBe(201);
+  return ((await res.json()) as { id: string }).id;
 }

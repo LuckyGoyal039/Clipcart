@@ -32,7 +32,7 @@ const BAD_CHARS = /[\u0000-\u0008\u000B-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF
 /** Length in code points (matches Python len and Postgres char_length). */
 const cpLen = (s: string) => [...s].length;
 
-const text = (max: number, min: number, allowBlank: boolean) =>
+export const text = (max: number, min: number, allowBlank: boolean) =>
   z
     .string({ error: "Must be a string" })
     .refine((s) => cpLen(s) >= min && cpLen(s) <= max, {
@@ -48,7 +48,7 @@ const num = (min: number, max: number) =>
     .number({ error: "Must be a number" })
     .refine((v) => Number.isFinite(v) && v >= min && v <= max, { message: `Must be between ${min} and ${max}` });
 
-const int = (min: number, max: number) =>
+export const int = (min: number, max: number) =>
   z
     .number({ error: "Must be an integer" })
     .refine((v) => Number.isInteger(v), { message: "Must be an integer" })

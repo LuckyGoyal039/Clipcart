@@ -2,7 +2,8 @@
  * Database schema (docs/02-system-design.md §3).
  *
  * The Python GPU worker reads and writes generations, generation_images, jobs and
- * character_photos with raw SQL, so column names and CHECK constraints are part of a contract.
+ * character_photos (and, since V2, videos) with raw SQL, so column names and CHECK constraints are
+ * part of a contract.
  * loras (M4) is created by migration 0009_loras.
  * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
  */
@@ -287,7 +288,97 @@ export const generationImages = pgTable(
   ],
 );
 
-export const JOB_TYPES = ["analyze_photos", "train_lora", "generate"] as const;
+// ------------------------------------------------------------------ videos (V2: image -> video)
+// Written by the web app (create/cancel/delete) and the local worker's generate_video handler
+// (python/local_gpu clipcart_local/videos_db.py). Enum lists are a contract with
+// clipcart_core.video.api (MOTIONS, ASPECTS) — see the contract test.
+
+export const VIDEO_STATUSES = GENERATION_STATUSES;
+export const VIDEO_SOURCE_KINDS = ["generation_image", "character_photo"] as const;
+/** snake_case enums (D15). */
+export const VIDEO_MOTIONS = ["auto", "zoom_in", "zoom_out", "pan_left", "pan_right"] as const;
+export const VIDEO_ASPECTS = ["source", "landscape", "portrait", "square"] as const;
+/** Largest mp4 the worker may upload (bytes); the same as clipcart_core.video.api.MAX_VIDEO_BYTES. */
+export const MAX_VIDEO_BYTES = 52_428_800;
+
+export const videos = pgTable(
+  "videos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    sourceKind: text("source_kind", { enum: VIDEO_SOURCE_KINDS }).notNull(),
+    sourceGenerationId: uuid("source_generation_id").references(() => generations.id, {
+      onDelete: "set null",
+    }),
+    sourceImageId: uuid("source_image_id").references(() => generationImages.id, { onDelete: "set null" }),
+    sourcePhotoId: uuid("source_photo_id").references(() => characterPhotos.id, { onDelete: "set null" }),
+    // A copy of the source key: the worker needs no join, and a null FK above tells it the source was deleted.
+    sourceStorageKey: text("source_storage_key").notNull(),
+    prompt: text("prompt").notNull(),
+    durationS: smallint("duration_s").notNull(),
+    motion: text("motion", { enum: VIDEO_MOTIONS }).notNull(),
+    aspect: text("aspect", { enum: VIDEO_ASPECTS }).notNull(),
+    seed: bigint("seed", { mode: "number" }).notNull(),
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    status: text("status", { enum: VIDEO_STATUSES }).notNull().default("queued"),
+    stage: text("stage").notNull().default("queued"),
+    progress: smallint("progress").notNull().default(0),
+    idempotencyKey: text("idempotency_key"),
+    engine: text("engine"),
+    storageKey: text("storage_key").unique(),
+    posterKey: text("poster_key"),
+    thumbKey: text("thumb_key"),
+    width: integer("width"),
+    height: integer("height"),
+    fps: smallint("fps"),
+    frameCount: integer("frame_count"),
+    durationMs: integer("duration_ms"),
+    sizeBytes: integer("size_bytes"),
+    gpuType: text("gpu_type"),
+    queueMs: integer("queue_ms"),
+    runMs: integer("run_ms"),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    createdAt: createdAt(),
+    startedAt: tz("started_at"),
+    completedAt: tz("completed_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("videos_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
+    index("videos_user_idx").on(t.userId, t.createdAt.desc()),
+    index("videos_char_idx").on(t.characterId, t.createdAt.desc()),
+    index("videos_source_generation_idx").on(t.sourceGenerationId),
+    index("videos_source_image_idx").on(t.sourceImageId),
+    index("videos_source_photo_idx").on(t.sourcePhotoId),
+    check("videos_source_kind_check", sql`${t.sourceKind} IN ('generation_image','character_photo')`),
+    check(
+      "videos_source_check",
+      sql`(${t.sourceKind} = 'generation_image' AND ${t.sourcePhotoId} IS NULL) OR (${t.sourceKind} = 'character_photo' AND ${t.sourceImageId} IS NULL AND ${t.sourceGenerationId} IS NULL)`,
+    ),
+    check("videos_prompt_check", sql`char_length(${t.prompt}) BETWEEN 1 AND 500`),
+    check("videos_duration_s_check", sql`${t.durationS} BETWEEN 1 AND 10`),
+    check("videos_motion_check", sql`${t.motion} IN ('auto','zoom_in','zoom_out','pan_left','pan_right')`),
+    check("videos_aspect_check", sql`${t.aspect} IN ('source','landscape','portrait','square')`),
+    check(
+      "videos_status_check",
+      sql`${t.status} IN ('queued','running','succeeded','failed','canceled')`,
+    ),
+    check("videos_progress_check", sql`${t.progress} BETWEEN 0 AND 100`),
+    check("videos_size_bytes_check", sql`${t.sizeBytes} IS NULL OR ${t.sizeBytes} BETWEEN 1 AND 52428800`),
+    check(
+      "videos_succeeded_has_files_check",
+      sql`${t.status} <> 'succeeded' OR (${t.storageKey} IS NOT NULL AND ${t.posterKey} IS NOT NULL AND ${t.thumbKey} IS NOT NULL)`,
+    ),
+  ],
+);
+
+export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video"] as const;
 export const JOB_STATUSES = ["waiting", "running", "done", "failed"] as const;
 
 export const jobs = pgTable(
@@ -316,7 +407,10 @@ export const jobs = pgTable(
     index("jobs_train_user_day_idx")
       .on(sql`(${t.payload}->>'userId')`, t.createdAt)
       .where(sql`type = 'train_lora'`),
-    check("jobs_type_check", sql`${t.type} IN ('analyze_photos','train_lora','generate')`),
+    check(
+      "jobs_type_check",
+      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video')`,
+    ),
     check("jobs_status_check", sql`${t.status} IN ('waiting','running','done','failed')`),
   ],
 );

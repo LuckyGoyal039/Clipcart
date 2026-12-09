@@ -1,6 +1,6 @@
 /**
  * Proves 0009_loras is idempotent and that the real drizzle migrator applies it both on a fresh DB and on a DB
- * in the shared dev DB's state (old 0006_loras and 0007_videos already recorded, loras table already there).
+ * in the shared dev DB's state (0000-0005 and 0007_videos applied, old 0006_loras applied, loras table there).
  *
  * OPT-IN and destructive to its target: it drops and recreates the `public` and `drizzle` schemas. It runs only
  * when CLIPCART_MIGRATION_TEST_URL points at a throwaway local Postgres database whose name starts with
@@ -56,6 +56,7 @@ describeDb("0009_loras on a throwaway Postgres", () => {
   let sql: postgres.Sql;
   let full: Journal["entries"];
   let upTo0005: Journal["entries"];
+  let upTo0007: Journal["entries"];
   const temp: string[] = [];
   const dir = (entries: Journal["entries"]) => {
     const d = folder(entries);
@@ -88,6 +89,8 @@ describeDb("0009_loras on a throwaway Postgres", () => {
     const journal = JSON.parse(fs.readFileSync(path.join(MIGRATIONS, "meta", "_journal.json"), "utf8")) as Journal;
     full = journal.entries;
     upTo0005 = full.filter((e) => e.idx <= 5);
+    upTo0007 = full.filter((e) => e.idx <= 7);
+    expect(upTo0007.at(-1)).toEqual(expect.objectContaining({ tag: "0007_videos", when: WHEN_0007_VIDEOS }));
     expect(full.at(-1)).toEqual(expect.objectContaining({ tag: "0009_loras", when: WHEN_0009 }));
   });
 
@@ -96,7 +99,7 @@ describeDb("0009_loras on a throwaway Postgres", () => {
     for (const d of temp) fs.rmSync(d, { recursive: true, force: true });
   });
 
-  it("fresh DB: the migrator applies 0000-0005 then 0009 and builds the whole loras schema", async () => {
+  it("fresh DB: the migrator applies 0000-0007 then 0009 and builds the whole loras schema", async () => {
     await reset();
     await migrateWith(full);
     expect((await applied()).at(-1)).toBe(WHEN_0009);
@@ -139,11 +142,14 @@ describeDb("0009_loras on a throwaway Postgres", () => {
     expect(await catalog()).toEqual(fresh);
   });
 
-  it("dev DB state (old 0006 + 0007 recorded, LoRA rows linked): the migrator applies 0009 and keeps every row and link", async () => {
+  it("dev DB state (0007 applied, old 0006 applied, LoRA rows linked): the migrator applies 0009 and keeps every row and link", async () => {
     await reset();
+    // As on the dev DB: 0000-0005, then the old 0006 (recorded), then the real 0007_videos.
     await migrateWith(upTo0005);
     await runFile(OLD_0006);
-    await sql`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('old-0006_loras', ${WHEN_OLD_0006}), ('0007_videos', ${WHEN_0007_VIDEOS})`;
+    await sql`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('old-0006_loras', ${WHEN_OLD_0006})`;
+    await migrateWith(upTo0007);
+    expect((await applied()).at(-1)).toBe(WHEN_0007_VIDEOS);
     await sql`INSERT INTO "user" (id, name, email) VALUES ('u1', 'Mig Test', 'e2e-lora-migtest@test.clipcart.local')`;
     const [c] = await sql<{ id: string }[]>`INSERT INTO characters (user_id, name, consent_version, consent_accepted_at) VALUES ('u1', 'C', '2026-12-v1', now()) RETURNING id`;
     const [l] = await sql<{ id: string }[]>`INSERT INTO loras (character_id, base_model, preset, status, trigger_word, config, photo_ids, volume_path)
@@ -176,8 +182,7 @@ describeDb("0009_loras on a throwaway Postgres", () => {
 
   it("the trap it avoids: an entry dated before the newest applied one is skipped silently", async () => {
     await reset();
-    await migrateWith(upTo0005);
-    await sql`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('0007_videos', ${WHEN_0007_VIDEOS})`;
+    await migrateWith(upTo0007);
     const asOld0006 = full.map((e) => (e.tag === "0009_loras" ? { ...e, when: WHEN_OLD_0006 } : e));
     await migrateWith(asOld0006);
     const [t] = await sql<{ t: string | null }[]>`SELECT to_regclass('public.loras')::text AS t`;

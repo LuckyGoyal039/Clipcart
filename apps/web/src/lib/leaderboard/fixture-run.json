@@ -1570,6 +1570,8 @@
    0.284,
    0.339
   ],
+  "calibrationOverride": null,
+  "calibrationStatus": "passed",
   "far": 0.01,
   "farObserved": 0.0101,
   "farObservedCi95": [
@@ -1580,6 +1582,7 @@
    "instantid": 0.0,
    "prompt_only": 0.0
   },
+  "maxTauCiWidth": 0.08,
   "nGenuine": 32,
   "nIdentities": 32,
   "nImpostor": 3968,
@@ -1595,6 +1598,10 @@
    0.906,
    1.0
   ],
+  "tauCiWidth": {
+   "arcface": 0.055,
+   "sface": 0.07
+  },
   "warning": false
  },
  "totalCostUsd": "0.0000",

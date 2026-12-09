@@ -5,6 +5,7 @@ import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers, testEmail } from "../support/cleanup";
 import { FakeAnalyzer, noFacePng, waitForCharacterChecks, type Claim, type Outcome, type PhotoRow } from "../support/fake-analyzer";
 import { FIXTURE } from "../support/flow";
+import { postCharacter } from "../support/seed";
 
 /**
  * Photo analysis API: complete queues one job (idempotent), the generation guard, re-analyze,
@@ -40,11 +41,8 @@ async function signUp(ctx: APIRequestContext, email: string) {
   expect(res.status()).toBe(200);
 }
 
-async function newCharacter(ctx: APIRequestContext, name: string): Promise<string> {
-  const res = await ctx.post("/api/v1/characters", { data: { name, consent: { accepted: true, version: "2026-12-v1" } } });
-  expect(res.status()).toBe(201);
-  return (await res.json()).id;
-}
+/** Past the 5-characters-per-user limit the extra ones are seeded over SQL (support/seed.ts). */
+const newCharacter = (ctx: APIRequestContext, name: string): Promise<string> => postCharacter(ctx, name);
 
 /** Steps 1 and 2 of the upload (presigned PUT straight to storage). Returns the photo ids and the complete body. */
 async function upload(ctx: APIRequestContext, characterId: string, files: { data: Buffer; type: string }[]) {

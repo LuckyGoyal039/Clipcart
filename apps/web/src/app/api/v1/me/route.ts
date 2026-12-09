@@ -4,7 +4,7 @@ import { usageEvents } from "@/db/schema";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { authed, json } from "@/server/http";
-import { DAILY_IMAGE_LIMIT_PER_USER, MAX_ACTIVE_GENERATIONS, imagesUsedToday } from "@/server/guards";
+import { DAILY_IMAGE_LIMIT_PER_USER, MAX_ACTIVE_GENERATIONS, MAX_CHARACTERS_PER_USER, imagesUsedToday } from "@/server/guards";
 import { LORA_CONFIG } from "@/lib/lora";
 import { trainingsToday } from "@/server/loras";
 
@@ -35,7 +35,7 @@ export const GET = authed(async ({ user }) => {
       // One limit for every signed-in user; there are no tiers.
       imagesPerDay: DAILY_IMAGE_LIMIT_PER_USER,
       loraTrainingsPerDay: LORA_CONFIG.trainingsPerDay,
-      characters: 5,
+      characters: MAX_CHARACTERS_PER_USER,
       queuedJobs: MAX_ACTIVE_GENERATIONS,
     },
     features: { loraTraining: e.LORA_ENABLED },

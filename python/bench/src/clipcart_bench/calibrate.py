@@ -1,12 +1,14 @@
 """Identity threshold tau: calibrated OUT OF POOL, with its uncertainty stated.
 
-Pool: identities that are never benchmarked (plain-SDXL 2x2 sheets cut into 4 tiles).
+Pool: identities that are never benchmarked, 4 photos ("tiles") each. Default recipe: a seed face
+plus 4 IP-Adapter sibling photos per identity (workflows, recipe "siblings"); the older recipe cut
+one plain-SDXL 2x2 sheet into 4 tiles. This module only sees the 4 embeddings per identity.
 Statistic: the SAME as the bench. A bench output is scored against the unit mean of K = 3 holdout
 embeddings (metrics.gallery). Here gallery_j = gallery(3 hash-chosen tiles of identity j).
 
   impostor  every tile of identity i != j against gallery_j      n * (n - 1) * 4 scores
-  genuine   the 4th tile of j against gallery_j                    n scores (same render as the
-            gallery, so this TAR is an optimistic CEILING and is labelled so)
+  genuine   the 4th tile of j against gallery_j                    n scores (same seed face or
+            same render as the gallery, so this TAR is an optimistic CEILING and is labelled so)
 
 tau is the 0.99 quantile of the impostor scores (FAR 1 %). Impostor pairs share identities, so the
 counts overstate the information: the CI on tau (and on the observed FAR and the TAR ceiling)
@@ -214,7 +216,7 @@ def calibrate(
 
 
 def threshold_warning(subject_far: float | None, floor_fars: Mapping[str, float | None]) -> bool:
-    """tau was set on SDXL sheet tiles; if it lets through more than 3 % of other-subject pairs on
+    """tau was set on synthetic calibration photos; if it lets through more than 3 % of other-subject pairs on
     bench photos (subjectFar) or on generated outputs (floorFar), it may be lenient there."""
     vals = [subject_far, *floor_fars.values()]
     return any(v is not None and v > THRESHOLD_WARN_FAR for v in vals)

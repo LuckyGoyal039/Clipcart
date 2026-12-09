@@ -4,7 +4,7 @@
  * decided here.
  */
 import { CATEGORY_ORDER, categoryLabel, isLocalGpu, methodLabel, methodSlot, pct, pctRange, ptsRange, signed, signedPts, signedRange, type ChartSlot, type Ci } from "./format";
-import type { BenchmarkRun, DiffMetric, MethodRow, Sample } from "./schema";
+import { GATE_MAX_TAU_CI_WIDTH, type BenchmarkRun, type DiffMetric, type MethodRow, type Sample } from "./schema";
 
 export const BASELINE = "prompt_only";
 
@@ -66,6 +66,10 @@ export function notices(run: BenchmarkRun): Notice[] {
       body: "Generated faces matched other people at the threshold more than 3% of the time, so read every pass rate as an upper bound.",
     });
   }
+  const prov = provisionalCalibration(run);
+  if (prov) {
+    out.push({ id: "provisional-calibration", tone: "warn", title: "Provisional threshold", body: prov });
+  }
   if (run.threshold.provisional) {
     out.push({
       id: "provisional-threshold",
@@ -99,6 +103,28 @@ export function notices(run: BenchmarkRun): Notice[] {
     });
   }
   return out;
+}
+
+/** "0.100" (3 decimals, as the calibration gate prints it) or "—". */
+const width = (v: number | null) => (v == null ? "—" : v.toFixed(3));
+
+/** τ's interval widths against the gate, e.g. "ArcFace 0.100, SFace 0.087; the gate allows 0.080". */
+export function tauWidthText(run: BenchmarkRun): string {
+  const th = run.threshold;
+  const arc = th.arcfaceCi95 ? th.arcfaceCi95[1] - th.arcfaceCi95[0] : th.tauCiWidth.arcface;
+  const sf = th.sfaceCi95 ? th.sfaceCi95[1] - th.sfaceCi95[0] : th.tauCiWidth.sface;
+  return `ArcFace ${width(arc)}, SFace ${width(sf)}; the gate allows ${width(GATE_MAX_TAU_CI_WIDTH)}`;
+}
+
+/** The note for a run whose calibration failed its gate and was accepted as provisional; null otherwise. */
+export function provisionalCalibration(run: BenchmarkRun): string | null {
+  const th = run.threshold;
+  if (th.calibrationStatus !== "provisional" || !th.calibrationOverride) return null;
+  const o = th.calibrationOverride;
+  return (
+    `τ did not pass its calibration gate: the 95% interval of τ is too wide (${tauWidthText(run)}). ` +
+    `Accepted as provisional by the ${o.approvedBy} on ${o.date}: ${o.reason} Read every pass rate as indicative.`
+  );
 }
 
 export function settingsText(run: BenchmarkRun): string {
