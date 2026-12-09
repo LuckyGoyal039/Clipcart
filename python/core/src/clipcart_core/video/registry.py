@@ -14,6 +14,9 @@ from typing import Any
 DEFAULT_ENGINE = "kenburns"
 ENGINES: dict[str, str] = {
     "kenburns": "clipcart_core.video.kenburns:KenBurnsEngine",
+    # TEST ONLY: LTX-Video on a Modal cloud GPU. Needs CLIPCART_REAL_MODELS=1 and the deployed app
+    # python/real_models/rm_app.py; without them its check() fails (ENGINE_UNAVAILABLE).
+    "ltx_modal": "clipcart_core.video.ltx_modal:LtxModalEngine",
 }
 
 
