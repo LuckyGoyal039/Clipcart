@@ -68,6 +68,10 @@ export default defineConfig({
     // Real CPU analyzer, one job at a time: the tests start `clipcart-local-worker --once --job-id` themselves.
     // Do not run it while a long-running analyzer takes e2e-* jobs.
     { name: "analysis-once", testMatch: /photos[\/]contract-real\.spec\.ts$/, timeout: 240_000 },
+    // Video (V2) with the REAL placeholder worker: each test runs `clipcart-local-worker --once --job-id` itself
+    // (Ken Burns engine, CPU only, no GPU lock). Needs ffmpeg and %LOCALAPPDATA%/clipcart/venv-gpu-v2 (an editable
+    // install of this checkout; override with CLIPCART_E2E_VENV). Not under e2e/api/, so test:e2e never needs ffmpeg.
+    { name: "videos-real", testMatch: /videos[\/]worker-real\.spec\.ts$/, timeout: 300_000 },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record
