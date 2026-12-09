@@ -140,9 +140,15 @@ def load_calibration(mode: str) -> tuple[dict[str, Any], str | None]:
 
     if CAL_FILE.is_file():
         rec = json.loads(CAL_FILE.read_text(encoding="utf-8"))
-        if not rec.get("passed"):
-            raise Refused(f"{CAL_FILE.name} did not pass its gate; the bench stops (see its problems list)")
+        status = wf.calibration_status(rec)
+        if status == "failed":
+            raise Refused(f"{CAL_FILE.name} did not pass its gate; the bench stops (see its problems list; the owner "
+                          "may accept it with `calibrate --accept-provisional --reason ...`)")
         th = wf.threshold_from_record(rec)
+        if status == "provisional":
+            w = th["tauCiWidth"]
+            err(f"calibration is PROVISIONAL (owner override {th['calibrationOverride']['date']}): tau CI width "
+                f"arcface {w['arcface']}, sface {w['sface']} > {th['maxTauCiWidth']}")
         return th, th["calibrationSha256"]
     if mode != "smoke":
         raise Refused(f"no {CAL_FILE.name}: run `clipcart-bench calibrate --make` first (quick/full need it)")
@@ -353,8 +359,13 @@ def print_table(summary: dict[str, Any]) -> None:
         s = f"{v:.3f}" if isinstance(v, float) else str(v)
         return s + (f" [{ci[0]:.3f},{ci[1]:.3f}]" if ci else "")
 
+    th = summary["threshold"]
     err(f"{summary['name']} ({summary['variant']}): {summary['subjectCount']} subjects, {summary['imageCount']} images,"
-        f" tau={summary['threshold']['arcface']}{' (provisional)' if summary['threshold']['provisional'] else ''}")
+        f" tau={th['arcface']}{' (provisional, uncalibrated)' if th['provisional'] else ''}")
+    if th.get("calibrationStatus") == "provisional":
+        w = th.get("tauCiWidth") or {}
+        err(f"  calibration PROVISIONAL (owner override): tau CI width arcface {w.get('arcface')}, "
+            f"sface {w.get('sface')} > gate {th.get('maxTauCiWidth')}")
     for m in summary["leaderboard"]:
         err(f"  {m['faceMethod']:<12} pass {f(m['identityPassRate'], m['identityPassRateCi95'])}"
             f"  no-copy {f(m['identityPassRateNoCopy'])}  arcface {f(m['arcfaceMean'])}  clip {f(m['clipMean'])}"
@@ -399,11 +410,22 @@ def cmd_calibrate(args: argparse.Namespace, factory: RuntimeFactory) -> int:
     scale = args.scale if args.recipe == "siblings" else None
     if args.scale is not None and args.recipe != "siblings":
         raise Refused("--scale is for --recipe siblings (the IP-Adapter scale)")
+    if args.reason is not None and not args.accept_provisional:
+        raise Refused("--reason goes with --accept-provisional")
+    if args.accept_provisional and args.make:
+        raise Refused("--accept-provisional recomputes from the saved pool: run it without --make")
     if not args.make:
         if not pool_path.exists():
             raise Refused(f"no {args.recipe} calibration pool yet: use --make ({wf.DEFAULT_RECIPE}: GPU, about 1.8 h)")
         pool = wf.open_pool(pool_path, args.recipe, scale)
         rec = wf.calibration_record(pool, b=args.b, topped_up=pool.made > wf.CAL_FIRST)
+        if args.accept_provisional:
+            if pool.made < wf.CAL_FIRST + wf.CAL_TOPUP and not rec["passed"]:
+                raise Refused(f"only {pool.made} identities: finish `calibrate --make` (incl. the top-up) before an override")
+            import datetime as _dt
+
+            rec = wf.accept_provisional(rec, reason=args.reason or "",
+                                        date=args.date or _dt.date.today().isoformat())
         write_json_atomic(CAL_FILE, rec)
     else:
         pool = wf.open_pool(pool_path, args.recipe, scale)  # refuse a mismatched pool before loading models
@@ -416,11 +438,13 @@ def cmd_calibrate(args: argparse.Namespace, factory: RuntimeFactory) -> int:
         finally:
             rt.close()
     a = rec["arcface"]
-    out_json({"passed": rec["passed"], "recipe": rec["pool"]["recipe"], "tau": a["tau"], "tauCi95": a["tau_ci95"],
+    status = wf.calibration_status(rec)
+    out_json({"passed": rec["passed"], "status": status, "recipe": rec["pool"]["recipe"], "tau": a["tau"],
+              "tauCi95": a["tau_ci95"], "tauCiWidth": rec.get("gate", {}).get("tauCiWidth"),
               "nIdentities": a["n_identities"], "identitiesMade": rec["pool"]["identitiesMade"],
               "nImpostor": a["n_impostor"], "nGenuine": a["n_genuine"], "problems": a["problems"],
               "toppedUp": rec["pool"]["toppedUp"], "file": str(CAL_FILE)})
-    return EXIT_OK if rec["passed"] else EXIT_REFUSED
+    return EXIT_OK if status in ("passed", "provisional") else EXIT_REFUSED
 
 
 def cmd_subjects(args: argparse.Namespace, factory: RuntimeFactory) -> int:
@@ -620,6 +644,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--b", type=int, default=2000)
     c.add_argument("--offload", default="group",
                    help="where the maker keeps its weights (the engine's modes; group fits 6 GB, model spills)")
+    c.add_argument("--accept-provisional", action="store_true",
+                   help="OWNER OVERRIDE: keep a failed gate's tau as PROVISIONAL (recorded in cal-v1.json and on every "
+                        "run summary). Needs --reason; recomputes from the saved pool (no --make)")
+    c.add_argument("--reason", help="why the owner accepts the failed gate (required with --accept-provisional)")
+    c.add_argument("--date", help="date of the owner's decision, YYYY-MM-DD (default today)")
 
     s = sub.add_parser("subjects", help="make, review, freeze or add bench subjects")
     ss = s.add_subparsers(dest="sub", required=True)

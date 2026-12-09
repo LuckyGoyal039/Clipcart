@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -187,7 +188,57 @@ def calibration_record(pool: CalPool, *, b: int = cal.B_CAL, topped_up: bool = F
         ],
     }
     rec["passed"] = bool(arc["passed"])
+    rec["status"] = "passed" if rec["passed"] else "failed"
+    rec["gate"] = {"minIdentities": cal.MIN_IDENTITIES, "minImpostors": cal.MIN_IMPOSTORS,
+                   "maxTauCiWidth": cal.MAX_TAU_CI_WIDTH,
+                   "tauCiWidth": {"arcface": tau_ci_width(rec["arcface"]), "sface": tau_ci_width(rec["sface"])}}
     return rec
+
+
+def tau_ci_width(metric: Mapping[str, Any] | None) -> float | None:
+    ci = (metric or {}).get("tau_ci95")
+    return None if not ci else round(float(ci[1]) - float(ci[0]), 4)
+
+
+# --------------------------------------------------------------------------- owner override
+def accept_provisional(rec: Mapping[str, Any], *, reason: str, date: str, approved_by: str = "owner") -> dict[str, Any]:
+    """A failed gate kept as a PROVISIONAL calibration, on the owner's explicit, recorded decision.
+    The gate is not loosened: `passed` stays False, the failed checks and CI widths are written next
+    to the reason, and every run on it says `calibrationStatus: provisional`."""
+    reason = (reason or "").strip()
+    if rec.get("passed"):
+        raise ValueError("the calibration gate passed: there is nothing to accept as provisional")
+    if not reason:
+        raise ValueError("--accept-provisional needs --reason (why the owner accepts a failed gate)")
+    if len(reason) > 1000:
+        raise ValueError("--reason is longer than 1000 characters")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise ValueError(f"bad date {date!r} (YYYY-MM-DD)")
+    a = rec["arcface"]
+    if a.get("tau") is None:
+        raise ValueError("no tau to accept (too few usable identities)")
+    s = rec.get("sface") or {}
+    out = {**rec, "status": "provisional"}
+    out["override"] = {
+        "kind": "provisional", "approvedBy": approved_by, "date": date, "reason": reason,
+        "failedChecks": {"arcface": list(a.get("problems", [])), "sface": list(s.get("problems", []))},
+        "tauCiWidth": {"arcface": tau_ci_width(a), "sface": tau_ci_width(s or None)},
+        "maxTauCiWidth": cal.MAX_TAU_CI_WIDTH,
+    }
+    return out
+
+
+def calibration_status(rec: Mapping[str, Any]) -> str:
+    """passed | provisional | failed. Provisional needs a failed gate AND a complete owner override."""
+    status = rec.get("status", "passed" if rec.get("passed") else "failed")
+    if rec.get("passed") and status == "passed":
+        return "passed"
+    o = rec.get("override") or {}
+    if (status == "provisional" and not rec.get("passed") and o.get("kind") == "provisional"
+            and str(o.get("reason", "")).strip() and o.get("approvedBy") and o.get("date")
+            and rec.get("arcface", {}).get("tau") is not None):
+        return "provisional"
+    return "failed"
 
 
 def _calibrate_or_fail(identities: Mapping[str, Sequence[Any]], metric: str, b: int) -> dict[str, Any]:
@@ -210,14 +261,32 @@ def threshold_from_record(rec: Mapping[str, Any]) -> dict[str, Any]:
         "far": a["far_target"], "farObserved": a["far_observed"], "farObservedCi95": a["far_observed_ci95"],
         "tarCeiling": a["tar_ceiling"], "tarCeilingCi95": a["tar_ceiling_ci95"], "nImpostor": a["n_impostor"],
         "nGenuine": a["n_genuine"], "nIdentities": a["n_identities"], "provisional": False,
-        "calibrationSha256": canonical_sha256(rec),
+        "calibrationSha256": canonical_sha256(rec), **calibration_fields(rec),
+    }
+
+
+def calibration_fields(rec: Mapping[str, Any]) -> dict[str, Any]:
+    """The calibration's status, tau CI widths and (provisional only) the owner's override."""
+    status = calibration_status(rec)
+    if status == "failed":
+        raise ValueError("a failed calibration has no threshold (accept it as provisional or rerun it)")
+    o = rec.get("override") or {}
+    return {
+        "calibrationStatus": status,
+        "tauCiWidth": {"arcface": tau_ci_width(rec["arcface"]), "sface": tau_ci_width(rec.get("sface"))},
+        "maxTauCiWidth": cal.MAX_TAU_CI_WIDTH,
+        "calibrationOverride": ({"reason": o["reason"], "date": o["date"], "approvedBy": o["approvedBy"]}
+                                if status == "provisional" else None),
     }
 
 
 def provisional_threshold() -> dict[str, Any]:
+    """No calibration at all (smoke only): a fixed tau, flagged. Not the owner's provisional override."""
     return {"arcface": PROVISIONAL_TAU, "arcfaceCi95": None, "sface": PROVISIONAL_TAU_SFACE, "sfaceCi95": None,
             "far": 0.01, "farObserved": None, "farObservedCi95": None, "tarCeiling": None, "tarCeilingCi95": None,
-            "nImpostor": 0, "nGenuine": 0, "nIdentities": 0, "provisional": True, "calibrationSha256": None}
+            "nImpostor": 0, "nGenuine": 0, "nIdentities": 0, "provisional": True, "calibrationSha256": None,
+            "calibrationStatus": "none", "tauCiWidth": {"arcface": None, "sface": None},
+            "maxTauCiWidth": cal.MAX_TAU_CI_WIDTH, "calibrationOverride": None}
 
 
 def open_pool(pool_path: Path, recipe: str, scale: float | None = None) -> CalPool:
