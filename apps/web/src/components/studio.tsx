@@ -1,11 +1,12 @@
 "use client";
 import { ImageIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/components/ds/_internal/cn";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
 import { Skeleton, SkeletonText } from "@/components/ds/skeleton/skeleton";
 import { Composer, defaultDraft, draftFrom, type ComposerDraft } from "@/components/composer";
 import { GenerationCard } from "@/components/generation-card";
+import { LoadError } from "@/components/load-error";
 import { useApi } from "@/hooks/use-api";
 import { ApiProblem } from "@/lib/api";
 import type { Character, Generation, Me, Page } from "@/lib/api-types";
@@ -22,9 +23,10 @@ const SAMPLE_PROMPTS = [
  */
 export function Studio({ character, header, layout = "stack" }: { character: Character | null; header?: React.ReactNode; layout?: "stack" | "rail" }) {
   const [draft, setDraft] = useState<ComposerDraft>(defaultDraft);
+  const feedRef = useRef<HTMLElement>(null);
   const { data: me, error: meError, reload: reloadMe } = useApi<Me>("/api/v1/me");
   const feedPath = `/api/v1/generations?limit=12${character ? `&characterId=${character.id}` : ""}`;
-  const { data, setData, loading } = useApi<Page<Generation>>(feedPath);
+  const { data, setData, loading, error, reload } = useApi<Page<Generation>>(feedPath);
   const items = data?.data ?? [];
 
   const existingReason = me && !me.generationEnabled ? "Generation is switched off right now" : null;
@@ -63,12 +65,16 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
   const rail = layout === "rail";
   return (
     <div className={cn("gap-6", rail ? "grid xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:items-start" : "flex flex-col")}>
-      <div className={cn("space-y-4", rail && "xl:sticky xl:top-6")}>
+      {/* The stuck rail never grows past the viewport: it scrolls inside, so Generate stays reachable. */}
+      <div className={cn("space-y-4", rail && "xl:sticky xl:top-6 xl:-m-1 xl:max-h-[calc(100dvh-3rem)] xl:overflow-y-auto xl:p-1")}>
         {header}
         <Composer character={character} draft={draft} onDraftChange={setDraft} onCreated={onCreated} onCreateError={onCreateError} disabledReason={disabledReason} />
       </div>
-      <section aria-label="Your generations" className="min-w-0 space-y-4" data-testid="generation-feed">
-        {loading && !data ? (
+      <section ref={feedRef} tabIndex={-1} aria-label="Your generations" className="min-w-0 space-y-4 focus:outline-none" data-testid="generation-feed">
+        {error ? (
+          <LoadError error={error} onRetry={reload} />
+        ) : loading ? (
+          // Also while switching characters on /create: never show the previous character's feed.
           <div className="grid gap-4 rounded-card border border-line bg-surface p-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]" aria-busy>
             <Skeleton shape="image" />
             <SkeletonText lines={4} />
@@ -87,7 +93,12 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
               initial={g}
               onReuse={reuse}
               onRetry={(x) => setDraft(draftFrom(x, false))}
-              onDeleted={(id) => setData((d) => d && { ...d, data: d.data.filter((x) => x.id !== id) })}
+              onDeleted={(id) => {
+                setData((d) => d && { ...d, data: d.data.filter((x) => x.id !== id) });
+                // The deleted card took the focused button with it: keep keyboard users in the feed.
+                // (after the confirm dialog has closed and tried to restore focus to the removed trigger)
+                window.setTimeout(() => feedRef.current?.focus(), 50);
+              }}
             />
           ))
         )}

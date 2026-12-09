@@ -11,6 +11,7 @@ import { LinkButton } from "@/components/ds/link-button/link-button";
 import { PageHeader } from "@/components/ds/page-header/page-header";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
+import { LoadError } from "@/components/load-error";
 import { Studio } from "@/components/studio";
 import { useApi } from "@/hooks/use-api";
 import type { Character, Page } from "@/lib/api-types";
@@ -18,11 +19,12 @@ import type { Character, Page } from "@/lib/api-types";
 function CreateInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const { data, loading } = useApi<Page<Character>>("/api/v1/characters?limit=50");
+  const { data, loading, error, reload } = useApi<Page<Character>>("/api/v1/characters?limit=50");
   const list = data?.data ?? [];
   const selectedId = params.get("character") ?? list[0]?.id ?? null;
   const selected = list.find((c) => c.id === selectedId) ?? null;
 
+  if (error && !data) return <LoadError error={error} onRetry={reload} />;
   if (loading && !data) return <Skeleton className="h-64 w-full rounded-panel" />;
   if (list.length === 0)
     return (
@@ -39,8 +41,8 @@ function CreateInner() {
     );
 
   return (
+    // Not keyed by character: a remount would drop keyboard focus from the picker (arrow keys switch characters).
     <Studio
-      key={selected?.id ?? "none"}
       character={selected}
       layout="rail"
       header={

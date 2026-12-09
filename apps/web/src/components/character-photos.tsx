@@ -12,6 +12,7 @@ import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { notify } from "@/components/ds/toast/toast";
+import { LoadError } from "@/components/load-error";
 import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
 import { useApi } from "@/hooks/use-api";
 import { usePhotoPolling } from "@/hooks/use-photo-polling";
@@ -54,7 +55,7 @@ export function CharacterPhotos({
   /** Bump to reload the list (e.g. after "Re-analyze all" in the header). */
   refreshKey?: number;
 }) {
-  const { data, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${character.id}/photos`);
+  const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${character.id}/photos`);
   const uploads = usePhotoUploads();
   const [uploading, setUploading] = useState(false);
   const [rechecking, setRechecking] = useState<string | null>(null);
@@ -127,11 +128,13 @@ export function CharacterPhotos({
         className="mb-0"
         actions={
           <span className="font-mono text-caption text-muted">
-            {photos.length}/{MAX_PHOTOS_PER_CHARACTER}
+            {data ? photos.length : "–"}/{MAX_PHOTOS_PER_CHARACTER}
           </span>
         }
       />
-      {!data ? (
+      {error && !data ? (
+        <LoadError error={error} onRetry={reload} />
+      ) : !data ? (
         <div className="grid grid-cols-3 gap-2" aria-busy>
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} shape="image" />
@@ -206,7 +209,7 @@ export function CharacterPhotos({
           <span>Still checking. Is the worker running?</span>
         </Alert>
       )}
-      <PhotoDropzone onFiles={uploads.addFiles} disabled={uploading || photos.length + uploads.items.length >= MAX_PHOTOS_PER_CHARACTER} />
+      <PhotoDropzone onFiles={uploads.addFiles} disabled={!data || uploading || photos.length + uploads.items.length >= MAX_PHOTOS_PER_CHARACTER} />
       <PhotoUploadGrid items={uploads.items} onRemove={uploading ? undefined : uploads.remove} />
       {pendingReady > 0 && (
         <Button fullWidth onClick={upload} loading={uploading}>
