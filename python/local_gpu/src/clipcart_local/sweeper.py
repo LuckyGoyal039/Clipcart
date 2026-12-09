@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -438,7 +439,9 @@ class IdleSweeper:
 
     def _orphans_due(self, now: float) -> bool:
         last = self._read_state()
-        return last is None or last > now or now - last >= self.orphan_every_s
+        # NaN/inf (a hand-edited or corrupt stamp; json reads NaN and Infinity) would compare False forever and
+        # block the deleted-users backstop, like a stamp in the future: treat it as due.
+        return last is None or not math.isfinite(last) or last > now or now - last >= self.orphan_every_s
 
     def _read_state(self) -> float | None:
         if self.state_path is None:

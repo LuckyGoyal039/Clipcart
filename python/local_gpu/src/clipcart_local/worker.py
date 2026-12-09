@@ -63,6 +63,7 @@ class Runtime:
     clock: Callable[[], float] = time.monotonic
     progress_interval: float = 1.0
     disabled_face_methods: frozenset[str] = frozenset()  # per-method kill switch (CLIPCART_DISABLED_FACE_METHODS)
+    alive: Callable[[], None] | None = None  # called after each progress write (Heartbeat.touch)
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 
@@ -73,12 +74,29 @@ class JobResult:
     retire: bool = False
 
 
+def _generation_id(job: dict[str, Any]) -> str | None:
+    """payload.generationId when the payload is an object and the id a string (a list or number payload must
+    never crash the loop)."""
+    payload = job.get("payload")
+    gid = payload.get("generationId") if isinstance(payload, dict) else None
+    return gid if isinstance(gid, str) and gid else None
+
+
+def invalid_payload_failure(why: str) -> Failure:
+    return Failure("VALIDATION_FAILED", "invalid_payload", f"The generate job is malformed: {why}.", False)
+
+
 def process_job(rt: Runtime, job: dict[str, Any]) -> JobResult:
     """Run one claimed job to a final DB state. KeyboardInterrupt propagates (the caller releases the job)."""
-    payload = job.get("payload") or {}
-    gid = payload.get("generationId") if isinstance(payload, dict) else None
+    payload = job.get("payload")
+    gid = _generation_id(job)
     jlog = log.bind(jobId=str(job["id"]), generationId=str(gid), requestId=job.get("request_id") or str(job["id"]),
                     attempt=int(job.get("attempts") or 0))
+    if not isinstance(payload, dict):
+        return _fail(rt, job, None, invalid_payload_failure("payload must be an object"), jlog)
+    if payload.get("generationId") is not None and gid is None:
+        return _fail(rt, job, None, invalid_payload_failure("generationId must be a string"), jlog)
+    # A string that is not a uuid finds no row (PgRepo.load_generation), so it fails as a missing generation.
     gen = rt.repo.load_generation(gid) if gid else None
     if gen is None:
         return _fail(rt, job, None, policy.missing_generation_failure(), jlog)
@@ -97,6 +115,8 @@ def process_job(rt: Runtime, job: dict[str, Any]) -> JobResult:
             started = True
         else:
             rt.repo.write_progress(gen["id"], stage, p)
+        if rt.alive is not None:  # a progress write that went through: the job (and the DB) are alive
+            rt.alive()
 
     # One writer for the whole job, so every generations write (claim included) is <= 1 per second.
     progress = ProgressWriter(write, min_interval=rt.progress_interval, clock=rt.clock)
@@ -312,34 +332,102 @@ class StopFlag:
             signal.signal(signal.SIGBREAK, self.handler)
 
 
+# While the database is unreachable: wait this long before reconnect attempt 1, 2, 3, ... (then the last value
+# until it works). The cap bounds how long the worker stays down after the network comes back: one wait + one
+# connect attempt (<= CONNECT_DEADLINE_S) - about a minute at worst, seconds usually.
+RECONNECT_BACKOFF_S: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 20.0, 30.0)
+# One reconnect attempt never takes longer than this, whatever libpq or DNS does (it runs on a helper thread that
+# is abandoned, and closes what it made, when it is late).
+CONNECT_DEADLINE_S = 45.0
+# A 0.25 s sleep slice that took this long means the process was frozen: the laptop slept (or hibernated).
+# time.monotonic counts suspended time on Windows (GetTickCount64), so the gap shows up here on resume.
+RESUME_GAP_S = 30.0
+LOG_EVERY_N_FAILURES = 20  # after the first 5 failed reconnects, log one in 20 (a night offline = a few lines)
+
+
+@dataclass
+class _DbDown:
+    since: float
+    attempts: int = 0
+
+
 def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = False, max_jobs: int | None = None,
              sleep: Callable[[float], None] = time.sleep, reconnect: Callable[[], Any] | None = None,
-             hooks: Any = None) -> int:
+             hooks: Any = None, clock: Callable[[], float] | None = None,
+             gpu_check: Callable[[], bool] | None = None, connect_deadline_s: float | None = CONNECT_DEADLINE_S) -> int:
     """Claim and run jobs until stopped. `once`: return after the first job (or immediately when the queue is empty).
 
-    `hooks` (service.WorkerHooks): busy(job) before a job, done(job, stop) after it, idle(stop) on an empty queue."""
+    `hooks` (service.WorkerHooks): busy(job) before a job, done(job, stop) after it, idle(stop) on an empty queue,
+    db_down() when the database is lost, resumed() after the laptop woke up.
+
+    DB loss: the dead connection is closed at once and never used again; reconnects back off 1 s .. 30 s and each
+    attempt is bounded by `connect_deadline_s`. After a reconnect (and after any final write that failed) the jobs
+    this worker id still holds are reset (PgRepo.reset_own_orphans). After a sleep/resume the claim connection is
+    replaced before it is used, and `gpu_check()` (generate workers) must pass or the worker retires (exit 5, the
+    supervisor restarts it with a fresh CUDA context)."""
+    now = clock or (lambda: time.monotonic())
     done = 0
+    down: _DbDown | None = None
+    reconcile = False
     while not stop.requested:
+        if down is not None:
+            assert reconnect is not None
+            woke = _interruptible_sleep(stop, RECONNECT_BACKOFF_S[min(down.attempts, len(RECONNECT_BACKOFF_S) - 1)],
+                                        sleep, now)
+            if stop.requested:
+                break
+            if woke:
+                code = _on_resume(woke, gpu_check, hooks)
+                if code is not None:
+                    return code
+            down.attempts += 1
+            try:
+                new = _call_with_deadline(reconnect, connect_deadline_s)
+            except Exception as exc:  # noqa: BLE001 - still offline: try again after the next wait
+                if down.attempts <= 5 or down.attempts % LOG_EVERY_N_FAILURES == 0:
+                    log.warning("reconnect_failed", error=type(exc).__name__, attempt=down.attempts,
+                                downS=int(now() - down.since),
+                                retryInS=RECONNECT_BACKOFF_S[min(down.attempts, len(RECONNECT_BACKOFF_S) - 1)])
+                continue
+            log.info("reconnected", attempts=down.attempts, downS=int(now() - down.since))
+            rt.repo = new
+            down = None
+            reconcile = True
+        if reconcile and hasattr(rt.repo, "reset_own_orphans"):
+            try:
+                orphans = rt.repo.reset_own_orphans()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("orphan_reset_failed", error=type(exc).__name__)
+                if reconnect is not None:
+                    down = _lose_db(rt, reconnect, hooks, now, exc)
+                    continue
+            else:
+                reconcile = False
+                if orphans:
+                    log.warning("own_jobs_reset", count=len(orphans), jobIds=[str(r["id"]) for r in orphans])
         try:
             job = rt.repo.claim()
-        except Exception as exc:  # noqa: BLE001 - DB hiccup (Neon pooler drop): reconnect and keep going
+        except Exception as exc:  # noqa: BLE001 - DB hiccup (Neon pooler drop, laptop sleep): reconnect, keep going
             log.warning("claim_failed", error=type(exc).__name__)
-            if reconnect is None:
-                raise
-            _interruptible_sleep(stop, 10.0, sleep)
-            try:
-                rt.repo = reconnect()
-            except Exception as exc2:  # noqa: BLE001
-                log.warning("reconnect_failed", error=type(exc2).__name__)
+            down = _lose_db(rt, reconnect, hooks, now, exc)
+            reconcile = True  # the claim may have committed on the server with its reply lost
             continue
         if job is None:
             if once:
                 return EXIT_OK
             if hooks is not None:
                 hooks.idle(stop)
-            _interruptible_sleep(stop, poll_s, sleep)
+            woke = _interruptible_sleep(stop, poll_s, sleep, now)
+            if woke and not stop.requested:
+                code = _on_resume(woke, gpu_check, hooks)
+                if code is not None:
+                    return code
+                if reconnect is not None:  # the claim connection is most likely dead: replace it before using it
+                    _close_repo(rt.repo)
+                    down = _DbDown(since=now())
+                    reconcile = True
             continue
-        gid = (job.get("payload") or {}).get("generationId")
+        gid = _generation_id(job)
         if hooks is not None:
             hooks.busy(job)
         try:
@@ -361,6 +449,7 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
                 _fail(rt, job, gid, policy.worker_failure(), log)
             except Exception as exc2:  # noqa: BLE001
                 log.error("fail_write_failed", error=type(exc2).__name__)
+                reconcile = True  # the job is still 'running' under our id: reset it before the next claim
             res = JobResult("failed")
         if hooks is not None:
             hooks.done(job, stop)
@@ -373,13 +462,107 @@ def run_loop(rt: Runtime, stop: StopFlag, *, poll_s: float = 2.0, once: bool = F
     return EXIT_OK
 
 
-def _interruptible_sleep(stop: StopFlag, seconds: float, sleep: Callable[[float], None]) -> None:
-    end = time.monotonic() + seconds
+def _lose_db(rt: Runtime, reconnect: Callable[[], Any] | None, hooks: Any, now: Callable[[], float],
+             exc: BaseException) -> _DbDown:
+    """The claim connection failed: close it (never reuse a dead connection) and go into reconnect mode."""
+    if reconnect is None:
+        raise exc
+    _close_repo(rt.repo)
+    _hook(hooks, "db_down")
+    return _DbDown(since=now())
+
+
+def _on_resume(gap_s: float, gpu_check: Callable[[], bool] | None, hooks: Any) -> int | None:
+    log.warning("resume_detected", gapS=int(gap_s), hint="the laptop slept; reconnecting and checking the GPU")
+    _hook(hooks, "resumed")
+    if gpu_check is not None and not gpu_check():
+        log.error("worker_retiring", reason="cuda_lost_after_resume", hint="restart the worker")
+        return EXIT_RETIRED
+    return None
+
+
+def _hook(hooks: Any, name: str) -> None:
+    fn = getattr(hooks, name, None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001 - hooks never take the worker down
+            log.warning("hook_failed", hook=name, error=type(exc).__name__)
+
+
+def _close_repo(repo: Any) -> None:
+    close = getattr(repo, "close", None)
+    if not callable(close):
+        conn = getattr(repo, "conn", None)
+        close = getattr(conn, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _call_with_deadline(fn: Callable[[], Any], timeout_s: float | None) -> Any:
+    """fn() on a helper thread, given up after `timeout_s` (TimeoutError).
+
+    psycopg's connect_timeout covers each TCP/TLS attempt but not DNS, and a host with several addresses multiplies
+    it; this bounds the whole thing. A late result is closed by the helper thread itself, so nothing leaks.
+    A second Ctrl-C still interrupts the wait (KeyboardInterrupt)."""
+    if timeout_s is None:
+        return fn()
+    import threading
+
+    box: dict[str, Any] = {}
+    finished = threading.Event()
+    guard = threading.Lock()
+    abandoned = [False]
+
+    def run() -> None:
+        value: Any = None
+        error: BaseException | None = None
+        try:
+            value = fn()
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller
+            error = exc
+        with guard:
+            if abandoned[0]:
+                if value is not None:
+                    _close_repo(value)
+                return
+            box["value"], box["error"] = value, error
+            finished.set()
+
+    threading.Thread(target=run, name="clipcart-connect", daemon=True).start()
+    end = time.monotonic() + timeout_s
+    while not finished.wait(0.25):
+        if time.monotonic() >= end:
+            with guard:
+                if not finished.is_set():
+                    abandoned[0] = True
+                    raise TimeoutError(f"no answer within {timeout_s:.0f} s")
+    if box["error"] is not None:
+        raise box["error"]
+    return box["value"]
+
+
+def _interruptible_sleep(stop: StopFlag, seconds: float, sleep: Callable[[float], None],
+                         clock: Callable[[], float] | None = None) -> float:
+    """Sleep up to `seconds` in 0.25 s slices, returning early on stop. Returns the longest slice overrun when one
+    slice took RESUME_GAP_S or more (the process was frozen: the laptop slept), else 0.0."""
+    now = clock or (lambda: time.monotonic())
+    end = now() + seconds
+    gap = 0.0
     while not stop.requested:
-        left = end - time.monotonic()
+        t0 = now()
+        left = end - t0
         if left <= 0:
-            return
+            break
         sleep(min(0.25, left))
+        took = now() - t0
+        if took >= RESUME_GAP_S:
+            gap = max(gap, took)
+            break
+    return gap
 
 
 # ----------------------------------------------------------------------- startup
@@ -403,7 +586,7 @@ def load_models(offload: str) -> tuple[Any, Any, int]:
     models_dir = weights.default_models_dir()
     status = weights.check_ready(models_dir)
     if not status.ok:
-        raise SystemExit(f"models not ready in {models_dir}: {list(status.problems[:3])}")
+        raise ModelsMissing(f"models not ready in {models_dir}: {list(status.problems[:3])}")
     t0 = time.perf_counter()
     faces = InsightFaceAnalyzer(models_dir)
     engine = SdxlInstantIdEngine.load(models_dir, "cuda", dtype=torch.float16, offload=offload)
@@ -413,6 +596,36 @@ def load_models(offload: str) -> tuple[Any, Any, int]:
     return engine, faces, ms
 
 
+class ModelsMissing(SystemExit):
+    """The model weights are not on disk: a config problem (exit 3), not a crash to retry every few seconds.
+    A SystemExit, as before: the Modal drain (clipcart_worker.cloud.drain.safe_load) catches exactly that."""
+
+
+def cuda_healthy(timeout_s: float = 30.0) -> bool:
+    """Is this process's CUDA context still usable? A tiny kernel + copy back, bounded in time (a wedged driver
+    hangs instead of raising). Run after a sleep/resume: a lost context fails every later job, so the worker
+    retires and the supervisor starts a fresh process instead."""
+    def probe() -> bool:
+        import torch
+
+        torch.cuda.synchronize()
+        x = torch.ones(8, device="cuda")
+        ok = float((x * 2).sum().item()) == 16.0
+        torch.cuda.synchronize()
+        return ok
+
+    try:
+        ok = bool(_call_with_deadline(probe, timeout_s))
+    except Exception as exc:  # noqa: BLE001 - any CUDA error here means the context is gone
+        log.error("cuda_check_failed", error=type(exc).__name__)
+        return False
+    if ok:
+        log.info("cuda_check_ok")
+    else:
+        log.error("cuda_check_failed", error="wrong_result")
+    return ok
+
+
 def load_face_models() -> tuple[None, Any, int]:
     """CPU-only analyzer mode: the face models only (onnxruntime CPU); no torch CUDA, no SDXL."""
     from clipcart_core import weights
@@ -420,7 +633,7 @@ def load_face_models() -> tuple[None, Any, int]:
 
     models_dir = weights.default_models_dir()
     if not face_models_present(models_dir):
-        raise SystemExit(f"face models missing in {models_dir}")
+        raise ModelsMissing(f"face models missing in {models_dir}")
     t0 = time.perf_counter()
     faces = InsightFaceAnalyzer(models_dir)
     ms = int((time.perf_counter() - t0) * 1000)
@@ -525,6 +738,9 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_OK
             hb.set("starting")
         return _serve(args, settings, stop, hb, stop_file, connect, types, gpu, test_run)
+    except KeyboardInterrupt:  # second Ctrl-C during startup (GPU wait, connect, sweep, model load): same code as mid-job
+        log.warning("startup_interrupted")
+        return EXIT_INTERRUPTED
     finally:
         hb.stop()
         lock.release()
@@ -541,17 +757,35 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
         return db.PgRepo(connect(), settings.worker_id, args.schema, only_job=args.job_id, types=types,
                          email_like=args.user_email_like)
 
-    repo = new_repo()
     log.info("worker_starting", workerId=settings.worker_id, offload=args.offload, pollS=args.poll_seconds,
              types=list(types))
-    if args.no_wait_tables:
-        missing = repo.missing_tables()
-        if missing:
-            log.error("tables_missing", missing=missing)
-            return EXIT_CONFIG
-    elif not wait_for_tables(repo, stop):
-        return EXIT_OK
-    reset = repo.reset_stale(host_prefix(), STALE_AFTER)
+    # The database may be unreachable at startup (logon before Wi-Fi, laptop just woke): wait for it with the same
+    # bounded backoff as the job loop instead of crashing.
+    failures = 0
+    while True:
+        repo = None
+        try:
+            repo = _call_with_deadline(new_repo, CONNECT_DEADLINE_S)
+            if args.no_wait_tables:
+                missing = repo.missing_tables()
+                if missing:
+                    log.error("tables_missing", missing=missing)
+                    return EXIT_CONFIG
+            elif not wait_for_tables(repo, stop):
+                return EXIT_OK
+            reset = repo.reset_stale(host_prefix(), STALE_AFTER)
+            break
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            wait_s = RECONNECT_BACKOFF_S[min(failures, len(RECONNECT_BACKOFF_S)) - 1]
+            if failures <= 5 or failures % LOG_EVERY_N_FAILURES == 0:
+                log.warning("db_unreachable", where="startup", error=type(exc).__name__, attempt=failures,
+                            retryInS=wait_s)
+            if repo is not None:
+                _close_repo(repo)
+            _interruptible_sleep(stop, wait_s, time.sleep)
+            if stop.requested:
+                return EXIT_OK
     if reset:
         log.warning("stale_jobs_reset", count=len(reset), jobIds=[str(r["id"]) for r in reset])
     storage = S3Storage.from_settings(settings)
@@ -562,14 +796,20 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
                               state_path=default_state_path())
         sweeper.startup()  # fails overdue jobs before the first claim
 
-    engine, faces, load_ms = load_models(args.offload) if gpu else load_face_models()
+    try:
+        engine, faces, load_ms = load_models(args.offload) if gpu else load_face_models()
+    except ModelsMissing as exc:
+        log.error("models_missing", detail=str(exc), hint="fetch the weights (local_gpu/README.md, Setup)")
+        _close_repo(repo)
+        return EXIT_CONFIG
     rt = Runtime(repo=repo, storage=storage, engine=engine, faces=faces,
                  cold_start_ms=load_ms, deadline_s=args.deadline_seconds,
-                 disabled_face_methods=frozenset(args.disabled_face_methods or ()))
+                 disabled_face_methods=frozenset(args.disabled_face_methods or ()),
+                 alive=getattr(hb, "touch", None))
     log.info("worker_ready", workerId=settings.worker_id, disabledFaceMethods=sorted(rt.disabled_face_methods))
     try:
         code = run_loop(rt, stop, poll_s=args.poll_seconds, once=args.once, max_jobs=args.max_jobs, reconnect=new_repo,
-                        hooks=WorkerHooks(hb, sweeper, stop_file))
+                        hooks=WorkerHooks(hb, sweeper, stop_file), gpu_check=cuda_healthy if gpu else None)
     except KeyboardInterrupt:
         code = EXIT_INTERRUPTED
     log.info("worker_stopped", exitCode=code, **rt.stats)
