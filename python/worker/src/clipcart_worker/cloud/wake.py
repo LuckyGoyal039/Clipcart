@@ -207,6 +207,6 @@ def default_deps(state: Any, spawn: Mapping[str, Callable[[], Any]]) -> WakeDeps
 
     def repo_factory() -> Any:
         settings.require("DATABASE_URL")
-        return QueueOps(connect_light(settings.database_url))
+        return QueueOps(connect_light(settings.database_url), email_like=settings.claim_email_like or None)
 
     return WakeDeps(settings=settings, repo_factory=repo_factory, breaker=Breaker(state), spawn=spawn)

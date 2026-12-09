@@ -167,7 +167,7 @@ def _make_repo(settings: CloudSettings, pool: Pool = GPU_POOL) -> Any:
 
     conn = connect(settings.database_url)
     conn.execute(f"SET application_name = 'clipcart-modal-{pool.name}'")
-    return CloudRepo(conn, pool=pool)
+    return CloudRepo(conn, pool=pool, email_like=settings.claim_email_like or None)
 
 
 def _make_storage(settings: CloudSettings) -> Any:

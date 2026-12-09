@@ -146,9 +146,29 @@ def character_id_of(payload: Any) -> str | None:
         return None
 
 
-def runnable_by_pool(conn: Any) -> dict[str, int]:
+# Optional claim scope (Secret key CLAIM_EMAIL_LIKE, dev only): the cloud worker then counts, claims and fails
+# ONLY jobs of users whose email matches (the same rule as the claim's email filter). While other tools still
+# share the dev database this keeps the dev deployment off their jobs. Unset = every job (production).
+SCOPE_SQL = """EXISTS (SELECT 1 FROM "user" u
+         WHERE u.email LIKE %(email)s::text
+           AND u.id IN (SELECT c.user_id FROM characters c WHERE c.id::text = jobs.payload->>'characterId'
+                        UNION ALL
+                        SELECT g.user_id FROM generations g WHERE g.id::text = jobs.payload->>'generationId'))"""
+
+
+def scoped(sql: str, email_like: str | None) -> str:
+    """`sql` with the claim scope added to its first WHERE (always the one on `jobs`); unchanged when unset."""
+    if not email_like:
+        return sql
+    head, sep, tail = sql.partition("WHERE ")
+    if not sep:
+        raise ValueError("scoped() needs a WHERE")
+    return f"{head}WHERE {SCOPE_SQL} AND {tail}"
+
+
+def runnable_by_pool(conn: Any, email_like: str | None = None) -> dict[str, int]:
     """{pool name: runnable job count} in one query."""
-    rows = conn.execute(RUNNABLE_BY_TYPE_SQL).fetchall()
+    rows = conn.execute(scoped(RUNNABLE_BY_TYPE_SQL, email_like), {"email": email_like}).fetchall()
     by_type = {str(r["type"]): int(r["n"]) for r in rows}
     return {p.name: sum(by_type.get(t, 0) for t in p.types) for p in POOLS}
 
@@ -182,25 +202,31 @@ def connect_light(url: str, application_name: str = "clipcart-modal-light") -> A
 
 
 class QueueOps(PgRepo):
-    def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public", pool: Pool = GPU_POOL) -> None:
+    def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public", pool: Pool = GPU_POOL,
+                 email_like: str | None = None) -> None:
         # One pool: generate jobs never reach the CPU analyzer and photo checks never take a paid GPU.
-        super().__init__(conn, worker_id or modal_worker_id(prefix=pool.prefix), schema, types=pool.types)
+        super().__init__(conn, worker_id or modal_worker_id(prefix=pool.prefix), schema, types=pool.types,
+                         email_like=email_like or None)
         self.pool = pool
+
+    def _sql(self, sql: str) -> str:
+        return scoped(sql, self.email_like)
 
     def for_pool(self, pool: Pool) -> QueueOps:
         """The same connection, scoped to another pool (the sweep resets each pool's stale jobs)."""
-        return QueueOps(self.conn, pool=pool)
+        return QueueOps(self.conn, pool=pool, email_like=self.email_like)
 
     def runnable_count(self) -> int:
-        row = self.conn.execute(RUNNABLE_SQL, {"types": list(self.pool.types)}).fetchone()
+        row = self.conn.execute(self._sql(RUNNABLE_SQL), {"types": list(self.pool.types), "email": self.email_like}).fetchone()
         return int(row["n"]) if row else 0
 
     def runnable_by_pool(self) -> dict[str, int]:
-        return runnable_by_pool(self.conn)
+        return runnable_by_pool(self.conn, self.email_like)
 
     def next_due_within(self, seconds: float) -> float | None:
         """Seconds until the next waiting job of this pool when one is due within `seconds`, else None."""
-        row = self.conn.execute(NEXT_DUE_SQL, {"secs": float(seconds), "types": list(self.pool.types)}).fetchone()
+        row = self.conn.execute(self._sql(NEXT_DUE_SQL),
+                                {"secs": float(seconds), "types": list(self.pool.types), "email": self.email_like}).fetchone()
         if not row or row["s"] is None:
             return None
         return max(0.0, float(row["s"]))
@@ -223,7 +249,8 @@ class QueueOps(PgRepo):
         result = json.dumps({"error": {"code": ANALYZE_TIMEOUT_CODE, "reason": QUEUE_TIMEOUT_REASON}})
         with self.conn.transaction():
             rows = self.conn.execute(
-                FAIL_OVERDUE_ANALYZE_SQL, {"mins": int(minutes), "err": err, "result": result}
+                self._sql(FAIL_OVERDUE_ANALYZE_SQL),
+                {"mins": int(minutes), "err": err, "result": result, "email": self.email_like},
             ).fetchall()
             cids = sorted({c for c in (character_id_of(r.get("payload")) for r in rows) if c})
             if cids:
@@ -237,7 +264,8 @@ class QueueOps(PgRepo):
         err = f"{code}/{reason}: {message}"
         result = json.dumps({"error": {"code": code, "reason": reason}})
         with self.conn.transaction():
-            rows = self.conn.execute(FAIL_WAITING_SQL, {"types": list(types), "err": err, "result": result}).fetchall()
+            rows = self.conn.execute(self._sql(FAIL_WAITING_SQL),
+                                     {"types": list(types), "err": err, "result": result, "email": self.email_like}).fetchall()
             gids = [g for g in (generation_id_of(r.get("payload")) for r in rows if r.get("type") == "generate") if g]
             if gids:
                 self.conn.execute(FAIL_OVERDUE_GENERATIONS_SQL, {"code": code, "msg": message, "ids": gids})
@@ -253,7 +281,8 @@ class QueueOps(PgRepo):
         result = json.dumps({"error": {"code": QUEUE_TIMEOUT_CODE, "reason": QUEUE_TIMEOUT_REASON}})
         with self.conn.transaction():
             rows = self.conn.execute(
-                FAIL_OVERDUE_JOBS_SQL, {"mins": int(minutes), "err": err, "result": result}
+                self._sql(FAIL_OVERDUE_JOBS_SQL),
+                {"mins": int(minutes), "err": err, "result": result, "email": self.email_like},
             ).fetchall()
             gids = [g for g in (generation_id_of(r.get("payload")) for r in rows) if g]
             if gids:

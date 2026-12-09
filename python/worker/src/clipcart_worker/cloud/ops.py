@@ -96,6 +96,9 @@ def build_parser() -> argparse.ArgumentParser:
     sec.add_argument("--env-file", default=None,
                      help="env file with that stage's values (default for dev: the repo's local env file; required for main)")
     sec.add_argument("--new-token", action="store_true", help="make a new wake token even if one exists")
+    sec.add_argument("--claim-email-like", default=None,
+                     help="dev only: the worker serves only users whose email matches this SQL LIKE pattern "
+                          "(keeps the dev deployment off other tools' test jobs); omit to serve everyone")
     w = sub.add_parser("weights", help="PAID (~$0.02 CPU): create the weights Volume in main and fetch the weights")
     w.add_argument("--confirm", action="store_true")
     w.add_argument("--env", choices=c.ENVIRONMENTS, default="dev", help="environment whose app runs the fetch")
@@ -221,6 +224,11 @@ def cmd_secret(args: Any, api: ModalApi, out: TextIO) -> int:
         token = pysecrets.token_urlsafe(48)
     values["MODAL_WAKE_TOKEN"] = token
     values["CLIPCART_ENV"] = c.STAGE_OF_ENV[args.env]
+    if args.claim_email_like:
+        if args.env == c.PROD_ENVIRONMENT:
+            print("--claim-email-like is for dev only: production serves every user.", file=out)
+            return EXIT_USAGE
+        values["CLAIM_EMAIL_LIKE"] = args.claim_email_like
     api.replace_secret(args.env, values)
     f = _write_wake_file(args.env, {"MODAL_WAKE_TOKEN": token, "MODAL_WAKE_URL": wake.get("MODAL_WAKE_URL", "")})
     print(f"Secret {c.SECRET_NAME!r} written in environment {args.env!r} with keys: {sorted(values)}", file=out)

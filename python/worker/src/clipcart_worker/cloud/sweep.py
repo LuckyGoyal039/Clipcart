@@ -91,6 +91,6 @@ def default_deps(state: Any, spawn: Mapping[str, Callable[[], Any]]) -> SweepDep
 
     def repo_factory(pool: Any = POOLS[0]) -> Any:
         settings.require("DATABASE_URL")
-        return QueueOps(connect_light(settings.database_url), pool=pool)
+        return QueueOps(connect_light(settings.database_url), pool=pool, email_like=settings.claim_email_like or None)
 
     return SweepDeps(settings=settings, repo_factory=repo_factory, breaker=Breaker(state), spawn=spawn)

@@ -352,3 +352,33 @@ def test_cloud_claim_is_generate_only():
         assert list(types) == ["generate"], types
     else:
         assert "type = 'generate'" in claim["sql"] and "analyze_photos" not in claim["sql"]
+
+
+def test_claim_scope_adds_the_email_rule_to_every_queue_query():
+    from clipcart_worker.cloud.constants import ANALYZE_POOL
+
+    assert queue_sql.scoped(queue_sql.RUNNABLE_SQL, None) is queue_sql.RUNNABLE_SQL  # unset: the very same text
+    conn = FakeConn(lambda sql, params: FakeCursor([{"n": 1, "s": None, "type": "generate", "id": "j", "payload": {}}]))
+    repo = queue_sql.QueueOps(conn, pool=ANALYZE_POOL, email_like="e2e-cf-%@test.clipcart.local")
+    repo.runnable_count()
+    repo.next_due_within(10)
+    repo.runnable_by_pool()
+    repo.fail_overdue(30)
+    repo.fail_overdue_analyze(30)
+    repo.fail_waiting(queue_sql.BUDGET_EXHAUSTED, ("generate",))
+    jobs_sql = [e for e in conn.log if "FROM jobs" in e["sql"]]
+    assert len(jobs_sql) == 6
+    for e in jobs_sql:
+        assert "u.email LIKE %(email)s::text" in e["sql"] and e["params"]["email"] == "e2e-cf-%@test.clipcart.local"
+        # the scope sits in the jobs selection, before the status rule
+        assert e["sql"].index("u.email LIKE") < e["sql"].index("status = 'waiting'")
+    assert repo.for_pool(ANALYZE_POOL).email_like == repo.email_like
+
+
+def test_claim_scope_is_refused_in_production():
+    from clipcart_worker.cloud.settings import CloudConfigError, CloudSettings
+
+    s = CloudSettings.from_environ({"CLIPCART_ENV": "prod", "CLIPCART_MODAL_ENV": "main", "CLAIM_EMAIL_LIKE": "x%"})
+    with pytest.raises(CloudConfigError):
+        s.check_stage()
+    CloudSettings.from_environ({"CLIPCART_ENV": "dev", "CLIPCART_MODAL_ENV": "dev", "CLAIM_EMAIL_LIKE": "x%"}).check_stage()

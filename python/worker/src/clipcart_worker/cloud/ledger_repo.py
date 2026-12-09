@@ -62,8 +62,9 @@ def _key(job: dict[str, Any]) -> tuple[str, int]:
 
 class CloudRepo(QueueOps):
     def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public",
-                 clock: Callable[[], float] = time.monotonic, pool: Pool = GPU_POOL) -> None:
-        super().__init__(conn, worker_id, schema, pool=pool)
+                 clock: Callable[[], float] = time.monotonic, pool: Pool = GPU_POOL,
+                 email_like: str | None = None) -> None:
+        super().__init__(conn, worker_id, schema, pool=pool, email_like=email_like)
         self.clock = clock
         self.current_job: dict[str, Any] | None = None
         self.attempt_started: float | None = None

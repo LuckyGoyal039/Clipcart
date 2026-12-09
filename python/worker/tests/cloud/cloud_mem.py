@@ -144,8 +144,9 @@ class MemConn:
 class MemPg(QueueOps):
     """In-memory PgRepo + QueueOps with the same rules as the SQL (scoping, locked_by guards, backoff)."""
 
-    def __init__(self, conn: MemConn, worker_id: str | None = None, schema: str = "public", pool: Any = GPU_POOL) -> None:
-        super().__init__(conn, worker_id, schema, pool=pool)
+    def __init__(self, conn: MemConn, worker_id: str | None = None, schema: str = "public", pool: Any = GPU_POOL,
+                 email_like: str | None = None) -> None:
+        super().__init__(conn, worker_id, schema, pool=pool, email_like=email_like)
         self.fail_claim: BaseException | None = None
 
     @property

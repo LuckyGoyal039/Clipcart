@@ -50,6 +50,7 @@ class CloudSettings:
     monthly_budget_usd: Decimal = DEFAULT_MONTHLY_BUDGET_USD
     stage: str = ""  # CLIPCART_ENV: dev | prod ("" = not set)
     modal_env: str = ""  # the Modal environment this container runs in ("" off Modal)
+    claim_email_like: str = ""  # CLAIM_EMAIL_LIKE (dev only): only jobs of matching users (queue_sql.SCOPE_SQL)
 
     @classmethod
     def from_environ(cls, env: Mapping[str, str] | None = None) -> CloudSettings:
@@ -61,7 +62,7 @@ class CloudSettings:
         modal_env = (env.get("CLIPCART_MODAL_ENV") or env.get("MODAL_ENVIRONMENT") or "").strip()
         return cls(**values, daily_budget_usd=_budget(env, "DAILY_BUDGET_USD", DEFAULT_DAILY_BUDGET_USD),
                    monthly_budget_usd=_budget(env, "MONTHLY_BUDGET_USD", DEFAULT_MONTHLY_BUDGET_USD), stage=stage,
-                   modal_env=modal_env)
+                   modal_env=modal_env, claim_email_like=(env.get("CLAIM_EMAIL_LIKE") or "").strip())
 
     def over_budget(self, spent_today: Decimal, spent_month: Decimal) -> str | None:
         """'daily' / 'monthly' when that budget is used up, else None (the monthly one wins: it lasts longer)."""
@@ -80,6 +81,8 @@ class CloudSettings:
         expected = {"dev": "dev", "main": "prod"}.get(self.modal_env)
         if not self.stage or self.stage != expected:
             raise CloudConfigError(invalid=["CLIPCART_ENV"])
+        if self.claim_email_like and self.stage == "prod":
+            raise CloudConfigError(invalid=["CLAIM_EMAIL_LIKE"])  # production serves every user
 
     def require(self, *names: str) -> None:
         missing = [n for n in names if not getattr(self, _ATTR[n], "")]
