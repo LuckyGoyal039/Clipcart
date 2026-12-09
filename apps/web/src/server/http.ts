@@ -3,7 +3,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { getSession } from "./auth";
+import { auth, getSession } from "./auth";
 import { log } from "./log";
 
 export class ApiError extends Error {
@@ -133,11 +133,28 @@ export function route(handler: (ctx: Ctx) => Promise<Response>) {
 }
 
 /**
+ * CSRF guard for cookie-authenticated writes, the same rule Better Auth applies to its own /api/auth routes: a
+ * write sent by a browser from another origin (Origin not trusted, Origin "null", or Sec-Fetch-Site cross-site)
+ * is 403 INVALID_ORIGIN before the session is read. SameSite=Lax already stops most cross-site posts; this also
+ * covers same-site neighbours (another port or subdomain). Browsers always send Origin on writes, so a request
+ * without one is a non-browser client, which cannot be forged into sending the victim's cookies.
+ */
+async function assertSameOriginWrite(req: Request): Promise<void> {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return;
+  const origin = req.headers.get("origin");
+  const crossSite = req.headers.get("sec-fetch-site") === "cross-site";
+  if (origin === null && !crossSite) return;
+  if (!crossSite && origin !== null && origin !== "null" && (await auth.$context).isTrustedOrigin(origin)) return;
+  throw new ApiError(403, "INVALID_ORIGIN", "Request refused", "This request came from another site.");
+}
+
+/**
  * Like route(), but 401 UNAUTHENTICATED unless signed in. Writes (anything but GET/HEAD) skip the session cookie
  * cache, so a replayed cookie of a deleted session or account gets 401 at once (one extra DB read per write).
  */
 export function authed(handler: (ctx: AuthedCtx) => Promise<Response>) {
   return route(async (ctx) => {
+    await assertSameOriginWrite(ctx.req);
     const fresh = ctx.req.method !== "GET" && ctx.req.method !== "HEAD";
     const session = await getSession(ctx.req.headers, { fresh });
     if (!session) throw new ApiError(401, "UNAUTHENTICATED", "Sign in required", "You need to sign in.");
@@ -164,16 +181,21 @@ export function encodeCursor(createdAt: Date, id: string): string {
   return Buffer.from(JSON.stringify({ t: createdAt.toISOString(), id })).toString("base64url");
 }
 
+/**
+ * Only what encodeCursor() writes: an ISO time to the millisecond (1970-9999) and a uuid. A forged time that
+ * JavaScript parses but Postgres cannot store (year 0, year 275760) would otherwise reach the query as a 500.
+ */
+export function isCursorTime(t: unknown): t is string {
+  if (typeof t !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(t)) return false;
+  const d = new Date(t);
+  return !Number.isNaN(d.getTime()) && d.toISOString() === t && d.getUTCFullYear() >= 1970;
+}
+
 export function decodeCursor(cursor: string | undefined): Cursor | null {
   if (!cursor) return null;
   try {
     const v = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (
-      typeof v?.t === "string" &&
-      z.uuid().safeParse(v?.id).success &&
-      !Number.isNaN(Date.parse(v.t))
-    )
-      return { t: v.t, id: v.id };
+    if (isCursorTime(v?.t) && z.uuid().safeParse(v?.id).success) return { t: v.t, id: v.id };
   } catch {
     /* fall through */
   }
