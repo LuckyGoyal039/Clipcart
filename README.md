@@ -13,6 +13,8 @@ Generate images of a person that keep their face consistent across prompts, and 
 - Compare 4 face-consistency methods on SDXL: prompt only, InstantID, LoRA, LoRA + InstantID.
 - Score every image for identity (ArcFace / FaceNet), prompt match (CLIP), speed and cost.
 - A repeatable **test bench** with held-out photos, fixed prompts and seeds, and confidence intervals, published as a public leaderboard.
+- **Videos (V2):** animate one image into a short clip. **Talking videos (V4):** make an image or photo speak a typed
+  script (English only for now), with a voice engine and a talking-head engine behind one plug-in interface each.
 
 ## Stack
 
