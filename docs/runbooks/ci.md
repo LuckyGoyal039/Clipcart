@@ -29,10 +29,22 @@ CI settings that differ from a bare local run:
 | T2 `-m localmodels` | ~10 GB of weights + GPU | `cd python; uv run --frozen pytest -m localmodels` |
 | T3 `-m smoke_report` | needs a smoke report; Modal is locked | `uv run --frozen pytest -m smoke_report --smoke-report PATH` |
 | local_gpu `-m gpu` / `-m integration` / `-m db` | CUDA, Neon, object storage. The local_gpu socket guard switches itself off when a run selects any of these. | `cd python/local_gpu; uv run --frozen pytest -m db` |
-| Playwright api / e2e / e2e-extra / full / modal / demo | Neon + storage + dev server; slow from India | `pnpm --filter web test:e2e` |
+| Playwright analysis / analysis-once / full / demo, and the modal / google / qa-auth configs | a real worker, GPU, Modal or Google keys | see `apps/web/playwright.config.ts` |
 | Storybook interaction tests | need Chromium; add later as one step | (with the design system) |
 | Bench real runs, LoRA training | GPU, hours | local |
 | Modal deploy | paid gate, no card | never in `ci.yml` |
+
+## Browser tests on GitHub (`e2e.yml`)
+
+The Playwright suites that need no GPU and no real worker run on GitHub, not on the laptop: `.github/workflows/e2e.yml`, on every PR into `dev` or `main` and every push to `dev` (fork PRs are skipped: they get no secrets).
+
+- **Jobs.** `playwright (shard 1..4/4)` runs the `contract`, `api`, `e2e`, `photos-contract`, `photos-ui`, `e2e-extra` and `google-off` projects split four ways. `playwright (leaderboard)` runs the leaderboard suite in one global concurrency group (`e2e-leaderboard`), because it seeds and deletes every `e2e-lb-*` bench run. `e2e-ok` sweeps stale test users and is red unless every test job succeeded.
+- **Server.** Each job builds the app (no secrets) and runs `next start` on `localhost:3000` (already allowed by the storage CORS rule) with Google sign-in off.
+- **Secrets.** DEV values only, in the GitHub Environment **`e2e-dev`** (Settings > Environments): secrets `DATABASE_URL`, `BETTER_AUTH_SECRET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` and the variable `S3_REGION`. Only `e2e.yml` names that environment, and only the server and test steps see the values. Prod values never go to GitHub. `ci.yml` stays secret-free (`test_ci_workflow.py` checks both files). If a DEV key rotates, update it there too.
+- **Test data.** Every test user is a fresh `e2e-*@test.clipcart.local` and each suite deletes its own. `e2e-ok` also deletes `e2e-*` users older than 6 hours (leftovers of a crashed run), so it never touches a run in progress.
+- **Migrations.** CI never migrates. A PR that adds a migration fails these tests until the DEV branch is migrated (`pnpm --filter web db:migrate` with the DEV env).
+- **A red run.** Open the failed shard; the list reporter names each failed test. On failure the job uploads `playwright-report-<shard>` (HTML report with screenshots; no traces or videos, because the repo is public; kept 2 days). Download it, unzip, and run `pnpm --filter web exec playwright show-report <folder>`.
+- **Run one locally** (only when needed; it loads the laptop): start the app with `pnpm dev`, then from `apps/web` run e.g. `pnpm exec playwright test --project=api e2e/api/api.spec.ts`. The env comes from `.env.local` as before.
 
 ## How to read a failed check
 
