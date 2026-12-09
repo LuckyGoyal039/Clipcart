@@ -71,7 +71,7 @@ def test_authorized_wake_with_a_runnable_job_spawns_once():
     e = Env()
     e.db.add_job()
     status, body, headers = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert (status, body) == (202, {"spawned": True, "reason": "ok"})
+    assert (status, body) == (202, {"spawned": True, "reason": "ok", "pools": {"gpu": "ok"}})
     assert e.spawn.calls == 1 and headers[b"content-type"] == b"application/json"
     assert all(r.conn.closed for r in e.repos)
 
@@ -79,7 +79,7 @@ def test_authorized_wake_with_a_runnable_job_spawns_once():
 def test_wake_on_root_path_too_and_no_runnable_does_not_spawn():
     e = Env()
     status, body, _ = call(wake.asgi_app(e.wake_deps), path="/", headers=auth())
-    assert (status, body) == (202, {"spawned": False, "reason": "no_runnable"}) and e.spawn.calls == 0
+    assert (status, body) == (202, {"spawned": False, "reason": "no_runnable", "pools": {"gpu": "no_runnable"}}) and e.spawn.calls == 0
 
 
 @pytest.mark.parametrize("hdr", [None, "", "Bearer", "Bearer ", "Basic " + TOKEN, "Bearer wrong", "Bearer " + TOKEN + "x",
@@ -169,38 +169,38 @@ def test_token_and_body_never_logged(capsys):
 def test_db_error_fails_open_with_exactly_one_spawn():
     e = Env(db_error=OSError("connection refused"))
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert (status, body) == (202, {"spawned": True, "reason": "db_error_spawned"}) and e.spawn.calls == 1
+    assert (status, body) == (202, {"spawned": True, "reason": "db_error_spawned", "pools": {"gpu": "db_error_spawned"}}) and e.spawn.calls == 1
 
 
 def test_db_error_with_breaker_open_does_not_spawn():
     e = Env(db_error=OSError("connection refused"))
     Breaker(e.store, e.clock).open("load_failed", c.BREAKER_S)
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert body == {"spawned": False, "reason": "breaker_open"} and e.spawn.calls == 0
+    assert body == {"spawned": False, "reason": "breaker_open", "pools": {"gpu": "breaker_open"}} and e.spawn.calls == 0
 
 
 def test_breaker_and_budget_block_the_spawn():
     e = Env()
     e.db.add_job()
     Breaker(e.store, e.clock).open("weights_missing", c.BREAKER_WEIGHTS_S)
-    assert wake.handle_wake("Bearer " + TOKEN, e.wake_deps()) == (202, {"spawned": False, "reason": "breaker_open"})
+    assert wake.handle_wake("Bearer " + TOKEN, e.wake_deps()) == (202, {"spawned": False, "reason": "breaker_open", "pools": {"gpu": "breaker_open"}})
     e2 = Env(budget="0.50")
     e2.db.add_job()
     e2.db.usage.append({"job_id": None, "cost_usd": Decimal("0.50"), "gpu_seconds": Decimal(1)})
-    assert wake.handle_wake("Bearer " + TOKEN, e2.wake_deps()) == (202, {"spawned": False, "reason": "over_budget"})
+    assert wake.handle_wake("Bearer " + TOKEN, e2.wake_deps()) == (202, {"spawned": False, "reason": "over_budget", "pools": {"gpu": "over_budget"}})
     assert e.spawn.calls == e2.spawn.calls == 0
 
 
 def test_broken_breaker_store_counts_as_closed():
     e = Env(broken_dict=True)
     e.db.add_job()
-    assert wake.handle_wake("Bearer " + TOKEN, e.wake_deps()) == (202, {"spawned": True, "reason": "ok"})
+    assert wake.handle_wake("Bearer " + TOKEN, e.wake_deps()) == (202, {"spawned": True, "reason": "ok", "pools": {"gpu": "ok"}})
 
 
 def test_handle_wake_never_raises_when_spawn_throws():
     e = Env(spawn_fail=RuntimeError("modal down"))
     e.db.add_job()
-    assert wake.handle_wake("Bearer " + TOKEN, e.wake_deps()) == (202, {"spawned": False, "reason": "spawn_failed"})
+    assert wake.handle_wake("Bearer " + TOKEN, e.wake_deps()) == (202, {"spawned": False, "reason": "spawn_failed", "pools": {"gpu": "spawn_failed"}})
     e2 = Env(spawn_fail=RuntimeError("modal down"), db_error=OSError("x"))
     assert wake.handle_wake("Bearer " + TOKEN, e2.wake_deps())[0] == 202
 

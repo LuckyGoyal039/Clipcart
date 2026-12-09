@@ -101,7 +101,7 @@ def test_success_ledger_and_cost_run_inside_the_finish_transaction():
         assert "FROM usage_events WHERE job_id = %(job)s" in e["sql"] and e["params"]["job"] == JID
     for key in ("'costUsd'", "'gpuSeconds'", "'gpuType'", "'pipeline'"):
         assert key in ledger_repo.SET_JOB_RESULT_COST_SQL
-    assert job_cost["params"]["pipeline"] == PIPELINE == "modal" and job_cost["params"]["gpu"] == "A10"
+    assert job_cost["params"]["pipeline"] == PIPELINE == "modal" and job_cost["params"]["gpu"] == "L4"
     assert repo.current_job is None and repo.charged_seconds == 42
 
 
@@ -260,7 +260,9 @@ def test_queue_ops_sql_shapes():
     assert gens_upd["params"]["ids"] == [GID] and "status = 'queued'" in gens_upd["sql"]
     assert "within 30 minutes" in gens_upd["params"]["msg"]
     for sql in (queue_sql.RUNNABLE_SQL, queue_sql.NEXT_DUE_SQL):
-        assert "type = 'generate'" in sql and "status = 'waiting'" in sql
+        assert "type = ANY(%(types)s)" in sql and "status = 'waiting'" in sql
+    assert all(e["params"]["types"] == ["generate"] for e in conn.log
+               if e["sql"] in (queue_sql.RUNNABLE_SQL, queue_sql.NEXT_DUE_SQL))
     repo.reset_modal_stale()
     stale = conn.matching("UPDATE jobs SET")[-1]
     assert stale["params"]["prefix"] == "modal:%" and stale["params"]["age"] == timedelta(seconds=STALE_AFTER_S)

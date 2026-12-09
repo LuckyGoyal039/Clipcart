@@ -14,16 +14,23 @@ from typing import Any
 from clipcart_worker.cloud.logs import emit
 
 KEY = "breaker"
+PAUSE_KEY = "paused"  # the owner's kill switch (ops pause / resume); no expiry
 
 
 class Breaker:
-    def __init__(self, store: Any, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, store: Any, clock: Callable[[], float] = time.time, key: str = KEY) -> None:
         self.store = store
         self.clock = clock  # wall clock: the value is shared across containers
+        self.key = key
+
+    def for_pool(self, pool_name: str) -> Breaker:
+        """Each pool has its own breaker (a missing GPU weight must not stop photo checks); the GPU pool keeps
+        the original key. The kill switch is shared by every pool."""
+        return Breaker(self.store, self.clock, KEY if pool_name == "gpu" else f"{KEY}:{pool_name}")
 
     def is_open(self) -> tuple[bool, str | None]:
         try:
-            value = self.store.get(KEY)
+            value = self.store.get(self.key)
         except Exception as exc:  # noqa: BLE001
             emit("breaker_store_error", level="warning", op="get", error=type(exc).__name__)
             return False, None
@@ -37,10 +44,24 @@ class Breaker:
             return True, str(value.get("reason") or "unknown")
         return False, None
 
+    def is_paused(self) -> bool:
+        """The owner's kill switch. A store error reads as NOT paused (logged), like the breaker."""
+        try:
+            value = self.store.get(PAUSE_KEY)
+        except Exception as exc:  # noqa: BLE001
+            emit("breaker_store_error", level="warning", op="get_pause", error=type(exc).__name__)
+            return False
+        return isinstance(value, dict) and value.get("paused") is True
+
+    def set_paused(self, paused: bool, by: str = "ops") -> None:
+        """Raises on a store error: the owner must know the switch did not flip."""
+        self.store[PAUSE_KEY] = {"paused": bool(paused), "at": self.clock(), "by": str(by)[:40]}
+        emit("pause_set", level="warning", paused=bool(paused))
+
     def open(self, reason: str, seconds: float) -> None:
         until = self.clock() + float(seconds)
         try:
-            self.store[KEY] = {"until": until, "reason": str(reason)}
-            emit("breaker_opened", level="warning", reason=reason, seconds=int(seconds))
+            self.store[self.key] = {"until": until, "reason": str(reason)}
+            emit("breaker_opened", level="warning", key=self.key, reason=reason, seconds=int(seconds))
         except Exception as exc:  # noqa: BLE001
             emit("breaker_store_error", level="warning", op="put", error=type(exc).__name__)

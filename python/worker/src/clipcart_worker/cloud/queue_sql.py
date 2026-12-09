@@ -1,7 +1,8 @@
-"""Queue SQL for the cloud worker: PgRepo (the laptop worker's SQL) plus the few queries M3 adds.
+"""Queue SQL for the cloud worker: PgRepo (the shared job SQL) plus the few queries the cloud adds.
 
 Light module: stdlib + clipcart_local.{db,policy}; psycopg is imported only inside connect_light.
-Everything here is scoped to `type = 'generate'`; the sweep only touches jobs locked by `modal:`.
+A QueueOps is scoped to ONE pool (constants.Pool): its job types and its lock prefix. Spend queries
+(today, this month) read the whole usage_events ledger, so every pool counts toward one budget.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Any
 
 from clipcart_local.db import PgRepo
 
-from clipcart_worker.cloud.constants import DB_CONNECT_TIMEOUT_S, STALE_AFTER_S, WORKER_PREFIX
+from clipcart_worker.cloud.constants import CONTROL_WORKER_ID, DB_CONNECT_TIMEOUT_S, GPU_POOL, POOLS, STALE_AFTER_S, Pool
 
 QUEUE_TIMEOUT_CODE = "TIMEOUT"
 QUEUE_TIMEOUT_REASON = "queue_timeout"
@@ -23,20 +24,33 @@ QUEUE_TIMEOUT_MESSAGE = "No GPU worker picked this up within 30 minutes. Try aga
 
 RUNNABLE_SQL = """
 SELECT count(*)::int AS n FROM jobs
- WHERE type = 'generate' AND status = 'waiting' AND run_after <= now()
+ WHERE type = ANY(%(types)s) AND status = 'waiting' AND run_after <= now()
+"""
+
+# One round trip for wake/sweep: runnable jobs per type.
+RUNNABLE_BY_TYPE_SQL = """
+SELECT type, count(*)::int AS n FROM jobs
+ WHERE status = 'waiting' AND run_after <= now()
+ GROUP BY type
 """
 
 # No GREATEST(0, ...) here: Postgres GREATEST skips NULL, so an empty queue would read as "due now".
 # min() is NULL when nothing is due -> None; next_due_within() clamps negatives to 0 in Python.
 NEXT_DUE_SQL = """
 SELECT EXTRACT(EPOCH FROM (min(run_after) - now()))::float8 AS s FROM jobs
- WHERE type = 'generate' AND status = 'waiting' AND run_after <= now() + make_interval(secs => %(secs)s)
+ WHERE type = ANY(%(types)s) AND status = 'waiting' AND run_after <= now() + make_interval(secs => %(secs)s)
 """
 
 # Same rule as the web's GLOBAL_DAILY_BUDGET check: every usage_events row since 00:00 UTC.
 SPENT_TODAY_SQL = """
 SELECT coalesce(sum(cost_usd), 0) AS usd FROM usage_events
  WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+"""
+
+# Same rule as the web's GLOBAL_MONTHLY_BUDGET check: every usage_events row since the 1st, 00:00 UTC.
+SPENT_MONTH_SQL = """
+SELECT coalesce(sum(cost_usd), 0) AS usd FROM usage_events
+ WHERE created_at >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
 """
 
 FAIL_OVERDUE_JOBS_SQL = """
@@ -53,6 +67,52 @@ UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, lock
 RETURNING j.id, j.payload
 """
 
+# A waiting analyze_photos job that no analyzer picked up for this long fails, and its character's photos still
+# `uploaded`/`analyzing` show "Check failed" with Re-check (never "being checked" forever).
+FAIL_OVERDUE_ANALYZE_SQL = """
+WITH overdue AS (
+    SELECT id FROM jobs
+     WHERE status = 'waiting' AND type = 'analyze_photos' AND run_after < now() - make_interval(mins => %(mins)s)
+     ORDER BY run_after
+     FOR UPDATE SKIP LOCKED
+)
+UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, locked_by = NULL,
+       last_error = %(err)s, result = %(result)s::jsonb, updated_at = now()
+  FROM overdue o
+ WHERE j.id = o.id
+RETURNING j.id, j.payload
+"""
+
+RESET_PHOTOS_SQL = """
+UPDATE character_photos SET status = 'uploaded',
+       analysis = COALESCE(analysis, '{}'::jsonb) || jsonb_build_object('error', %(code)s::text),
+       updated_at = now()
+ WHERE character_id = ANY(%(ids)s::uuid[]) AND status IN ('uploaded', 'analyzing')
+"""
+
+# Fail EVERY waiting job of the given types at once (budget used up, or the owner paused the service).
+FAIL_WAITING_SQL = """
+WITH w AS (
+    SELECT id FROM jobs WHERE status = 'waiting' AND type = ANY(%(types)s) FOR UPDATE SKIP LOCKED
+)
+UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, locked_by = NULL,
+       last_error = %(err)s, result = %(result)s::jsonb, updated_at = now()
+  FROM w
+ WHERE j.id = w.id
+RETURNING j.id, j.type, j.payload
+"""
+
+# The control row the web badge reads (worker_heartbeats, kind 'modal'): 'paused' + info.pausedReason
+# (killed | breaker_open | over_budget) or 'idle'. Written by the sweep, by ops pause/resume (through the sweep)
+# and by a drain whose model load opened the breaker. host = 'modal:<stage>'.
+CONTROL_UPSERT_SQL = """
+INSERT INTO worker_heartbeats (worker_id, kind, host, job_types, state, current_job_id, info, started_at, last_seen_at)
+VALUES (%(id)s, 'modal', %(host)s, %(types)s, %(state)s, NULL, %(info)s::jsonb, now(), now())
+ON CONFLICT (worker_id) DO UPDATE SET
+    kind = EXCLUDED.kind, host = EXCLUDED.host, job_types = EXCLUDED.job_types, state = EXCLUDED.state,
+    current_job_id = NULL, info = EXCLUDED.info, last_seen_at = now()
+"""
+
 FAIL_OVERDUE_GENERATIONS_SQL = """
 UPDATE generations SET status = 'failed', error_code = %(code)s, error_message = %(msg)s,
        completed_at = now(), updated_at = now()
@@ -60,10 +120,37 @@ UPDATE generations SET status = 'failed', error_code = %(code)s, error_message =
 """
 
 
-def modal_worker_id(environ: Any = None) -> str:
-    """`modal:<task id>:<pid>`, stored in jobs.locked_by (the sweep and requeue-modal key on the prefix)."""
+ANALYZE_OVERDUE_MIN = 30
+ANALYZE_TIMEOUT_CODE = "TIMEOUT"
+
+# Codes of jobs failed by the budget gate or the kill switch (generations.error_code / analysis.error).
+BUDGET_EXHAUSTED = ("BUDGET_EXHAUSTED", "budget_exhausted",
+                    "The cloud GPU budget is used up for now, so this was not started. It did not count against your limits.")
+SERVICE_PAUSED = ("SERVICE_PAUSED", "service_paused",
+                  "Image making is paused by the site owner, so this was not started. It did not count against your limits.")
+
+
+def modal_worker_id(environ: Any = None, prefix: str = GPU_POOL.prefix) -> str:
+    """`<pool prefix><task id>:<pid>`, stored in jobs.locked_by (the sweep and requeue-modal key on the prefix)."""
     environ = os.environ if environ is None else environ
-    return f"{WORKER_PREFIX}{environ.get('MODAL_TASK_ID') or 'local'}:{os.getpid()}"
+    return f"{prefix}{environ.get('MODAL_TASK_ID') or 'local'}:{os.getpid()}"
+
+
+def character_id_of(payload: Any) -> str | None:
+    cid = payload.get("characterId") if isinstance(payload, dict) else None
+    if not cid:
+        return None
+    try:
+        return str(uuid.UUID(str(cid)))
+    except ValueError:
+        return None
+
+
+def runnable_by_pool(conn: Any) -> dict[str, int]:
+    """{pool name: runnable job count} in one query."""
+    rows = conn.execute(RUNNABLE_BY_TYPE_SQL).fetchall()
+    by_type = {str(r["type"]): int(r["n"]) for r in rows}
+    return {p.name: sum(by_type.get(t, 0) for t in p.types) for p in POOLS}
 
 
 def like_prefix(prefix: str) -> str:
@@ -95,18 +182,25 @@ def connect_light(url: str, application_name: str = "clipcart-modal-light") -> A
 
 
 class QueueOps(PgRepo):
-    def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public") -> None:
-        # Generate jobs only: the cloud worker's ledger kind, runnable count and sweep are generate-only,
-        # and photo checks (analyze_photos) run on the CPU analyzer, never on a paid GPU.
-        super().__init__(conn, worker_id or modal_worker_id(), schema, types=("generate",))
+    def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public", pool: Pool = GPU_POOL) -> None:
+        # One pool: generate jobs never reach the CPU analyzer and photo checks never take a paid GPU.
+        super().__init__(conn, worker_id or modal_worker_id(prefix=pool.prefix), schema, types=pool.types)
+        self.pool = pool
+
+    def for_pool(self, pool: Pool) -> QueueOps:
+        """The same connection, scoped to another pool (the sweep resets each pool's stale jobs)."""
+        return QueueOps(self.conn, pool=pool)
 
     def runnable_count(self) -> int:
-        row = self.conn.execute(RUNNABLE_SQL).fetchone()
+        row = self.conn.execute(RUNNABLE_SQL, {"types": list(self.pool.types)}).fetchone()
         return int(row["n"]) if row else 0
 
+    def runnable_by_pool(self) -> dict[str, int]:
+        return runnable_by_pool(self.conn)
+
     def next_due_within(self, seconds: float) -> float | None:
-        """Seconds until the next waiting generate job when one is due within `seconds`, else None."""
-        row = self.conn.execute(NEXT_DUE_SQL, {"secs": float(seconds)}).fetchone()
+        """Seconds until the next waiting job of this pool when one is due within `seconds`, else None."""
+        row = self.conn.execute(NEXT_DUE_SQL, {"secs": float(seconds), "types": list(self.pool.types)}).fetchone()
         if not row or row["s"] is None:
             return None
         return max(0.0, float(row["s"]))
@@ -115,9 +209,43 @@ class QueueOps(PgRepo):
         row = self.conn.execute(SPENT_TODAY_SQL).fetchone()
         return Decimal(str(row["usd"])) if row and row["usd"] is not None else Decimal(0)
 
+    def spent_month(self) -> Decimal:
+        row = self.conn.execute(SPENT_MONTH_SQL).fetchone()
+        return Decimal(str(row["usd"])) if row and row["usd"] is not None else Decimal(0)
+
     def reset_modal_stale(self) -> list[dict[str, Any]]:
-        """Back to waiting (or failed when out of attempts) every `modal:` job running > STALE_AFTER_S."""
-        return self.reset_stale(WORKER_PREFIX, timedelta(seconds=STALE_AFTER_S))
+        """Back to waiting (or failed when out of attempts) every job of this pool's prefix running > STALE_AFTER_S."""
+        return self.reset_stale(self.pool.prefix, timedelta(seconds=STALE_AFTER_S))
+
+    def fail_overdue_analyze(self, minutes: int = ANALYZE_OVERDUE_MIN) -> list[str]:
+        """Fail waiting analyze_photos jobs older than `minutes`; their photos show "Check failed" (Re-check)."""
+        err = f"{ANALYZE_TIMEOUT_CODE}/{QUEUE_TIMEOUT_REASON}: no photo checker picked this up in time."
+        result = json.dumps({"error": {"code": ANALYZE_TIMEOUT_CODE, "reason": QUEUE_TIMEOUT_REASON}})
+        with self.conn.transaction():
+            rows = self.conn.execute(
+                FAIL_OVERDUE_ANALYZE_SQL, {"mins": int(minutes), "err": err, "result": result}
+            ).fetchall()
+            cids = sorted({c for c in (character_id_of(r.get("payload")) for r in rows) if c})
+            if cids:
+                self.conn.execute(RESET_PHOTOS_SQL, {"code": ANALYZE_TIMEOUT_CODE, "ids": cids})
+        return [str(r["id"]) for r in rows]
+
+    def fail_waiting(self, why: tuple[str, str, str], types: tuple[str, ...]) -> list[str]:
+        """Fail every waiting job of `types` with `why` = (code, reason, message): BUDGET_EXHAUSTED or
+        SERVICE_PAUSED. Their queued generations fail with the same code; photos show "Check failed"."""
+        code, reason, message = why
+        err = f"{code}/{reason}: {message}"
+        result = json.dumps({"error": {"code": code, "reason": reason}})
+        with self.conn.transaction():
+            rows = self.conn.execute(FAIL_WAITING_SQL, {"types": list(types), "err": err, "result": result}).fetchall()
+            gids = [g for g in (generation_id_of(r.get("payload")) for r in rows if r.get("type") == "generate") if g]
+            if gids:
+                self.conn.execute(FAIL_OVERDUE_GENERATIONS_SQL, {"code": code, "msg": message, "ids": gids})
+            cids = sorted({c for c in (character_id_of(r.get("payload")) for r in rows
+                                       if r.get("type") == "analyze_photos") if c})
+            if cids:
+                self.conn.execute(RESET_PHOTOS_SQL, {"code": code, "ids": cids})
+        return [str(r["id"]) for r in rows]
 
     def fail_overdue(self, minutes: int) -> list[str]:
         """Fail every waiting generate job whose run_after is more than `minutes` old. Returns the job ids."""
@@ -133,6 +261,14 @@ class QueueOps(PgRepo):
                     FAIL_OVERDUE_GENERATIONS_SQL, {"code": QUEUE_TIMEOUT_CODE, "msg": QUEUE_TIMEOUT_MESSAGE, "ids": gids}
                 )
         return [str(r["id"]) for r in rows]
+
+    def write_control(self, paused_reason: str | None, stage: str = "") -> None:
+        """The badge's control row: paused with a reason, or idle. Table missing (old DB) -> UndefinedTable raised."""
+        info = json.dumps({"pausedReason": paused_reason} if paused_reason else {})
+        self.conn.execute(CONTROL_UPSERT_SQL, {
+            "id": CONTROL_WORKER_ID, "host": f"modal:{stage or 'unknown'}",
+            "types": [t for p in POOLS for t in p.types], "state": "paused" if paused_reason else "idle", "info": info,
+        })
 
     def close(self) -> None:
         try:

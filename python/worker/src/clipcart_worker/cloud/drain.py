@@ -1,6 +1,8 @@
-"""The body of the Modal function `run_worker`: drain the Postgres `jobs` queue on one A10.
+"""The body of the Modal drain functions (`run_gpu` on an L4, `run_analyze` on CPU): drain one pool of the
+Postgres `jobs` queue.
 
-It reuses the laptop worker as is: `clipcart_local.worker.run_loop` / `process_job` / `load_models` run every
+DrainDeps.pool picks the job types, lock prefix, ledger kind, price and model load (SDXL + InstantID + faces for
+the GPU pool; the face models only for the analyze pool). It reuses the shared worker code as is: `clipcart_local.worker.run_loop` / `process_job` / `load_models` run every
 job, so whatever the local worker learns reaches the cloud after a merge. Multi-image jobs (numImages 1-4): the
 local worker saves each image as it is made (save_image, which also heartbeats jobs.locked_at), resumes after the
 saved positions on a retry and may finish with a partial result; for the ledger a job attempt is one attempt
@@ -10,11 +12,11 @@ with a breaker, the budget check before every claim and the stop rules below.
 
 Flow of one call (one Modal input; inputs run one at a time on the single container):
 1. settings (missing -> config_error); connect; reset stale `modal:` jobs (errors are logged only)
-2. breaker open -> breaker_open; nothing runnable and nothing due within LINGER_S -> empty (no load);
-   spent today >= budget -> over_budget
+2. kill switch -> paused; breaker open -> breaker_open; nothing runnable and nothing due within the linger window
+   -> empty (no load); today's or this month's budget used up -> over_budget
 3. not warm -> safe_load(); a LoadError opens the breaker (6 h weights_missing, 15 min otherwise) and returns
    load_failed WITHOUT claiming: jobs stay waiting (only the sweep's 30-min rule fails them)
-4. loop: stop after DRAIN_STOP_S or when over budget; run_loop(once=True); a retired worker (cuda_error)
+4. loop: stop after the pool's drain_stop_s, when over budget or paused; run_loop(once=True); a retired worker (cuda_error)
    stops fetching inputs and drops the models; an empty claim lingers while a retry is due within LINGER_S
 5. finally: charge the container overhead, close the connection
 
@@ -38,12 +40,10 @@ from clipcart_worker.cloud.constants import (
     BOOT_OVERHEAD_S,
     BREAKER_S,
     BREAKER_WEIGHTS_S,
-    DRAIN_STOP_S,
-    GPU,
-    LINGER_S,
+    GPU_POOL,
     REFERENCE_CACHE,
-    SCALEDOWN_WINDOW_S,
     SOFT_DEADLINE_S,
+    Pool,
 )
 from clipcart_worker.cloud.logs import emit
 from clipcart_worker.cloud.settings import DB_KEYS, S3_KEYS, CloudConfigError, CloudSettings
@@ -89,6 +89,19 @@ def safe_load(models_dir: Path | None = None, *, precheck: bool = True) -> Loade
         return LoadError("load_failed", type(exc).__name__)
 
 
+def safe_load_faces() -> Loaded | LoadError:
+    """The analyze pool: the face models only (onnxruntime CPU), no torch CUDA, no SDXL. Never raises."""
+    try:
+        from clipcart_local.worker import load_face_models
+
+        engine, faces, ms = load_face_models()
+        return Loaded(engine, faces, int(ms))
+    except SystemExit as exc:
+        return LoadError("weights_missing", str(exc)[:300])
+    except Exception as exc:  # noqa: BLE001
+        return LoadError("load_failed", type(exc).__name__)
+
+
 # ---------------------------------------------------------------------------- container state
 @dataclass
 class Warm:
@@ -108,14 +121,15 @@ def reset_container_state() -> None:
     _CONTAINER["last_end"] = None
 
 
-def overhead_seconds(*, start: float, end: float, last_end: float | None, charged: float) -> float:
+def overhead_seconds(*, start: float, end: float, last_end: float | None, charged: float,
+                     scaledown_s: float = GPU_POOL.scaledown_s) -> float:
     """Seconds of this call not charged to an attempt.
 
     First input of a container: boot + the call + the scaledown tail. Later inputs: only what this call
     adds to the container's life (end - previous end), because the previous input already paid a tail.
     Over a container's life the overhead rows plus the attempt rows add up to boot + lifetime + tail."""
     if last_end is None:
-        return BOOT_OVERHEAD_S + max(0.0, end - start - charged) + SCALEDOWN_WINDOW_S
+        return BOOT_OVERHEAD_S + max(0.0, end - start - charged) + scaledown_s
     return max(0.0, end - last_end - charged)
 
 
@@ -128,28 +142,32 @@ def _no_op() -> None:
 class DrainDeps:
     breaker: Breaker
     settings: Callable[[], CloudSettings] = CloudSettings.from_environ
-    make_repo: Callable[[CloudSettings], Any] = field(default=None)  # type: ignore[assignment]
+    make_repo: Callable[..., Any] = field(default=None)  # type: ignore[assignment]  # (settings[, pool])
     make_storage: Callable[[CloudSettings], Any] = field(default=None)  # type: ignore[assignment]
-    load: Callable[[], Loaded | LoadError] = safe_load
+    load: Callable[[], Loaded | LoadError] = field(default=None)  # type: ignore[assignment]
     stop_fetching_inputs: Callable[[], Any] = _no_op
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
+    pool: Pool = GPU_POOL
+    make_heartbeat: Callable[[CloudSettings, Pool], Any] | None = None  # None: no badge row (tests)
 
     def __post_init__(self) -> None:
         if self.make_repo is None:
             self.make_repo = _make_repo
         if self.make_storage is None:
             self.make_storage = _make_storage
+        if self.load is None:
+            self.load = safe_load if self.pool.gpu else safe_load_faces
 
 
-def _make_repo(settings: CloudSettings) -> Any:
+def _make_repo(settings: CloudSettings, pool: Pool = GPU_POOL) -> Any:
     from clipcart_local.db import connect
 
     from clipcart_worker.cloud.ledger_repo import CloudRepo
 
     conn = connect(settings.database_url)
-    conn.execute("SET application_name = 'clipcart-modal-worker'")
-    return CloudRepo(conn)
+    conn.execute(f"SET application_name = 'clipcart-modal-{pool.name}'")
+    return CloudRepo(conn, pool=pool)
 
 
 def _make_storage(settings: CloudSettings) -> Any:
@@ -158,8 +176,36 @@ def _make_storage(settings: CloudSettings) -> Any:
     return S3Storage.from_settings(settings)
 
 
-def default_deps(state: Any, stop_fetching_inputs: Callable[[], Any] | None = None) -> DrainDeps:
-    return DrainDeps(breaker=Breaker(state), stop_fetching_inputs=stop_fetching_inputs or _no_op)
+def _make_heartbeat(settings: CloudSettings, pool: Pool) -> Any:
+    """The badge row of this container (worker_heartbeats kind 'modal'): starting -> idle/busy -> stopped."""
+    from clipcart_local.db import connect
+    from clipcart_local.heartbeat import Heartbeat
+
+    from clipcart_worker.cloud.queue_sql import modal_worker_id
+
+    return Heartbeat(lambda: connect(settings.database_url), modal_worker_id(prefix=pool.prefix),
+                     f"modal:{settings.stage or 'unknown'}", pool.types, kind="modal")
+
+
+def default_deps(state: Any, stop_fetching_inputs: Callable[[], Any] | None = None, pool: Pool = GPU_POOL) -> DrainDeps:
+    return DrainDeps(breaker=Breaker(state).for_pool(pool.name), stop_fetching_inputs=stop_fetching_inputs or _no_op,
+                     pool=pool, make_repo=lambda s: _make_repo(s, pool), make_heartbeat=_make_heartbeat)
+
+
+class _Hooks:
+    """run_loop hooks: the heartbeat follows the job (busy while a job runs, idle between jobs)."""
+
+    def __init__(self, hb: Any) -> None:
+        self.hb = hb
+
+    def busy(self, job: dict[str, Any]) -> None:
+        self.hb.set("busy", job.get("id"))
+
+    def done(self, job: dict[str, Any], stop: Any = None) -> None:
+        self.hb.set("idle")
+
+    def idle(self, stop: Any) -> None:
+        self.hb.touch()
 
 
 # ---------------------------------------------------------------------------- drain
@@ -176,16 +222,24 @@ def _release_current(repo: Any) -> None:
         emit("release_failed", level="error", jobId=str(job.get("id")), error=type(exc).__name__)
 
 
+def _over_budget(repo: Any, settings: CloudSettings) -> str | None:
+    month = repo.spent_month() if hasattr(repo, "spent_month") else 0
+    return settings.over_budget(repo.spent_today(), month)
+
+
 def drain(deps: DrainDeps) -> dict[str, Any]:
     global _WARM
+    pool = deps.pool
     start = deps.clock()
     last_end = _CONTAINER["last_end"]
-    out: dict[str, Any] = {"status": None, "processed": 0, "loaded": False, "stop": None}
+    out: dict[str, Any] = {"pool": pool.name, "status": None, "processed": 0, "loaded": False, "stop": None}
     repo: Any = None
+    hb: Any = None
     try:
         try:
             settings = deps.settings()
             settings.require(*DB_KEYS, *S3_KEYS)
+            settings.check_stage()
         except CloudConfigError as exc:
             emit("drain_config_error", level="error", missing=exc.missing, invalid=exc.invalid)
             out["status"] = "config_error"
@@ -199,17 +253,28 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - the sweep retries this
             emit("stale_reset_failed", level="warning", error=type(exc).__name__)
 
+        if deps.breaker.is_paused():
+            out["status"] = "paused"
+            return out
         is_open, why = deps.breaker.is_open()
         if is_open:
             out.update(status="breaker_open", reason=why)
             return out
-        if repo.runnable_count() == 0 and repo.next_due_within(LINGER_S) is None:
+        if repo.runnable_count() == 0 and repo.next_due_within(pool.linger_s) is None:
             out["status"] = "empty"
             return out
-        budget = settings.daily_budget_usd
-        if repo.spent_today() >= budget:
+        if _over_budget(repo, settings) is not None:
             out["status"] = "over_budget"
             return out
+
+        if deps.make_heartbeat is not None:
+            try:
+                hb = deps.make_heartbeat(settings, pool)
+                hb.set("starting" if _WARM is None else "idle")
+                hb.start()
+            except Exception as exc:  # noqa: BLE001 - the badge never stops work
+                emit("heartbeat_start_failed", level="warning", error=type(exc).__name__)
+                hb = None
 
         cold_start_ms = 0
         if _WARM is None:
@@ -219,23 +284,36 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
             if isinstance(res, LoadError):
                 deps.breaker.open(res.kind, BREAKER_WEIGHTS_S if res.kind == "weights_missing" else BREAKER_S)
                 emit("model_load_failed", level="error", kind=res.kind, detail=res.msg[:300])
+                if pool.gpu:
+                    try:
+                        repo.write_control("breaker_open", settings.stage)
+                    except Exception:  # noqa: BLE001 - the sweep writes it again
+                        pass
                 out.update(status="load_failed", reason=res.kind)
                 return out
             _WARM = Warm(res.engine, res.faces, CachingStorage(deps.make_storage(settings), REFERENCE_CACHE))
             repo.pending_load_s = load_s
             cold_start_ms = res.ms
             out["loaded"] = True
+            out["loadMs"] = int(res.ms)
+        if hb is not None:
+            hb.set("idle")
 
         rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
-                     cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=GPU, clock=deps.clock)
+                     cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,
+                     alive=getattr(hb, "touch", None))
+        hooks = _Hooks(hb) if hb is not None else None
         while True:
-            if deps.clock() - start > DRAIN_STOP_S:
+            if deps.clock() - start > pool.drain_stop_s:
                 out["stop"] = "drain_stop"
                 break
-            if repo.spent_today() >= budget:
+            if deps.breaker.is_paused():
+                out["stop"] = "paused"
+                break
+            if _over_budget(repo, settings) is not None:
                 out["stop"] = "over_budget"
                 break
-            code = run_loop(rt, StopFlag(), once=True, sleep=deps.sleep)
+            code = run_loop(rt, StopFlag(), once=True, sleep=deps.sleep, hooks=hooks)
             if code == EXIT_RETIRED:
                 out["processed"] += 1
                 out["stop"] = "retired"
@@ -246,8 +324,8 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
                 out["stop"] = "interrupted"
                 break
             if repo.last_claim_empty:
-                due = repo.next_due_within(LINGER_S)
-                remaining = DRAIN_STOP_S - (deps.clock() - start)
+                due = repo.next_due_within(pool.linger_s)
+                remaining = pool.drain_stop_s - (deps.clock() - start)
                 if due is not None and remaining > 0:
                     deps.sleep(min(due + 1.0, remaining))
                     continue
@@ -266,8 +344,14 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
         raise
     finally:
         end = deps.clock()
+        if hb is not None:
+            try:  # warm until scaledown: the row stays `idle` and goes stale on its own (FRESH_S on the web)
+                hb.detach()
+            except Exception:  # noqa: BLE001
+                pass
         if repo is not None:
-            secs = overhead_seconds(start=start, end=end, last_end=last_end, charged=getattr(repo, "charged_seconds", 0.0))
+            secs = overhead_seconds(start=start, end=end, last_end=last_end,
+                                    charged=getattr(repo, "charged_seconds", 0.0), scaledown_s=pool.scaledown_s)
             try:
                 repo.charge_overhead(secs)
             except Exception as exc:  # noqa: BLE001

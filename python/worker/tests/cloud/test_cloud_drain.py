@@ -132,7 +132,7 @@ def test_three_jobs_one_load_cold_start_once_and_ledger_adds_up():
         rows = h.db.job_rows(jid)
         assert len(rows) == 1 and rows[0]["kind"] == "generate" and rows[0]["user_id"] == "user-1"
         assert g["cost_usd"] == rows[0]["cost_usd"] > 0  # generation cost = its job's ledger rows
-        assert j["result"]["pipeline"] == "modal" and j["result"]["gpuType"] == "A10"
+        assert j["result"]["pipeline"] == "modal" and j["result"]["gpuType"] == "L4"
         assert Decimal(j["result"]["costUsd"]) == g["cost_usd"]
         assert Decimal(j["result"]["gpuSeconds"]) == rows[0]["gpu_seconds"]
         colds.append(g["cold_start_ms"])
@@ -183,7 +183,7 @@ def test_linger_is_capped_by_the_drain_budget():
 
 # 4 -----------------------------------------------------------------------------------------------------
 def test_budget_hit_mid_drain_leaves_the_rest_waiting():
-    h = Harness(load_s=60, put_s=10, env={**ENV, "DAILY_BUDGET_USD": "0.03"})
+    h = Harness(load_s=60, put_s=10, env={**ENV, "DAILY_BUDGET_USD": "0.022"})
     ids = [h.db.add_job() for _ in range(3)]
     out = h.run()
     assert out["status"] == "drained" and out["stop"] == "over_budget" and out["processed"] == 2
@@ -486,3 +486,106 @@ def test_generation_deleted_mid_job_is_a_lost_lock_charged_once():
     assert h.db.jobs[jid]["status"] == "running"  # nothing of ours to write (run_loop: lost)
     rows = h.db.job_rows(jid)
     assert len(rows) == 1 and rows[0]["user_id"] is None  # the generation is gone, the GPU time is still charged
+
+
+# cloud-first ------------------------------------------------------------------------------------------
+class AnalyzeHarness(Harness):
+    """The analyze pool: same drain, CPU pool constants, a stand-in analyze handler (the real one is
+    clipcart_local.analyze, covered by the local_gpu suite)."""
+
+    def make_repo(self, _settings):
+        repo = FakeCloudRepo(self.db, worker_id="modal-cpu:ta-1:1", pool=c.ANALYZE_POOL)
+        self.repos.append(repo)
+        return repo
+
+    def deps(self) -> DrainDeps:
+        d = super().deps()
+        d.pool = c.ANALYZE_POOL
+        return d
+
+
+def _analyze_job(h: Harness) -> str:
+    jid, _ = h.db.add_job(job={"type": "analyze_photos", "payload": {"characterId": fakes.__name__}})
+    return jid
+
+
+def test_analyze_pool_claims_only_photo_checks_and_charges_cpu_rows(monkeypatch):
+    from clipcart_local import worker as lw
+
+    seen: list[str] = []
+
+    def fake_analyze(rt, job):
+        seen.append(job["type"])
+        rt.repo.finish_skipped(job, "test")  # a terminal write: charges the attempt like finalize does
+        return lw.JobResult("skipped")
+
+    monkeypatch.setitem(lw.HANDLERS, "analyze_photos", fake_analyze)
+    h = AnalyzeHarness(load_s=3)
+    gen_j, _ = h.db.add_job()  # a generate job: never touched by the CPU pool
+    a1, a2 = _analyze_job(h), _analyze_job(h)
+    out = h.run()
+    assert out["pool"] == "analyze" and out["status"] == "drained" and out["processed"] == 2 and seen == ["analyze_photos"] * 2
+    assert h.db.jobs[gen_j]["status"] == "waiting" and h.db.jobs[gen_j]["attempts"] == 0
+    assert all(h.db.jobs[j]["status"] == "done" for j in (a1, a2))
+    assert {u["kind"] for u in h.db.usage} == {"analyze_photos"} and {u["gpu_type"] for u in h.db.usage} == {"cpu"}
+    assert len(h.db.job_rows(a1)) == len(h.db.job_rows(a2)) == 1
+    # CPU price: a whole call costs a fraction of a cent
+    assert h.total_cost() < Decimal("0.01")
+    assert h.total_cost() == sum((costs.cost_of(u["gpu_seconds"], c.ANALYZE_POOL) for u in h.db.usage), Decimal(0))
+
+
+def test_analyze_pool_default_load_is_the_face_only_loader():
+    d = DrainDeps(breaker=Breaker(FakeDict()), pool=c.ANALYZE_POOL)
+    assert d.load is drain.safe_load_faces
+    assert DrainDeps(breaker=Breaker(FakeDict())).load is drain.safe_load
+
+
+def test_kill_switch_stops_a_drain_before_loading():
+    h = Harness()
+    h.db.add_job()
+    Breaker(h.store, h.clock).set_paused(True)
+    out = h.run()
+    assert out["status"] == "paused" and h.load_calls == 0 and h.claims == 0
+
+
+def test_monthly_budget_stops_the_drain():
+    h = Harness(env={**ENV, "MONTHLY_BUDGET_USD": "0"})
+    h.db.add_job()
+    out = h.run()
+    assert out["status"] == "over_budget" and h.load_calls == 0
+
+
+def test_heartbeat_follows_the_drain_and_is_detached_not_stopped():
+    class Hb:
+        def __init__(self):
+            self.states, self.started, self.detached = [], False, False
+
+        def set(self, state, job=None):
+            self.states.append(state)
+
+        def touch(self):
+            pass
+
+        def start(self):
+            self.started = True
+
+        def detach(self):
+            self.detached = True
+
+    hb = Hb()
+    h = Harness()
+    h.db.add_job()
+    d = h.deps()
+    d.make_heartbeat = lambda _s, pool: hb
+    out = drain.drain(d)
+    assert out["processed"] == 1 and hb.started and hb.detached
+    assert hb.states[:2] == ["starting", "idle"] and "busy" in hb.states and hb.states[-1] == "idle"
+
+
+def test_stage_mismatch_is_a_config_error():
+    h = Harness(env={**ENV, "CLIPCART_ENV": "prod", "CLIPCART_MODAL_ENV": "dev"})
+    h.db.add_job()
+    assert h.run()["status"] == "config_error" and h.claims == 0
+    h2 = Harness(env={**ENV, "CLIPCART_MODAL_ENV": "dev"})  # no CLIPCART_ENV in the Secret at all
+    h2.db.add_job()
+    assert h2.run()["status"] == "config_error"

@@ -201,6 +201,19 @@ class Heartbeat:
             self._wake.wait(self.interval_s)
             self._wake.clear()
 
+    def detach(self, timeout: float = 5.0) -> None:
+        """End the thread WITHOUT writing `stopped`: the row keeps its last state and goes stale on its own.
+        A Modal container stays warm for its scaledown window after a drain, which an `idle` row shows."""
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+        if self._io_lock.acquire(timeout=0):
+            try:
+                self._close()
+            finally:
+                self._io_lock.release()
+
     def stop(self, timeout: float = 5.0) -> None:
         """Write `stopped` and end the thread, all within about `timeout` seconds even when the database hangs
         (the worker must be able to exit and free the GPU lock). If the last write cannot be made in time the row

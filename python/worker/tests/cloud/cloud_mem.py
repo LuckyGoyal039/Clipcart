@@ -25,6 +25,7 @@ from clipcart_local.policy import Failure
 from clipcart_worker.cloud import drain as drain_mod
 from clipcart_worker.cloud import ledger_repo
 from clipcart_worker.cloud.ledger_repo import CloudRepo
+from clipcart_worker.cloud.constants import GPU_POOL, POOLS
 from clipcart_worker.cloud.queue_sql import QueueOps
 
 
@@ -37,6 +38,7 @@ class MemDB:
         self.photos: list[dict[str, Any]] = []
         self.images: dict[tuple[str, int], dict[str, Any]] = {}
         self.usage: list[dict[str, Any]] = []
+        self.control: dict[str, Any] | None = None
         self.seq = 0
 
     def add_job(self, *, gen: dict[str, Any] | None = None, job: dict[str, Any] | None = None,
@@ -142,8 +144,8 @@ class MemConn:
 class MemPg(QueueOps):
     """In-memory PgRepo + QueueOps with the same rules as the SQL (scoping, locked_by guards, backoff)."""
 
-    def __init__(self, conn: MemConn, worker_id: str | None = None, schema: str = "public") -> None:
-        super().__init__(conn, worker_id, schema)
+    def __init__(self, conn: MemConn, worker_id: str | None = None, schema: str = "public", pool: Any = GPU_POOL) -> None:
+        super().__init__(conn, worker_id, schema, pool=pool)
         self.fail_claim: BaseException | None = None
 
     @property
@@ -163,7 +165,7 @@ class MemPg(QueueOps):
             raise exc
         now = self._now()
         ready = [j for j in self.db.jobs.values()
-                 if j["type"] == "generate" and j["status"] == "waiting" and j["run_after"] <= now]
+                 if j["type"] in self.pool.types and j["status"] == "waiting" and j["run_after"] <= now]
         if not ready:
             return None
         j = min(ready, key=lambda r: r["created_at"])
@@ -257,7 +259,7 @@ class MemPg(QueueOps):
         now = self._now()
         out = []
         for j in self.db.jobs.values():
-            if (j["status"] == "running" and j["type"] == "generate" and (j["locked_by"] or "").startswith(host_prefix)
+            if (j["status"] == "running" and j["type"] in self.pool.types and (j["locked_by"] or "").startswith(host_prefix)
                     and j["locked_at"] is not None and j["locked_at"] < now - older_than.total_seconds()):
                 ok = j["attempts"] < j["max_attempts"]
                 j.update(status="waiting" if ok else "failed", run_after=now, locked_by=None, locked_at=None,
@@ -275,16 +277,56 @@ class MemPg(QueueOps):
     def runnable_count(self) -> int:
         now = self._now()
         return sum(1 for j in self.db.jobs.values()
-                   if j["type"] == "generate" and j["status"] == "waiting" and j["run_after"] <= now)
+                   if j["type"] in self.pool.types and j["status"] == "waiting" and j["run_after"] <= now)
 
     def next_due_within(self, seconds: float) -> float | None:
         now = self._now()
         due = [j["run_after"] for j in self.db.jobs.values()
-               if j["type"] == "generate" and j["status"] == "waiting" and j["run_after"] <= now + seconds]
+               if j["type"] in self.pool.types and j["status"] == "waiting" and j["run_after"] <= now + seconds]
         return max(0.0, min(due) - now) if due else None
 
     def spent_today(self) -> Decimal:
         return sum((u["cost_usd"] for u in self.db.usage), Decimal(0)) + getattr(self, "extra_spent", Decimal(0))
+
+    def spent_month(self) -> Decimal:
+        return self.spent_today() + getattr(self, "extra_spent_month", Decimal(0))
+
+    def runnable_by_pool(self) -> dict[str, int]:
+        now = self._now()
+        out = {}
+        for p in POOLS:
+            out[p.name] = sum(1 for j in self.db.jobs.values()
+                              if j["type"] in p.types and j["status"] == "waiting" and j["run_after"] <= now)
+        return out
+
+    def for_pool(self, pool: Any) -> MemPg:
+        other = MemPg(self.conn, pool=pool)
+        return other
+
+    def fail_overdue_analyze(self, minutes: int = 30) -> list[str]:
+        now = self._now()
+        out = []
+        for j in self.db.jobs.values():
+            if j["status"] == "waiting" and j["type"] == "analyze_photos" and j["run_after"] < now - minutes * 60:
+                j.update(status="failed", result={"error": {"code": "TIMEOUT", "reason": "queue_timeout"}})
+                out.append(j["id"])
+        return out
+
+    def fail_waiting(self, why: tuple[str, str, str], types: tuple[str, ...]) -> list[str]:
+        code = why[0]
+        out = []
+        for j in self.db.jobs.values():
+            if j["status"] == "waiting" and j["type"] in types:
+                j.update(status="failed", result={"error": {"code": code, "reason": why[1]}})
+                g = self.db.generations.get((j["payload"] or {}).get("generationId"))
+                if g and g["status"] == "queued":
+                    g.update(status="failed", error_code=code)
+                out.append(j["id"])
+        return out
+
+    def write_control(self, paused_reason: str | None, stage: str = "") -> None:
+        self.db.control = {"state": "paused" if paused_reason else "idle", "pausedReason": paused_reason,
+                           "stage": stage}
 
     def fail_overdue(self, minutes: int) -> list[str]:
         now = self._now()
@@ -303,8 +345,8 @@ class MemPg(QueueOps):
 class FakeCloudRepo(CloudRepo, MemPg):
     """The real CloudRepo ledger bookkeeping over MemPg (MRO: FakeCloudRepo, CloudRepo, MemPg, QueueOps, PgRepo)."""
 
-    def __init__(self, db: MemDB, worker_id: str = "modal:ta-test:1") -> None:
-        CloudRepo.__init__(self, MemConn(db), worker_id, clock=db.clock)
+    def __init__(self, db: MemDB, worker_id: str = "modal:ta-test:1", pool: Any = GPU_POOL) -> None:
+        CloudRepo.__init__(self, MemConn(db), worker_id, clock=db.clock, pool=pool)
         self.fail_claim = None
         self.extra_spent = Decimal(0)
 

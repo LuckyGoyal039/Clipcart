@@ -24,13 +24,16 @@ from typing import Any
 from clipcart_local.db import LostLock
 
 from clipcart_worker.cloud import costs
-from clipcart_worker.cloud.constants import GPU, LEDGER_KIND, PIPELINE
+from clipcart_worker.cloud.constants import GPU_POOL, PIPELINE, Pool
 from clipcart_worker.cloud.logs import emit
-from clipcart_worker.cloud.queue_sql import QueueOps, generation_id_of
+from clipcart_worker.cloud.queue_sql import QueueOps, character_id_of, generation_id_of
 
+# The user is the generation's owner (generate) or the character's owner (analyze_photos).
 INSERT_USAGE_SQL = """
 INSERT INTO usage_events (user_id, job_id, kind, gpu_type, gpu_seconds, cost_usd)
-VALUES ((SELECT user_id FROM generations WHERE id = %(gid)s::uuid), %(job)s, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
+VALUES (coalesce((SELECT user_id FROM generations WHERE id = %(gid)s::uuid),
+                 (SELECT user_id FROM characters WHERE id = %(cid)s::uuid)),
+        %(job)s, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
 """
 
 INSERT_OVERHEAD_SQL = """
@@ -59,8 +62,8 @@ def _key(job: dict[str, Any]) -> tuple[str, int]:
 
 class CloudRepo(QueueOps):
     def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public",
-                 clock: Callable[[], float] = time.monotonic) -> None:
-        super().__init__(conn, worker_id, schema)
+                 clock: Callable[[], float] = time.monotonic, pool: Pool = GPU_POOL) -> None:
+        super().__init__(conn, worker_id, schema, pool=pool)
         self.clock = clock
         self.current_job: dict[str, Any] | None = None
         self.attempt_started: float | None = None
@@ -79,6 +82,19 @@ class CloudRepo(QueueOps):
             self.current_job = job
             self.attempt_started = self.clock()
         return job
+
+    def photo_repo(self) -> Any:
+        """The analyze handler's PhotoRepo on this connection; its finalize (the analyze job's "done") charges
+        the attempt in the same transaction, like finish_success does for a generate job."""
+        from clipcart_local.photos_db import PhotoRepo
+
+        outer = self
+
+        class _LedgerPhotoRepo(PhotoRepo):
+            def finalize(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+                return outer._finish(job, lambda: PhotoRepo.finalize(self, job, *args, **kwargs), lambda _r: False)
+
+        return _LedgerPhotoRepo(self.conn, self.worker_id)
 
     # ------------------------------------------------------------------ finish (ledger inside the transaction)
     def finish_success(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
@@ -134,10 +150,12 @@ class CloudRepo(QueueOps):
         if _key(job) in self.charged:
             return None
         secs = self._attempt_seconds(job)
+        payload = job.get("payload")
         self.conn.execute(
             INSERT_USAGE_SQL,
-            {"gid": generation_id_of(job.get("payload")), "job": job["id"], "kind": LEDGER_KIND, "gpu": GPU,
-             "secs": costs.seconds_3dp(secs), "cost": costs.cost_of(secs)},
+            {"gid": generation_id_of(payload), "cid": character_id_of(payload), "job": job["id"],
+             "kind": self.pool.ledger_kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(secs),
+             "cost": costs.cost_of(secs, self.pool)},
         )
         return secs
 
@@ -162,7 +180,8 @@ class CloudRepo(QueueOps):
             self._committed(job, secs)
 
     def _set_job_cost(self, job: dict[str, Any]) -> None:
-        params = {"job": job["id"], "gid": generation_id_of(job.get("payload")), "gpu": GPU, "pipeline": PIPELINE}
+        params = {"job": job["id"], "gid": generation_id_of(job.get("payload")), "gpu": self.pool.label,
+                  "pipeline": PIPELINE}
         if params["gid"] is not None:
             self.conn.execute(SET_GENERATION_COST_SQL, params)
         self.conn.execute(SET_JOB_RESULT_COST_SQL, params)
@@ -171,8 +190,9 @@ class CloudRepo(QueueOps):
         """One row with job_id NULL and user_id NULL (counts toward the global daily budget only)."""
         if seconds <= 0:
             return Decimal(0)
-        cost = costs.cost_of(seconds)
+        cost = costs.cost_of(seconds, self.pool)
         self.conn.execute(
-            INSERT_OVERHEAD_SQL, {"kind": LEDGER_KIND, "gpu": GPU, "secs": costs.seconds_3dp(seconds), "cost": cost}
+            INSERT_OVERHEAD_SQL,
+            {"kind": self.pool.ledger_kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(seconds), "cost": cost},
         )
         return cost
