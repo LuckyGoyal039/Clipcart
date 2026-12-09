@@ -35,7 +35,7 @@ export function Badge({ tone, size, shape, icon: Icon, dot, iconMotion, classNam
           <span className="relative h-1.5 w-1.5 rounded-full bg-current" />
         </span>
       )}
-      {Icon && <Icon aria-hidden className={iconMotion === "spin" ? "motion-safe:animate-spin" : iconMotion === "pulse" ? "motion-safe:animate-pulse" : undefined} />}
+      {Icon && <Icon aria-hidden className={iconMotion === "spin" ? "animate-spin motion-reduce:animate-none" : iconMotion === "pulse" ? "motion-safe:animate-pulse" : undefined} />}
       <span className="truncate">{children}</span>
     </span>
   );

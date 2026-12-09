@@ -1,6 +1,6 @@
 "use client";
 /** Browser client for /api/v1. Throws ApiProblem (with the server's code and requestId) on errors. */
-import { toast } from "sonner";
+import { notify } from "@/components/ds/toast/toast";
 import type { Problem } from "./api-types";
 
 export class ApiProblem extends Error {
@@ -37,11 +37,27 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  const body = text ? JSON.parse(text) : undefined;
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    // Not JSON (e.g. a proxy's HTML 502 page): an error falls back to HTTP_<status> below.
+    if (res.ok)
+      throw new ApiProblem({
+        type: "about:blank",
+        title: "Bad response",
+        status: res.status,
+        code: "BAD_RESPONSE",
+        detail: "The server sent something that is not JSON.",
+        requestId: res.headers.get("x-request-id") ?? "-",
+      });
+    body = undefined;
+  }
   if (!res.ok) {
+    const problem = body as Partial<Problem> | undefined;
     throw new ApiProblem(
-      body?.code
-        ? body
+      problem?.code
+        ? (problem as Problem)
         : {
             type: "about:blank",
             title: res.statusText || "Error",
@@ -59,10 +75,10 @@ export function toastError(e: unknown, fallback = "Something went wrong") {
   if (e instanceof ApiProblem) {
     const p = e.problem;
     const fieldMsg = p.errors?.length ? p.errors.map((x) => `${x.path || "body"}: ${x.message}`).join(" · ") : null;
-    toast.error(p.title, {
+    notify.error(p.title, {
       description: `${fieldMsg ?? p.detail ?? ""}${fieldMsg || p.detail ? " — " : ""}${p.code} · ${p.requestId}`,
     });
   } else {
-    toast.error(fallback, { description: e instanceof Error ? e.message : String(e) });
+    notify.error(fallback, { description: e instanceof Error ? e.message : String(e) });
   }
 }

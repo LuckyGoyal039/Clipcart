@@ -69,6 +69,8 @@ function WithGrid() {
     { key: "2", name: "side.jpg", previewUrl: samplePhoto(1, 128, 128), status: "uploading", progress: 45 },
     { key: "3", name: "a-very-long-file-name-from-a-phone-IMG_20261208_101112.heic", previewUrl: null, status: "queued" },
     { key: "4", name: "blurry.png", previewUrl: samplePhoto(3, 128, 128), status: "error", error: "No face found in this photo" },
+    { key: "5", name: "resizing.png", previewUrl: samplePhoto(4, 128, 128), status: "preparing" },
+    { key: "6", name: "ready.png", previewUrl: samplePhoto(5, 128, 128), status: "ready", note: "Ready · 312 KB", removable: true },
   ]);
   return (
     <Stack>
@@ -91,7 +93,9 @@ export const Upload: Story = {
     await userEvent.click(c.getByRole("button", { name: "Retry blurry.png" }));
     await expect(c.getByRole("progressbar", { name: "Uploading blurry.png" })).toBeInTheDocument();
     await userEvent.click(c.getByRole("button", { name: "Remove front.jpg" }));
-    await expect(within(c.getByTestId("grid")).getAllByRole("listitem")).toHaveLength(3);
+    await expect(within(c.getByTestId("grid")).getAllByRole("listitem")).toHaveLength(5);
+    await expect(c.getByText("Ready · 312 KB")).toBeInTheDocument();
+    await expect(c.getByText("Preparing")).toBeInTheDocument();
   },
 };
 

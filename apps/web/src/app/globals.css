@@ -1,116 +1,11 @@
 @import "tailwindcss";
 
-/* `dark:` utilities follow the `.dark` class (set on <html> before paint), never the OS setting. */
-@custom-variant dark (&:where(.dark, .dark *));
-
 /*
- * ClipCart design tokens.
- * Light (the default): warm off-white surfaces, neutral borders, ink text, a deeper ember accent
- * that keeps AA contrast on white. Dark: ink-black surfaces, ember accent, banded score colours.
- * `.dark` can also be put on any element (e.g. a caption over a photo) to give that subtree the
- * dark tokens, so text over images stays light in both themes.
+ * Design tokens (colours, type, radii, shadows, motion, z-index) live in src/styles/tokens and are
+ * shared with Storybook. `.dark` on <html> (or on any element, e.g. a caption over a photo) swaps
+ * the subtree to the dark values; the OS setting is ignored on purpose.
  */
-@layer base {
-  :root {
-    --bg: #f6f5f2;
-    --bg-elev: #fbfaf8;
-    --surface: #ffffff;
-    --surface-2: #f1f0ec;
-    --surface-hover: #e8e6e0;
-    --border: #e4e2dc;
-    --border-strong: #d2cfc7;
-    --fg: #15141a;
-    --fg-muted: #53515d;
-    --fg-subtle: #6b6976;
-    --accent: #bb3f0d;
-    --accent-2: #d97706;
-    --accent-fg: #ffffff;
-    --accent-shadow: 0 0 0 1px rgba(187, 63, 13, 0.3), 0 8px 22px -10px rgba(187, 63, 13, 0.5);
-    --ok: #047857;
-    --warn: #985808;
-    --bad: #c42727;
-    --info: #1d4ed8;
-    --shimmer-base: #eae8e2;
-    --shimmer-hi: #f7f6f3;
-    --toast-bg: #ffffff;
-    --range-thumb: #ffffff;
-    --grain-a: 12%;
-    --grain-b: 10%;
-    color-scheme: light;
-  }
-
-  .dark {
-    --bg: #08080b;
-    --bg-elev: #0f0f14;
-    --surface: #14141b;
-    --surface-2: #1b1b24;
-    --surface-hover: #23232e;
-    --border: #25252f;
-    --border-strong: #34343f;
-    --fg: #f3f2f7;
-    --fg-muted: #a09fae;
-    --fg-subtle: #6c6b7a;
-    --accent: #ff6a3d;
-    --accent-2: #ffb547;
-    --accent-fg: #1a0b05;
-    --accent-shadow: 0 0 0 1px rgba(255, 106, 61, 0.4), 0 8px 30px -8px rgba(255, 106, 61, 0.6);
-    --ok: #3ddc97;
-    --warn: #ffc457;
-    --bad: #ff5c6c;
-    --info: #7aa7ff;
-    --shimmer-base: var(--surface);
-    --shimmer-hi: color-mix(in oklab, var(--surface-2) 70%, #ffffff 6%);
-    --toast-bg: var(--surface-2);
-    --range-thumb: var(--fg);
-    --grain-a: 22%;
-    --grain-b: 12%;
-    color-scheme: dark;
-    color: var(--fg);
-  }
-}
-
-@theme inline {
-  --color-bg: var(--bg);
-  --color-bg-elev: var(--bg-elev);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-surface-hover: var(--surface-hover);
-  --color-line: var(--border);
-  --color-line-strong: var(--border-strong);
-  --color-fg: var(--fg);
-  --color-muted: var(--fg-muted);
-  --color-subtle: var(--fg-subtle);
-  --color-accent: var(--accent);
-  --color-accent-2: var(--accent-2);
-  --color-accent-fg: var(--accent-fg);
-  --color-ok: var(--ok);
-  --color-warn: var(--warn);
-  --color-bad: var(--bad);
-  --color-info: var(--info);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --animate-shimmer: shimmer 2.2s linear infinite;
-  --animate-fade-up: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  --animate-reveal: reveal 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  --animate-glow: glow 3s ease-in-out infinite;
-
-  @keyframes shimmer {
-    0% { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-  }
-  @keyframes fade-up {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes reveal {
-    from { opacity: 0.2; filter: blur(24px) saturate(0.6); transform: scale(1.02); }
-    to { opacity: 1; filter: blur(0) saturate(1); transform: scale(1); }
-  }
-  @keyframes glow {
-    0%, 100% { opacity: 0.45; }
-    50% { opacity: 0.9; }
-  }
-}
+@import "../styles/tokens/index.css";
 
 html,
 body {
@@ -126,56 +21,9 @@ body {
   background: color-mix(in oklab, var(--accent) 45%, transparent);
 }
 
-.shimmer {
-  background: linear-gradient(
-    100deg,
-    var(--shimmer-base) 20%,
-    var(--shimmer-hi) 40%,
-    var(--shimmer-base) 60%
-  );
-  background-size: 200% 100%;
-  animation: var(--animate-shimmer);
-}
-
-.grain {
-  background-image: radial-gradient(circle at 20% 0%, color-mix(in oklab, var(--accent) var(--grain-a), transparent), transparent 45%),
-    radial-gradient(circle at 90% 10%, color-mix(in oklab, var(--accent-2) var(--grain-b), transparent), transparent 40%);
-}
-
-/* Range inputs */
-input[type="range"].cc-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(
-    to right,
-    var(--accent) 0%,
-    var(--accent) var(--fill, 50%),
-    var(--border-strong) var(--fill, 50%)
-  );
-  outline: none;
-}
-input[type="range"].cc-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--range-thumb);
-  border: 3px solid var(--accent);
-  cursor: pointer;
-}
-input[type="range"].cc-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--range-thumb);
-  border: 3px solid var(--accent);
-  cursor: pointer;
-}
-
-.scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
+/* Below md the app has a sticky 3.5rem top bar: keep focused or scrolled-to elements out from under it. */
+@media (width < 48rem) {
+  html {
+    scroll-padding-top: 4.5rem;
+  }
 }

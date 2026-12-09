@@ -8,6 +8,7 @@ import {
   allowConsole,
   apiCharacter,
   characterWith,
+  confirmDelete,
   expect,
   expectTheme,
   FIXTURE_A,
@@ -123,9 +124,10 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(`/characters/${c.id}`);
       await expect(photoLi(page, best).getByTestId("photo-ref")).toBeVisible();
       await photoLi(page, best).hover();
+      await photoLi(page, best).getByRole("button", { name: "Delete photo" }).click();
       const [res] = await Promise.all([
         page.waitForResponse((r) => r.url().includes(`/photos/${best}`) && r.request().method() === "DELETE"),
-        photoLi(page, best).getByRole("button", { name: "Delete photo" }).click(),
+        confirmDelete(page),
       ]);
       expect(res.status()).toBe(204);
       await expect(page.locator('[data-testid="photo-list"] li')).toHaveCount(2);
@@ -145,6 +147,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("reanalyze-all")).toBeVisible();
       await photoLi(page, c.ids[0]).hover();
       await photoLi(page, c.ids[0]).getByRole("button", { name: "Delete photo" }).click();
+      await confirmDelete(page);
       await expect(page.locator('[data-testid="photo-list"] li')).toHaveCount(0);
       await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "needs_photos");
       await expect(page.getByTestId("readiness-state")).toHaveText("Needs at least one accepted photo");
@@ -256,6 +259,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(statusOf(page, c.ids[1])).toHaveText("Checking");
       await photoLi(page, c.ids[1]).hover();
       await photoLi(page, c.ids[1]).getByRole("button", { name: "Delete photo" }).click();
+      await confirmDelete(page);
       await expect(page.locator('[data-testid="photo-list"] li')).toHaveCount(1);
       await fake.release(claim);
       await expect(statusOf(page, c.ids[0])).toHaveText("OK");

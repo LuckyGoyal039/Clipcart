@@ -1,0 +1,1602 @@
+{
+ "baseModels": [
+  "sdxl"
+ ],
+ "byCategory": [
+  {
+   "category": "closeup",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.0859,
+     "arcfaceMeanCi95": [
+      0.0388,
+      0.1329
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 30.47,
+     "clipMeanCi95": [
+      29.5925,
+      31.1816
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.6941,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.075,
+     "floorFar": 0.0,
+     "identityLift": 0.0109,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.0,
+     "poseCopyRateCi95": [
+      0.0,
+      0.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0112,
+     "secondsPerImage": 39.0,
+     "secondsPerImageP90": 40.31,
+     "sfaceMean": 0.1431,
+     "sfaceMeanCi95": [
+      0.0436,
+      0.2426
+     ],
+     "sfacePassRate": 0.0,
+     "sfacePassRateCi95": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "arcfaceMean": 0.6051,
+     "arcfaceMeanCi95": [
+      0.496,
+      0.7063
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 26.79,
+     "clipMeanCi95": [
+      26.124,
+      27.4528
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.488,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0793,
+     "floorFar": 0.0,
+     "identityLift": 0.5258,
+     "identityPassRate": 1.0,
+     "identityPassRateCi95": [
+      1.0,
+      1.0
+     ],
+     "identityPassRateNoCopy": 1.0,
+     "identityPassRateNoCopyCi95": [
+      1.0,
+      1.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.625,
+     "poseCopyRateCi95": [
+      0.5,
+      0.875
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0902,
+     "secondsPerImage": 45.0,
+     "secondsPerImageP90": 49.79,
+     "sfaceMean": 0.4056,
+     "sfaceMeanCi95": [
+      0.3594,
+      0.4518
+     ],
+     "sfacePassRate": 0.875,
+     "sfacePassRateCi95": [
+      0.625,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "upper_body",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.0828,
+     "arcfaceMeanCi95": [
+      0.0281,
+      0.1374
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 30.34,
+     "clipMeanCi95": [
+      29.7041,
+      31.0985
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.6976,
+     "faceDetectRate": 0.875,
+     "faceDetectRateCi95": [
+      0.625,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0797,
+     "floorFar": 0.0,
+     "identityLift": 0.003,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.0,
+     "poseCopyRateCi95": [
+      0.0,
+      0.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.014,
+     "secondsPerImage": 37.81,
+     "secondsPerImageP90": 39.94,
+     "sfaceMean": 0.093,
+     "sfaceMeanCi95": [
+      0.0512,
+      0.1455
+     ],
+     "sfacePassRate": 0.0,
+     "sfacePassRateCi95": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "arcfaceMean": 0.5474,
+     "arcfaceMeanCi95": [
+      0.4817,
+      0.64
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.66,
+     "clipMeanCi95": [
+      26.5723,
+      28.8816
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.472,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0742,
+     "floorFar": 0.0,
+     "identityLift": 0.4732,
+     "identityPassRate": 1.0,
+     "identityPassRateCi95": [
+      1.0,
+      1.0
+     ],
+     "identityPassRateNoCopy": 1.0,
+     "identityPassRateNoCopyCi95": null,
+     "n": 8,
+     "poseCopyRate": 0.5,
+     "poseCopyRateCi95": [
+      0.0,
+      1.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0934,
+     "secondsPerImage": 46.04,
+     "secondsPerImageP90": 49.08,
+     "sfaceMean": 0.4354,
+     "sfaceMeanCi95": [
+      0.3734,
+      0.4974
+     ],
+     "sfacePassRate": 1.0,
+     "sfacePassRateCi95": [
+      1.0,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "full_body",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.1009,
+     "arcfaceMeanCi95": [
+      0.0292,
+      0.1727
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 30.32,
+     "clipMeanCi95": [
+      28.9829,
+      31.6591
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.7635,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0705,
+     "floorFar": 0.0,
+     "identityLift": 0.0304,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.0,
+     "poseCopyRateCi95": [
+      0.0,
+      0.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0153,
+     "secondsPerImage": 38.91,
+     "secondsPerImageP90": 40.39,
+     "sfaceMean": 0.1278,
+     "sfaceMeanCi95": [
+      0.0948,
+      0.1577
+     ],
+     "sfacePassRate": 0.0,
+     "sfacePassRateCi95": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "arcfaceMean": 0.4516,
+     "arcfaceMeanCi95": [
+      0.3895,
+      0.4915
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 26.38,
+     "clipMeanCi95": [
+      25.881,
+      26.8747
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.4881,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0798,
+     "floorFar": 0.0,
+     "identityLift": 0.3718,
+     "identityPassRate": 1.0,
+     "identityPassRateCi95": [
+      1.0,
+      1.0
+     ],
+     "identityPassRateNoCopy": 1.0,
+     "identityPassRateNoCopyCi95": [
+      1.0,
+      1.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.375,
+     "poseCopyRateCi95": [
+      0.125,
+      0.5
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0891,
+     "secondsPerImage": 45.48,
+     "secondsPerImageP90": 48.06,
+     "sfaceMean": 0.4025,
+     "sfaceMeanCi95": [
+      0.3073,
+      0.4905
+     ],
+     "sfacePassRate": 0.75,
+     "sfacePassRateCi95": [
+      0.5,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "profile",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.0936,
+     "arcfaceMeanCi95": [
+      0.0252,
+      0.1448
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 31.4,
+     "clipMeanCi95": [
+      30.1021,
+      32.4731
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.7153,
+     "faceDetectRate": 0.875,
+     "faceDetectRateCi95": [
+      0.625,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0856,
+     "floorFar": 0.0,
+     "identityLift": 0.008,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.0,
+     "poseCopyRateCi95": [
+      0.0,
+      0.0
+     ],
+     "poseCopyRateProfile": 0.0,
+     "refGap": 0.0054,
+     "secondsPerImage": 36.39,
+     "secondsPerImageP90": 39.37,
+     "sfaceMean": 0.1156,
+     "sfaceMeanCi95": [
+      0.0938,
+      0.1447
+     ],
+     "sfacePassRate": 0.125,
+     "sfacePassRateCi95": [
+      0.0,
+      0.375
+     ]
+    },
+    {
+     "arcfaceMean": 0.4559,
+     "arcfaceMeanCi95": [
+      0.3931,
+      0.5187
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.08,
+     "clipMeanCi95": [
+      26.3118,
+      27.8418
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.4778,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.1011,
+     "floorFar": 0.0,
+     "identityLift": 0.3548,
+     "identityPassRate": 1.0,
+     "identityPassRateCi95": [
+      1.0,
+      1.0
+     ],
+     "identityPassRateNoCopy": 1.0,
+     "identityPassRateNoCopyCi95": [
+      1.0,
+      1.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.125,
+     "poseCopyRateCi95": [
+      0.0,
+      0.375
+     ],
+     "poseCopyRateProfile": 0.125,
+     "refGap": 0.0916,
+     "secondsPerImage": 45.38,
+     "secondsPerImageP90": 49.28,
+     "sfaceMean": 0.3745,
+     "sfaceMeanCi95": [
+      0.2785,
+      0.4348
+     ],
+     "sfacePassRate": 1.0,
+     "sfacePassRateCi95": [
+      1.0,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "expression",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.0978,
+     "arcfaceMeanCi95": [
+      0.0033,
+      0.1824
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 29.33,
+     "clipMeanCi95": [
+      28.4247,
+      29.8416
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.6878,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0813,
+     "floorFar": 0.0,
+     "identityLift": 0.0165,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.0,
+     "poseCopyRateCi95": [
+      0.0,
+      0.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0172,
+     "secondsPerImage": 38.91,
+     "secondsPerImageP90": 40.51,
+     "sfaceMean": 0.1115,
+     "sfaceMeanCi95": [
+      0.037,
+      0.1896
+     ],
+     "sfacePassRate": 0.25,
+     "sfacePassRateCi95": [
+      0.0,
+      0.5
+     ]
+    },
+    {
+     "arcfaceMean": 0.5314,
+     "arcfaceMeanCi95": [
+      0.4642,
+      0.6052
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.73,
+     "clipMeanCi95": [
+      26.2706,
+      29.1845
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.4571,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.089,
+     "floorFar": 0.0,
+     "identityLift": 0.4423,
+     "identityPassRate": 1.0,
+     "identityPassRateCi95": [
+      1.0,
+      1.0
+     ],
+     "identityPassRateNoCopy": 1.0,
+     "identityPassRateNoCopyCi95": [
+      1.0,
+      1.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.375,
+     "poseCopyRateCi95": [
+      0.125,
+      0.5
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0869,
+     "secondsPerImage": 44.96,
+     "secondsPerImageP90": 47.99,
+     "sfaceMean": 0.3978,
+     "sfaceMeanCi95": [
+      0.3247,
+      0.4481
+     ],
+     "sfacePassRate": 0.75,
+     "sfacePassRateCi95": [
+      0.5,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "style",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.1291,
+     "arcfaceMeanCi95": [
+      0.0981,
+      0.1704
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 30.18,
+     "clipMeanCi95": [
+      29.2924,
+      30.8959
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.7124,
+     "faceDetectRate": 0.875,
+     "faceDetectRateCi95": [
+      0.625,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0944,
+     "floorFar": 0.0,
+     "identityLift": 0.0347,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.1429,
+     "poseCopyRateCi95": [
+      0.0,
+      0.375
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0079,
+     "secondsPerImage": 36.77,
+     "secondsPerImageP90": 39.19,
+     "sfaceMean": 0.1339,
+     "sfaceMeanCi95": [
+      0.0841,
+      0.1713
+     ],
+     "sfacePassRate": 0.0,
+     "sfacePassRateCi95": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "arcfaceMean": 0.5016,
+     "arcfaceMeanCi95": [
+      0.4258,
+      0.5584
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.57,
+     "clipMeanCi95": [
+      26.6617,
+      28.7602
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.4325,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 1,
+     "failureRate": 0.125,
+     "floor": 0.0766,
+     "floorFar": 0.0,
+     "identityLift": 0.425,
+     "identityPassRate": 0.875,
+     "identityPassRateCi95": [
+      0.625,
+      1.0
+     ],
+     "identityPassRateNoCopy": 0.75,
+     "identityPassRateNoCopyCi95": [
+      0.5,
+      1.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.5714,
+     "poseCopyRateCi95": [
+      0.2,
+      0.875
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0893,
+     "secondsPerImage": 44.76,
+     "secondsPerImageP90": 46.6,
+     "sfaceMean": 0.4823,
+     "sfaceMeanCi95": [
+      0.402,
+      0.5233
+     ],
+     "sfacePassRate": 0.75,
+     "sfacePassRateCi95": [
+      0.5,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "lighting",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.1245,
+     "arcfaceMeanCi95": [
+      0.0943,
+      0.1547
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 30.46,
+     "clipMeanCi95": [
+      28.9733,
+      31.8816
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.6205,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.084,
+     "floorFar": 0.0,
+     "identityLift": 0.0405,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.0,
+     "poseCopyRateCi95": [
+      0.0,
+      0.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0283,
+     "secondsPerImage": 39.3,
+     "secondsPerImageP90": 40.87,
+     "sfaceMean": 0.1379,
+     "sfaceMeanCi95": [
+      0.1224,
+      0.1609
+     ],
+     "sfacePassRate": 0.25,
+     "sfacePassRateCi95": [
+      0.0,
+      0.5
+     ]
+    },
+    {
+     "arcfaceMean": 0.5178,
+     "arcfaceMeanCi95": [
+      0.4528,
+      0.581
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.43,
+     "clipMeanCi95": [
+      26.8445,
+      28.0167
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.4271,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0653,
+     "floorFar": 0.0,
+     "identityLift": 0.4525,
+     "identityPassRate": 1.0,
+     "identityPassRateCi95": [
+      1.0,
+      1.0
+     ],
+     "identityPassRateNoCopy": 1.0,
+     "identityPassRateNoCopyCi95": [
+      1.0,
+      1.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.5,
+     "poseCopyRateCi95": [
+      0.125,
+      0.875
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0851,
+     "secondsPerImage": 46.04,
+     "secondsPerImageP90": 50.28,
+     "sfaceMean": 0.4315,
+     "sfaceMeanCi95": [
+      0.4046,
+      0.4525
+     ],
+     "sfacePassRate": 0.875,
+     "sfacePassRateCi95": [
+      0.625,
+      1.0
+     ]
+    }
+   ]
+  },
+  {
+   "category": "accessories",
+   "ciBasis": "subjects_only",
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.1287,
+     "arcfaceMeanCi95": [
+      0.077,
+      0.1979
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 29.85,
+     "clipMeanCi95": [
+      29.044,
+      30.6611
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.6312,
+     "faceDetectRate": 1.0,
+     "faceDetectRateCi95": [
+      1.0,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0675,
+     "floorFar": 0.0,
+     "identityLift": 0.0612,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 8,
+     "poseCopyRate": 0.125,
+     "poseCopyRateCi95": [
+      0.0,
+      0.375
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0024,
+     "secondsPerImage": 38.03,
+     "secondsPerImageP90": 40.53,
+     "sfaceMean": 0.1164,
+     "sfaceMeanCi95": [
+      0.0619,
+      0.171
+     ],
+     "sfacePassRate": 0.0,
+     "sfacePassRateCi95": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "arcfaceMean": 0.5168,
+     "arcfaceMeanCi95": [
+      0.4448,
+      0.602
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.36,
+     "clipMeanCi95": [
+      26.7827,
+      28.0773
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.5031,
+     "faceDetectRate": 0.7143,
+     "faceDetectRateCi95": [
+      0.5,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 1,
+     "failureRate": 0.125,
+     "floor": 0.0856,
+     "floorFar": 0.0,
+     "identityLift": 0.4312,
+     "identityPassRate": 0.625,
+     "identityPassRateCi95": [
+      0.5,
+      0.875
+     ],
+     "identityPassRateNoCopy": 0.25,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.5
+     ],
+     "n": 8,
+     "poseCopyRate": 0.8,
+     "poseCopyRateCi95": [
+      0.25,
+      1.0
+     ],
+     "poseCopyRateProfile": null,
+     "refGap": 0.0842,
+     "secondsPerImage": 44.94,
+     "secondsPerImageP90": 47.2,
+     "sfaceMean": 0.3621,
+     "sfaceMeanCi95": [
+      0.278,
+      0.4182
+     ],
+     "sfacePassRate": 0.5,
+     "sfacePassRateCi95": [
+      0.5,
+      0.5
+     ]
+    }
+   ]
+  }
+ ],
+ "ceiling": 0.74,
+ "ciWarning": "few_subjects",
+ "config": {
+  "analyzerVersion": "a1",
+  "baseModel": "sdxl",
+  "calibrationSha256": "sha256:cal",
+  "gitCommit": "3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a",
+  "gitDirty": false,
+  "methods": [
+   "prompt_only",
+   "instantid"
+  ],
+  "mode": "quick",
+  "modelRevisions": {
+   "sdxl": "rev"
+  },
+  "name": "fixture-quick",
+  "notes": [],
+  "overrides": {},
+  "promptIds": [
+   "closeup-1",
+   "upper_body-1",
+   "full_body-1",
+   "profile-1",
+   "expression-1",
+   "style-1",
+   "lighting-1",
+   "accessories-1"
+  ],
+  "promptSetSha256": "sha256:eaf4acd4a22880fc8360d0d642d046c829ef41a997b727541a8ef8358e3c2e28",
+  "promptSetVersion": "v1",
+  "seeds": [
+   1001,
+   2002
+  ],
+  "settings": {
+   "guidance_scale": 5.0,
+   "height": 768,
+   "identity_strength": 0.8,
+   "steps": 16,
+   "width": 768
+  },
+  "subjectCodes": [
+   "S01",
+   "S02",
+   "S03",
+   "S04"
+  ],
+  "subjectSet": "subjects-v1",
+  "subjectSetSha256": "sha256:subjects"
+ },
+ "costBasis": "local_gpu (RTX 4050 Laptop)",
+ "draftSettings": true,
+ "finishedAt": "2026-12-08T23:41:07+00:00",
+ "flags": [
+  "few_subjects"
+ ],
+ "gitCommit": "3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a",
+ "gpuType": "NVIDIA GeForce RTX 4050 Laptop GPU",
+ "headline": "instantid - prompt_only identity pass rate: +0.94 [+0.81, +1.00]",
+ "id": "00000000-0000-4000-8000-000000000001",
+ "imageCount": 128,
+ "leaderboard": [
+  {
+   "arcfaceMean": 0.1056,
+   "arcfaceMeanCi95": [
+    0.0518,
+    0.1517
+   ],
+   "baseModel": "sdxl",
+   "clipMean": 30.3,
+   "clipMeanCi95": [
+    29.7544,
+    30.8685
+   ],
+   "copiesReference": false,
+   "costPerImageUsd": "0.0000",
+   "diversity": 0.6903,
+   "faceDetectRate": 0.9531,
+   "faceDetectRateCi95": [
+    0.8594,
+    1.0
+   ],
+   "faceMethod": "prompt_only",
+   "failedCount": 0,
+   "failureRate": 0.0,
+   "floor": 0.0794,
+   "floorFar": 0.0,
+   "identityLift": 0.0262,
+   "identityPassRate": 0.0,
+   "identityPassRateCi95": [
+    0.0,
+    0.0
+   ],
+   "identityPassRateNoCopy": 0.0,
+   "identityPassRateNoCopyCi95": [
+    0.0,
+    0.0
+   ],
+   "n": 64,
+   "poseCopyRate": 0.0328,
+   "poseCopyRateCi95": [
+    0.0,
+    0.1356
+   ],
+   "poseCopyRateProfile": 0.0,
+   "refGap": 0.0129,
+   "secondsPerImage": 38.18,
+   "secondsPerImageP90": 40.5,
+   "sfaceMean": 0.1228,
+   "sfaceMeanCi95": [
+    0.0837,
+    0.1619
+   ],
+   "sfacePassRate": 0.0781,
+   "sfacePassRateCi95": [
+    0.0,
+    0.1875
+   ]
+  },
+  {
+   "arcfaceMean": 0.5161,
+   "arcfaceMeanCi95": [
+    0.4583,
+    0.5776
+   ],
+   "baseModel": "sdxl",
+   "clipMean": 27.24,
+   "clipMeanCi95": [
+    26.7248,
+    27.8247
+   ],
+   "copiesReference": true,
+   "costPerImageUsd": "0.0000",
+   "diversity": 0.4682,
+   "faceDetectRate": 0.9677,
+   "faceDetectRateCi95": [
+    0.8709,
+    1.0
+   ],
+   "faceMethod": "instantid",
+   "failedCount": 2,
+   "failureRate": 0.0312,
+   "floor": 0.0812,
+   "floorFar": 0.0,
+   "identityLift": 0.4349,
+   "identityPassRate": 0.9375,
+   "identityPassRateCi95": [
+    0.8125,
+    1.0
+   ],
+   "identityPassRateNoCopy": 0.8889,
+   "identityPassRateNoCopyCi95": [
+    0.641,
+    1.0
+   ],
+   "n": 64,
+   "poseCopyRate": 0.4667,
+   "poseCopyRateCi95": [
+    0.2499,
+    0.6909
+   ],
+   "poseCopyRateProfile": 0.125,
+   "refGap": 0.089,
+   "secondsPerImage": 45.29,
+   "secondsPerImageP90": 49.54,
+   "sfaceMean": 0.4127,
+   "sfaceMeanCi95": [
+    0.3449,
+    0.464
+   ],
+   "sfacePassRate": 0.8125,
+   "sfacePassRateCi95": [
+    0.6406,
+    0.9531
+   ]
+  }
+ ],
+ "mode": "quick",
+ "name": "fixture-quick",
+ "pairedDiff": [
+  {
+   "a": "instantid",
+   "b": "prompt_only",
+   "ci95": [
+    0.8125,
+    1.0
+   ],
+   "flags": [
+    "few_subjects"
+   ],
+   "metric": "identityPassRate",
+   "value": 0.9375
+  },
+  {
+   "a": "instantid",
+   "b": "prompt_only",
+   "ci95": [
+    0.641,
+    1.0
+   ],
+   "flags": [
+    "few_subjects"
+   ],
+   "metric": "identityPassRateNoCopy",
+   "value": 0.8889
+  },
+  {
+   "a": "instantid",
+   "b": "prompt_only",
+   "ci95": [
+    0.3635,
+    0.4667
+   ],
+   "flags": [
+    "few_subjects"
+   ],
+   "metric": "arcfaceMean",
+   "value": 0.4106
+  },
+  {
+   "a": "instantid",
+   "b": "prompt_only",
+   "ci95": [
+    -3.9705,
+    -2.2176
+   ],
+   "flags": [
+    "few_subjects"
+   ],
+   "metric": "clipMean",
+   "value": -3.0553
+  }
+ ],
+ "pools": [
+  {
+   "leaderboard": [
+    {
+     "arcfaceMean": 0.1056,
+     "arcfaceMeanCi95": [
+      0.0518,
+      0.1517
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 30.3,
+     "clipMeanCi95": [
+      29.7544,
+      30.8685
+     ],
+     "copiesReference": false,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.6903,
+     "faceDetectRate": 0.9531,
+     "faceDetectRateCi95": [
+      0.8594,
+      1.0
+     ],
+     "faceMethod": "prompt_only",
+     "failedCount": 0,
+     "failureRate": 0.0,
+     "floor": 0.0794,
+     "floorFar": 0.0,
+     "identityLift": 0.0262,
+     "identityPassRate": 0.0,
+     "identityPassRateCi95": [
+      0.0,
+      0.0
+     ],
+     "identityPassRateNoCopy": 0.0,
+     "identityPassRateNoCopyCi95": [
+      0.0,
+      0.0
+     ],
+     "n": 64,
+     "poseCopyRate": 0.0328,
+     "poseCopyRateCi95": [
+      0.0,
+      0.1356
+     ],
+     "poseCopyRateProfile": 0.0,
+     "refGap": 0.0129,
+     "secondsPerImage": 38.18,
+     "secondsPerImageP90": 40.5,
+     "sfaceMean": 0.1228,
+     "sfaceMeanCi95": [
+      0.0837,
+      0.1619
+     ],
+     "sfacePassRate": 0.0781,
+     "sfacePassRateCi95": [
+      0.0,
+      0.1875
+     ]
+    },
+    {
+     "arcfaceMean": 0.5161,
+     "arcfaceMeanCi95": [
+      0.4583,
+      0.5776
+     ],
+     "baseModel": "sdxl",
+     "clipMean": 27.24,
+     "clipMeanCi95": [
+      26.7248,
+      27.8247
+     ],
+     "copiesReference": true,
+     "costPerImageUsd": "0.0000",
+     "diversity": 0.4682,
+     "faceDetectRate": 0.9677,
+     "faceDetectRateCi95": [
+      0.8709,
+      1.0
+     ],
+     "faceMethod": "instantid",
+     "failedCount": 2,
+     "failureRate": 0.0312,
+     "floor": 0.0812,
+     "floorFar": 0.0,
+     "identityLift": 0.4349,
+     "identityPassRate": 0.9375,
+     "identityPassRateCi95": [
+      0.8125,
+      1.0
+     ],
+     "identityPassRateNoCopy": 0.8889,
+     "identityPassRateNoCopyCi95": [
+      0.641,
+      1.0
+     ],
+     "n": 64,
+     "poseCopyRate": 0.4667,
+     "poseCopyRateCi95": [
+      0.2499,
+      0.6909
+     ],
+     "poseCopyRateProfile": 0.125,
+     "refGap": 0.089,
+     "secondsPerImage": 45.29,
+     "secondsPerImageP90": 49.54,
+     "sfaceMean": 0.4127,
+     "sfaceMeanCi95": [
+      0.3449,
+      0.464
+     ],
+     "sfacePassRate": 0.8125,
+     "sfacePassRateCi95": [
+      0.6406,
+      0.9531
+     ]
+    }
+   ],
+   "pool": "synthetic",
+   "subjectCount": 4
+  }
+ ],
+ "promptSetVersion": "v1",
+ "rankingFlipsWithoutCopies": false,
+ "samples": [
+  {
+   "arcface": null,
+   "category": "closeup",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "closeup-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.1648,
+   "category": "closeup",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "closeup-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__closeup-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.7506,
+   "category": "closeup",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "closeup-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__closeup-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "upper_body",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "upper_body-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.1706,
+   "category": "upper_body",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "upper_body-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__upper_body-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.684,
+   "category": "upper_body",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "upper_body-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__upper_body-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "full_body",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "full_body-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.2241,
+   "category": "full_body",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "full_body-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__full_body-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.5878,
+   "category": "full_body",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "full_body-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__full_body-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "profile",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "profile-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.1405,
+   "category": "profile",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "profile-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__profile-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.5487,
+   "category": "profile",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "profile-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__profile-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "expression",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "expression-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.1394,
+   "category": "expression",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "expression-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__expression-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.5166,
+   "category": "expression",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "expression-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__expression-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "style",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "style-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.1403,
+   "category": "style",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "style-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__style-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.3297,
+   "category": "style",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "style-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__style-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "lighting",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "lighting-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.1373,
+   "category": "lighting",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "lighting-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__lighting-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.4897,
+   "category": "lighting",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "lighting-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__lighting-1__sdxl__instantid__1001.webp"
+  },
+  {
+   "arcface": null,
+   "category": "accessories",
+   "faceMethod": "reference",
+   "pass": null,
+   "promptId": "accessories-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/ref-S01.webp"
+  },
+  {
+   "arcface": 0.0931,
+   "category": "accessories",
+   "faceMethod": "prompt_only",
+   "pass": false,
+   "promptId": "accessories-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__accessories-1__sdxl__prompt_only__1001.webp"
+  },
+  {
+   "arcface": 0.6432,
+   "category": "accessories",
+   "faceMethod": "instantid",
+   "pass": true,
+   "promptId": "accessories-1",
+   "seed": 1001,
+   "subjectCode": "S01",
+   "thumbUrl": "/bench/fixture-quick/S01__accessories-1__sdxl__instantid__1001.webp"
+  }
+ ],
+ "subjectCount": 4,
+ "subjectMode": "synthetic",
+ "subjectSet": "subjects-v1",
+ "threshold": {
+  "arcface": 0.31,
+  "arcfaceCi95": [
+   0.284,
+   0.339
+  ],
+  "far": 0.01,
+  "farObserved": 0.0101,
+  "farObservedCi95": [
+   0.0062,
+   0.0151
+  ],
+  "floorFar": {
+   "instantid": 0.0,
+   "prompt_only": 0.0
+  },
+  "nGenuine": 32,
+  "nIdentities": 32,
+  "nImpostor": 3968,
+  "provisional": false,
+  "sface": 0.363,
+  "sfaceCi95": [
+   0.331,
+   0.401
+  ],
+  "subjectFar": 0.0123,
+  "tarCeiling": 0.969,
+  "tarCeilingCi95": [
+   0.906,
+   1.0
+  ],
+  "warning": false
+ },
+ "totalCostUsd": "0.0000",
+ "variant": "public"
+}

@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 clipcart-local-worker = "clipcart_local.worker:entrypoint"
+clipcart-local-sweep = "clipcart_local.sweeper:entrypoint"
 
 [dependency-groups]
 dev = ["pytest>=8.3", "pytest-timeout>=2.3"]
