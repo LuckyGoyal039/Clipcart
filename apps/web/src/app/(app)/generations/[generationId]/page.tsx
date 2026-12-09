@@ -72,7 +72,8 @@ function Detail({ initial }: { initial: Generation }) {
 
   return (
     <div>
-      <Breadcrumbs className="mb-6" items={[{ label: "Gallery", href: "/gallery" }, { label: gen.prompt.length > 48 ? `${gen.prompt.slice(0, 48)}…` : gen.prompt }]} />
+      <h1 className="sr-only">Generation: {gen.prompt.length > 80 ? `${gen.prompt.slice(0, 80)}…` : gen.prompt}</h1>
+      <Breadcrumbs className="mb-6 min-w-0" items={[{ label: "Gallery", href: "/gallery" }, { label: gen.prompt.length > 48 ? `${gen.prompt.slice(0, 48)}…` : gen.prompt }]} />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0 space-y-4">
           <ImageFrame
@@ -99,7 +100,6 @@ function Detail({ initial }: { initial: Generation }) {
                   type="button"
                   onClick={() => setSelected(i)}
                   aria-pressed={i === sel}
-                  aria-label={`Image ${im.position + 1}`}
                   className={cn(
                     "relative w-20 overflow-hidden rounded-control ring-2 transition-[box-shadow,opacity] duration-fast focus-ring md:w-24",
                     i === sel ? "ring-accent" : "opacity-80 ring-line hover:opacity-100 hover:ring-line-control",
@@ -129,14 +129,14 @@ function Detail({ initial }: { initial: Generation }) {
             <div className="flex flex-wrap items-center gap-1.5">
               <GenerationStatusBadge gen={gen} />
               {gen.characterName && (
-                <Link href={`/characters/${gen.characterId}`} className="rounded-pill focus-ring">
+                <Link href={`/characters/${gen.characterId}`} className="min-w-0 max-w-full rounded-pill focus-ring">
                   <Badge className="hover:text-fg">{gen.characterName}</Badge>
                 </Link>
               )}
               <Badge testId="detail-method">SDXL · {FACE_METHOD_LABEL[gen.faceMethod] ?? gen.faceMethod}</Badge>
             </div>
-            <p className="text-base leading-relaxed text-fg">{gen.prompt}</p>
-            {gen.negativePrompt && <p className="text-caption text-muted">Avoid: {gen.negativePrompt}</p>}
+            <p className="text-base leading-relaxed text-fg wrap-anywhere">{gen.prompt}</p>
+            {gen.negativePrompt && <p className="text-caption text-muted wrap-anywhere">Avoid: {gen.negativePrompt}</p>}
             {active && <LiveProgress gen={gen} onCancel={cancel} canceling={canceling} />}
             <PartialNotice gen={gen} />
             <GenerationError gen={gen} />

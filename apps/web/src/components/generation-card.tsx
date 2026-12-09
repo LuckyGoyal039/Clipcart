@@ -184,11 +184,12 @@ function ResultsGrid({ gen }: { gen: Generation }) {
               className="group block rounded-xl focus-ring"
               data-testid="result-image"
               data-position={p}
-              aria-label={`Image ${p + 1}, full size`}
             >
+              {/* Named by this text plus the visible score (WCAG 2.5.3: the name contains the visible label). */}
+              <span className="sr-only">Image {p + 1}, full size, </span>
               <ImageFrame
                 src={img.thumbnailUrl}
-                alt={`${gen.prompt} (${p + 1})`}
+                alt=""
                 ratio={ratio}
                 radius="md"
                 reveal
@@ -312,10 +313,10 @@ export function GenerationCard({
                   <GenerationStatusBadge gen={gen} />
                   {gen.characterName && <Badge>{gen.characterName}</Badge>}
                 </div>
-                <p className="line-clamp-3 text-base leading-relaxed text-fg" title={gen.prompt}>
+                <p className="line-clamp-3 text-base leading-relaxed text-fg wrap-anywhere" title={gen.prompt}>
                   {gen.prompt}
                 </p>
-                {gen.negativePrompt && <p className="line-clamp-1 text-caption text-muted">Avoid: {gen.negativePrompt}</p>}
+                {gen.negativePrompt && <p className="line-clamp-1 text-caption text-muted wrap-anywhere">Avoid: {gen.negativePrompt}</p>}
               </div>
               <Link
                 href={`/generations/${gen.id}`}
