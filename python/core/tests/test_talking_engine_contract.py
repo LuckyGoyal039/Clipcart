@@ -53,9 +53,20 @@ def test_three_hundred_separate_digits_are_too_long(tmp_path, engine):
 
 
 def test_registry_defaults_and_overrides():
-    assert tts_registry.engine_name(None, {}) == "sapi"
-    assert tts_registry.engine_name(None, {"CLIPCART_TTS_ENGINE": "tones"}) == "tones"
-    assert tts_registry.engine_name("sapi", {"CLIPCART_TTS_ENGINE": "tones"}) == "sapi"
-    with pytest.raises(ValueError, match="known: \\['sapi', 'tones'\\]"):
+    # tones is the default: SAPI needs the owner's laptop, so it is dev/test only and never a default.
+    assert tts_registry.DEFAULT_ENGINE == "tones"
+    assert tts_registry.engine_name(None, {}) == "tones"
+    assert tts_registry.engine_name(None, {"CLIPCART_TTS_ENGINE": "sapi"}) == "sapi"
+    assert tts_registry.engine_name("tones", {"CLIPCART_TTS_ENGINE": "sapi"}) == "tones"
+    with pytest.raises(ValueError, match="known: \\['kokoro_modal', 'sapi', 'tones'\\]"):
         tts_registry.load_engine("nope")
     assert tts_registry.load_engine("tones").name == "tones"
+
+
+def test_the_kokoro_modal_slot_is_reserved_for_the_cloud_engine():
+    assert tts_registry.ENGINES["kokoro_modal"] == "clipcart_core.realtalk.kokoro_modal:KokoroModalTts"
+    try:
+        import clipcart_core.realtalk.kokoro_modal  # noqa: F401
+    except ModuleNotFoundError:
+        with pytest.raises(ValueError, match="not part of this build"):
+            tts_registry.load_engine("kokoro_modal")

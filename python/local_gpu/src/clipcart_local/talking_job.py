@@ -6,10 +6,8 @@ the same three objects as a V2 video (video.mp4, poster.webp, poster-thumb.webp;
 record the result. Logs carry ids, codes, the voice slot, the script's code-point length and timings, never
 the script.
 
-Built on V2's video_job helpers (_video_id, _fail, failure_of, _safe_progress, _posters, video_tmp_root), so
-failure, retry and crash handling are the generate_video rules. Not registered as a worker handler yet: that
-needs the talking migration and the worker wiring (V4 phase B). Until then the Runtime has no tts_engine or
-talking_engine fields, so they are read with getattr.
+Built on V2's video_job helpers (_repo, _video_id, _fail, failure_of, _safe_progress, _posters, _delete_quietly,
+video_tmp_root) and VideoRepo, so failure, retry, crash and cleanup handling are the generate_video rules.
 """
 
 from __future__ import annotations
@@ -33,7 +31,7 @@ from clipcart_local import policy, talking_policy, video_job
 from clipcart_local.db import LostLock
 from clipcart_local.progress import ProgressWriter
 from clipcart_local.storage import StorageError, StorageNotFound
-from clipcart_local.talking_db import TalkingRepo
+from clipcart_local.videos_db import FINISH_TALKING_SQL
 
 if TYPE_CHECKING:
     from clipcart_local.worker import JobResult, Runtime
@@ -43,17 +41,11 @@ log = get_logger(component="clipcart-local-worker")
 JOB_TYPE = "generate_talking"
 
 
-def _repo(rt: Runtime) -> Any:
-    if rt.video_repo is not None:  # tests: one fake repo serves both kinds
-        return rt.video_repo(rt)
-    return TalkingRepo(rt.repo.conn, rt.repo.worker_id)
-
-
 def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
     """Run one claimed generate_talking job to a final DB state. LostLock and KeyboardInterrupt propagate."""
     from clipcart_local.worker import JobResult
 
-    repo = _repo(rt)
+    repo = video_job._repo(rt)
     vid = video_job._video_id(job)
     jlog = log.bind(jobId=str(job["id"]), videoId=str(vid), requestId=job.get("request_id") or str(job["id"]),
                     attempt=int(job.get("attempts") or 0), jobType=JOB_TYPE)
@@ -70,8 +62,7 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
         return JobResult("skipped")
     if video.get("kind") != "talking":  # an animate row on a talking job: never speak a prompt
         return fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
-    tts = getattr(rt, "tts_engine", None)
-    talker = getattr(rt, "talking_engine", None)
+    tts, talker = rt.tts_engine, rt.talking_engine
     if tts is None or talker is None:
         return fail(rt, repo, job, vid, video_job.failure_of(vapi.EngineUnavailable("engine_not_loaded")), jlog)
     label, tts_label = vapi.engine_label(talker), vapi.engine_label(tts)
@@ -84,6 +75,8 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
             started = True
         else:
             repo.write_progress(vid, stage, p)
+        if rt.alive is not None:  # a progress write that went through: the job (and the DB) are alive
+            rt.alive()
 
     progress = ProgressWriter(write, min_interval=rt.progress_interval, clock=rt.clock,
                               mapper=talking_policy.talking_progress)
@@ -195,6 +188,7 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
                 uploaded.append(key)
         except StorageError as exc:
             jlog.warning("upload_failed", error=str(exc))
+            video_job._delete_quietly(rt, uploaded, jlog)  # a retry uploads all three again; leave nothing half-done
             return fail(rt, repo, job, vid, policy.video_storage_failure("upload_failed"), jlog)
 
         stats = {
@@ -209,13 +203,9 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
                       "duration_s": talking_policy.duration_s(audio.duration_ms)},
         }
         try:
-            repo.finish_success(job, vid, stats)
+            repo.finish_success(job, vid, stats, sql=FINISH_TALKING_SQL)
         except LostLock:
-            for key in uploaded:  # canceled, erased or deleted meanwhile: leave nothing behind (best effort)
-                try:
-                    rt.storage.delete(key)
-                except Exception as exc:  # noqa: BLE001
-                    jlog.warning("cleanup_delete_failed", error=type(exc).__name__)
+            video_job._delete_quietly(rt, uploaded, jlog)  # canceled, erased or deleted meanwhile: leave nothing behind
             raise
     rt.stats["succeeded"] += 1
     jlog.info("job_succeeded", engine=label, ttsEngine=tts_label, runMs=run_ms, bytes=len(mp4),

@@ -74,8 +74,9 @@ def test_schema_ready():
     def missing(sql):
         raise RuntimeError('column "kind" does not exist')
 
-    assert T.schema_ready(ok) is True
-    assert T.schema_ready(SimpleNamespace(execute=missing)) is False
+    assert T.schema_ready(SimpleNamespace(conn=ok)) is True
+    assert T.schema_ready(SimpleNamespace(conn=SimpleNamespace(execute=missing))) is False
+    assert T.schema_ready(SimpleNamespace()) is True  # in-memory fakes have no schema
     assert T.SCHEMA_CHECK_SQL == "SELECT kind, voice, audio_duration_ms, tts_engine FROM videos LIMIT 0"
 
 

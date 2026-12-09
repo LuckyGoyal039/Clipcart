@@ -89,8 +89,9 @@ def test_registry():
     assert animate_registry.engine_name(None, {}) == "audiopulse"
     assert animate_registry.engine_name(None, {"CLIPCART_TALKING_ENGINE": "x"}) == "x"
     assert animate_registry.engine_name("audiopulse", {"CLIPCART_TALKING_ENGINE": "x"}) == "audiopulse"
-    with pytest.raises(ValueError, match="known: \\['audiopulse'\\]"):
+    with pytest.raises(ValueError, match="known: \\['audiopulse', 'ditto_modal'\\]"):
         animate_registry.load_engine("nope")
+    assert animate_registry.ENGINES["ditto_modal"] == "clipcart_core.realtalk.ditto_modal:DittoModalTalker"
     eng = animate_registry.load_engine("audiopulse")
     assert (eng.name, eng.version, eng.needs_gpu) == ("audiopulse", "1", False)
 

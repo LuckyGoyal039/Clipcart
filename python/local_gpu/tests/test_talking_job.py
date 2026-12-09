@@ -16,7 +16,7 @@ from clipcart_core.talking.tones import TonesTts
 from clipcart_core.talking.wav import write_pcm16
 from clipcart_core.video import api as vapi
 from clipcart_core.video import ffmpeg
-from clipcart_local import talking_db, talking_job, talking_policy, video_job
+from clipcart_local import talking_job, talking_policy, video_job
 from clipcart_local.db import LostLock
 from clipcart_local.worker import Runtime
 
@@ -135,8 +135,8 @@ def trt(tmp_root):
     rt = Runtime(repo=repo, storage=storage, engine=None, faces=None, progress_interval=0.0,
                  video_repo=lambda _rt: vrepo)
     rt.vrepo = vrepo  # type: ignore[attr-defined]
-    rt.tts_engine = FakeTts()  # type: ignore[attr-defined]  (Runtime fields in V4 phase B)
-    rt.talking_engine = FakeTalker()  # type: ignore[attr-defined]
+    rt.tts_engine = FakeTts()
+    rt.talking_engine = FakeTalker()
     return rt
 
 
@@ -371,27 +371,58 @@ def test_talking_sql_is_v2_sql_plus_the_talking_columns():
     from clipcart_local import videos_db as V
 
     norm = lambda s: " ".join(s.split())  # noqa: E731
-    assert norm(talking_db.LOAD_TALKING_SQL) == norm(V.LOAD_VIDEO_SQL).replace("status FROM", "status, kind, voice FROM")
-    f = norm(talking_db.FINISH_TALKING_SQL)
-    assert "audio_duration_ms = %(audio_duration_ms)s, tts_engine = %(tts_engine)s, duration_s = %(duration_s)s," in f
+    assert "status, kind, voice FROM videos" in norm(V.LOAD_VIDEO_SQL)
+    f = norm(V.FINISH_TALKING_SQL)
+    assert f == norm(V.FINISH_VIDEO_SQL).replace(
+        "gpu_type = %(gpu_type)s,",
+        "gpu_type = %(gpu_type)s, audio_duration_ms = %(audio_duration_ms)s, tts_engine = %(tts_engine)s, "
+        "duration_s = %(duration_s)s,")
     assert f.endswith("WHERE id = %(vid)s AND status = 'running'")
-    with pytest.raises(RuntimeError, match="not found exactly once"):
-        talking_db._replace_once("select 1", "seed", "x")
 
 
-def test_talking_repo_finish_raises_lost_lock_on_zero_rows():
+def test_finish_passes_the_talking_sql(trt, fake_av):
+    from clipcart_local.videos_db import FINISH_TALKING_SQL
+
+    talking_job.process_talking(trt, add_talking(trt))
+    assert trt.vrepo.finish_sql == FINISH_TALKING_SQL
+
+
+def test_video_repo_finish_uses_the_given_sql_and_raises_lost_lock_on_zero_rows():
     from types import SimpleNamespace
 
+    from clipcart_local.videos_db import FINISH_TALKING_SQL, VideoRepo
+
     conn = _Conn()
+    VideoRepo(conn, "w").finish_success({"id": "j"}, VID, {"jobResult": {}, "video": {}}, sql=FINISH_TALKING_SQL)
+    assert conn.sql[-1][0] == FINISH_TALKING_SQL
     conn.execute = lambda sql, params=None: SimpleNamespace(rowcount=0)  # type: ignore[method-assign]
     with pytest.raises(LostLock):
-        talking_db.TalkingRepo(conn, "w").finish_success({"id": "j"}, VID, {"jobResult": {}, "video": {}})
+        VideoRepo(conn, "w").finish_success({"id": "j"}, VID, {"jobResult": {}, "video": {}}, sql=FINISH_TALKING_SQL)
 
 
-def test_talking_repo_loads_with_the_talking_sql():
-    conn = _Conn()
-    talking_db.TalkingRepo(conn, "w").load_video(VID)
-    assert conn.sql == [(talking_db.LOAD_TALKING_SQL, (VID,))]
+def test_a_partial_upload_is_deleted_and_retried(trt, fake_av):
+    puts: list = []
+    real_put = trt.storage.put
+
+    def put(key, body, ctype):
+        if puts:
+            from clipcart_local.storage import StorageError
+
+            raise StorageError("boom")
+        puts.append(key)
+        real_put(key, body, ctype)
+
+    trt.storage.put = put  # type: ignore[method-assign]
+    res = talking_job.process_talking(trt, add_talking(trt))
+    assert res.status == "waiting" and res.failure.code == "STORAGE_ERROR"
+    assert set(trt.storage.objects) == {SRC_KEY}  # the mp4 that did go up was removed again
+
+
+def test_progress_writes_touch_the_heartbeat(trt, fake_av):
+    beats: list = []
+    trt.alive = lambda: beats.append(1)
+    talking_job.process_talking(trt, add_talking(trt))
+    assert len(beats) == len(trt.vrepo.writes) > 0
 
 
 # ------------------------------------------------------------------ real tones + audiopulse (no DB)
@@ -409,3 +440,12 @@ def test_real_tones_and_audiopulse_end_to_end(trt, tmp_root):
     assert v["engine"] == "audiopulse@1" and v["tts_engine"] == "tones@1" and (v["width"], v["height"]) == (576, 576)
     assert v["frames"] == math.ceil(v["audio_duration_ms"] * 25 / 1000)
     assert list(tmp_root.iterdir()) == []
+
+
+def test_a_talking_row_on_an_animate_job_is_final(trt, fake_av):
+    from test_video_job import FakeVideoEngine
+
+    trt.video_engine = FakeVideoEngine()
+    res = video_job.process_video(trt, add_talking(trt, job={"type": "generate_video"}))
+    assert res.status == "failed" and res.failure.reason == "invalid_payload"
+    assert trt.video_engine.calls == 0 and trt.repo.videos[VID]["status"] == "failed"

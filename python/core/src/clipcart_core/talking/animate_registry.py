@@ -1,7 +1,11 @@
 """Talking engine registry. Entries load lazily (importlib), like the video and TTS registries.
 
 Swapping the talking engine is one line: CLIPCART_TALKING_ENGINE=<name> (or --talking-engine NAME).
-A real model is one more entry, e.g. "ditto": "clipcart_core.talking.ditto:DittoEngine".
+
+- audiopulse    the default: ffmpeg only, CPU (a slow zoom and a waveform strip).
+- ditto_modal   the real talking head (Ditto) on Modal. Its engine lives in clipcart_core.realtalk (branch
+                real-models-modal) and is wired during the cloud-first work; until then choosing it fails the
+                startup check with a clear message.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ from typing import Any
 DEFAULT_ENGINE = "audiopulse"
 ENGINES: dict[str, str] = {
     "audiopulse": "clipcart_core.talking.audiopulse:AudioPulseEngine",
+    "ditto_modal": "clipcart_core.realtalk.ditto_modal:DittoModalTalker",
 }
 
 
@@ -29,4 +34,10 @@ def load_engine(name: str) -> Any:
     if target is None:
         raise ValueError(f"unknown talking engine {name!r}; known: {sorted(ENGINES)}")
     module, _, attr = target.partition(":")
-    return getattr(importlib.import_module(module), attr)()
+    try:
+        mod = importlib.import_module(module)
+    except ModuleNotFoundError as exc:
+        if exc.name is None or not module.startswith(exc.name):
+            raise
+        raise ValueError(f"talking engine {name!r} is not part of this build ({module} is missing)") from None
+    return getattr(mod, attr)()

@@ -15,9 +15,8 @@ from clipcart_local.policy import Failure
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
-JOB_TYPES = ("generate", "analyze_photos", "generate_video")
+JOB_TYPES = ("generate", "analyze_photos", "generate_video", "generate_talking")
 # Job types whose subject is a `videos` row (payload {videoId, characterId}): reset and release treat them alike.
-# generate_talking (V4) joins JOB_TYPES only when its handler is registered.
 VIDEO_JOB_TYPES = ("generate_video", "generate_talking")
 
 # The video writes of PgRepo.reset_stale and the sweeper (sweeper_sql re-exports them) (generate_video jobs), the same values as for

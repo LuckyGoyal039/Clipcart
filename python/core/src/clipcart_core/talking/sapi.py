@@ -10,7 +10,8 @@ Rules (security and privacy):
 - script.txt and tts-in.json are deleted in a `finally` right after the child exits or is killed, not left to
   the TemporaryDirectory cleanup (which ignores errors on Windows), so a script never outlives its job.
 - A venv's python.exe on Windows is a launcher that starts the real interpreter as ITS child, so a kill takes
-  the whole tree (taskkill /T), otherwise a hung grandchild would survive.
+  the whole tree (V2's ffmpeg.kill_tree: taskkill /T), otherwise a hung grandchild would survive.
+- DEV/TEST ONLY: it needs Windows desktop voices on the machine, so it is never the default engine.
 - Logs carry the voice slot, code-point length and audio ms only; never the script.
 """
 
@@ -28,6 +29,7 @@ from typing import Any
 from clipcart_core.log import get_logger
 from clipcart_core.talking import voices as V
 from clipcart_core.talking.api import AudioFile, RunContext, TtsSettings, Voice, VoiceUnavailable
+from clipcart_core.video import ffmpeg
 from clipcart_core.video.api import EngineFailed, EngineUnavailable, VideoStopped, VideoTimeout
 
 log = get_logger(component="clipcart-tts")
@@ -42,22 +44,7 @@ _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.p
 Popen = Callable[..., Any]
 
 
-def kill_tree(proc: Any) -> None:
-    """Kill the child and everything it started (best effort), then reap it."""
-    if sys.platform == "win32":
-        try:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
-                           capture_output=True, timeout=10, creationflags=_CREATE_NO_WINDOW, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    try:
-        proc.kill()
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=5)
-    except Exception:  # noqa: BLE001 - the OS reaps it
-        pass
+kill_tree = ffmpeg.kill_tree  # V2's process-tree kill (taskkill /T on Windows), shared with the ffmpeg runner
 
 
 def _sapi_rate(rate: float) -> int:

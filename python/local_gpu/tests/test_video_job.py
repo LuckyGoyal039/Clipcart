@@ -61,7 +61,8 @@ class FakeVideoRepo:
         if not j or j["status"] != "running" or j["locked_by"] != self.worker_id or not v or v["status"] != "running":
             raise LostLock(job["id"])
 
-    def finish_success(self, job, vid, stats):
+    def finish_success(self, job, vid, stats, sql=None):
+        self.finish_sql = sql
         if self.before_finish:
             self.before_finish()
         j = self._own(job)
