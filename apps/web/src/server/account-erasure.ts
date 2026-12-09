@@ -6,10 +6,11 @@
  *     hasher the sign-in route uses). Nothing is deleted on a wrong password.
  *  2. Storage pass 1: every object under u/{userId}/ (retried a few times inside the request). If storage still
  *     fails: 503 STORAGE_UNAVAILABLE and the database is not touched, so the account stays and a retry is safe.
- *  3. One transaction: the user's jobs (every type and status: generate jobs by generationId, analyze_photos jobs
- *     by characterId), verification rows, then the user row, which cascades to sessions, accounts, characters,
- *     photos (with face embeddings), generations and images. usage_events rows stay for cost totals but lose
- *     their user (ON DELETE SET NULL).
+ *  3. One transaction: the user's jobs (every type and status: generate jobs by generationId, analyze_photos and
+ *     generate_video jobs by characterId), verification rows, then the user row, which cascades to sessions,
+ *     accounts, characters, photos (with face embeddings), generations, images and videos (videos.user_id and
+ *     videos.character_id both cascade). usage_events rows stay for cost totals but lose their user
+ *     (ON DELETE SET NULL). Video files live under u/{userId}/ too, so both storage passes cover them.
  *  4. Storage pass 2 (best effort): catches a file a worker uploaded while step 3 ran. Anything still left is
  *     removed automatically by the laptop sweeper's daily pass for users that no longer exist; the response says
  *     filesPending.
