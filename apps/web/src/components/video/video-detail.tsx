@@ -91,7 +91,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
         )}
       </div>
 
-      <aside className="min-w-0 space-y-4">
+      <aside aria-label="Video details" className="min-w-0 space-y-4">
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center gap-1.5">
             {!active && <StatusBadge status={v.status} config={GENERATION_STATUS} size="md" testId="video-status" />}
