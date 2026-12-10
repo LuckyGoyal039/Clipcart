@@ -244,6 +244,19 @@ def test_heartbeat_upsert_and_prune(scratch, conn):
     assert conn.execute("SELECT count(*)::int AS n FROM worker_heartbeats WHERE worker_id = %s", (wid,)).fetchone()["n"] == 1
 
 
+def test_heartbeat_video_engine_round_trip(scratch, conn):
+    """V3: info.videoEngine (the engine's capabilities) is written and read back as jsonb, unknown keys dropped."""
+    from clipcart_core.video import api
+
+    wid = f"test:hbv:{uuid.uuid4().hex[:6]}"
+    ve = {"engine": "kenburns@2", **api.FULL_CAPABILITIES.to_json()}
+    hb = Heartbeat(scratch["connect"], wid, "it-host", ("generate_video",), info={"videoEngine": ve, "token": "x"})
+    hb.set("idle")
+    row = conn.execute("SELECT info, job_types FROM worker_heartbeats WHERE worker_id = %s", (wid,)).fetchone()
+    assert row["info"] == {"videoEngine": ve} and row["job_types"] == ["generate_video"]
+    hb.stop()
+
+
 # ---------------------------------------------------------------- orphans (real lookups, fake listing)
 class ListStorage(RecStorage):
     def __init__(self, keys: list[str]) -> None:

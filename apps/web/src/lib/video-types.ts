@@ -1,11 +1,12 @@
 /** Video API types (docs/api/openapi.yaml: Video, VideoStage). Shared by the API serializer and the UI. */
 import type { GenerationStatus } from "@/lib/api-types";
-import type { VideoAspect, VideoMotion } from "@/lib/video-schemas";
+import type { VideoAspect, VideoCamera, VideoMotion } from "@/lib/video-schemas";
 
 export type VideoStatus = GenerationStatus;
 export const VIDEO_STAGES = ["queued", "preparing", "loading_model", "rendering", "uploading", "done"] as const;
 export type VideoStage = (typeof VIDEO_STAGES)[number];
 export type VideoSourceKind = "generation_image" | "character_photo";
+export type { VideoCamera };
 
 export type VideoFile = {
   url: string;
@@ -33,7 +34,14 @@ export type Video = {
   };
   prompt: string;
   durationS: number;
+  /** The legacy column (V2 readers): the nearest of the five motions to `camera`. */
   motion: VideoMotion;
+  /** V3 camera preset (V2 rows: the motion). */
+  camera: VideoCamera;
+  /** 0..100; 50 = the V2 strength (V2 rows: 50). */
+  intensity: number;
+  /** The image the clip ends on, or null. Its ids and thumbnail read null once that image or photo was deleted. */
+  endFrame: VideoEndFrame | null;
   aspect: VideoAspect;
   seed: number;
   status: VideoStatus;
@@ -50,7 +58,61 @@ export type Video = {
   completedAt: string | null;
 };
 
+export type VideoEndFrame = {
+  kind: VideoSourceKind;
+  generationId: string | null;
+  imageId: string | null;
+  photoId: string | null;
+  thumbnailUrl: string | null;
+};
+
 export type VideoList = { data: Video[]; nextCursor: string | null };
+
+export const CAMERA_LABEL: Record<VideoCamera, string> = {
+  auto: "Auto",
+  zoom_in: "Zoom in",
+  zoom_out: "Zoom out",
+  pan_left: "Pan left",
+  pan_right: "Pan right",
+  static: "Static",
+  slow_push: "Slow push",
+  dolly_in: "Dolly in",
+  dolly_out: "Dolly out",
+  crash_zoom: "Crash zoom",
+  whip_pan: "Whip pan",
+  tilt_up: "Tilt up",
+  tilt_down: "Tilt down",
+  crane_up: "Crane up",
+  crane_down: "Crane down",
+  orbit_left: "Orbit left",
+  orbit_right: "Orbit right",
+  handheld: "Handheld",
+};
+
+/** One line per camera, shown under the picker (titles never show on a phone). */
+export const CAMERA_HINT: Record<VideoCamera, string> = {
+  auto: "Lets the engine choose the move (a gentle zoom in).",
+  zoom_in: "Moves closer to the center of the frame.",
+  zoom_out: "Starts close and pulls back to the full frame.",
+  pan_left: "Slides across the frame to the left.",
+  pan_right: "Slides across the frame to the right.",
+  static: "No camera move: a locked-off shot.",
+  slow_push: "A slow, steady push in.",
+  dolly_in: "Pushes in toward the subject's face.",
+  dolly_out: "Pulls back away from the subject's face.",
+  crash_zoom: "A fast punch in, then it settles.",
+  whip_pan: "A quick whip from left to right.",
+  tilt_up: "Tilts from the bottom of the frame to the top.",
+  tilt_down: "Tilts from the top of the frame to the bottom.",
+  crane_up: "Rises up while it pulls back.",
+  crane_down: "Lowers down while it pushes in.",
+  orbit_left: "Circles the subject to the left.",
+  orbit_right: "Circles the subject to the right.",
+  handheld: "A subtle handheld wobble.",
+};
+
+/** 0-24 Subtle, 25-74 Medium, 75-100 Strong. */
+export const intensityWord = (v: number) => (v < 25 ? "Subtle" : v < 75 ? "Medium" : "Strong");
 
 export const MOTION_LABEL: Record<VideoMotion, string> = {
   auto: "Auto",

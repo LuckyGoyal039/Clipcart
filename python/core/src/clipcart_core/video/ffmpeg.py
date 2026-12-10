@@ -82,6 +82,21 @@ def check_ffmpeg(tools: Tools | None = None) -> str:
     return encoder
 
 
+_FILTER_LINE = re.compile(r"^\s*[A-Z.]{2,3}\s+(\w+)\s")
+
+
+def parse_filters(text: str) -> frozenset[str]:
+    """Filter names from `ffmpeg -filters` output: the NAME column only (a description such as "Correct the
+    perspective of video." never counts as the `perspective` filter)."""
+    return frozenset(m.group(1) for line in text.splitlines() if (m := _FILTER_LINE.match(line)))
+
+
+def list_filters(tools: Tools | None = None) -> frozenset[str]:
+    """The filters this ffmpeg build has (V3 capabilities: zoompan, xfade, tmix, perspective...)."""
+    tools = tools or find_tools()
+    return parse_filters(_run_text([tools.ffmpeg, "-hide_banner", "-filters"]))
+
+
 def last_frame(progress_file: Path) -> int | None:
     """The last `frame=N` ffmpeg wrote to its -progress file (None before the first block)."""
     try:

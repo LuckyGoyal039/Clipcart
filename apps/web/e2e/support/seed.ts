@@ -24,12 +24,18 @@ async function withSql<T>(fn: (sql: Sql) => Promise<T>): Promise<T> {
 }
 
 let fixtureBytes: Buffer | null = null;
-async function putFixture(key: string): Promise<number> {
-  fixtureBytes ??= fs.readFileSync(FIXTURE);
+async function putFixture(key: string, bytes?: Buffer): Promise<number> {
+  const body = bytes ?? (fixtureBytes ??= fs.readFileSync(FIXTURE));
   const url = await presignPut(key, "image/webp");
-  const res = await fetch(url, { method: "PUT", body: new Uint8Array(fixtureBytes), headers: { "Content-Type": "image/webp" } });
+  const res = await fetch(url, { method: "PUT", body: new Uint8Array(body), headers: { "Content-Type": "image/webp" } });
   if (!res.ok) throw new Error(`seed upload failed: ${res.status}`);
-  return fixtureBytes.length;
+  return body.length;
+}
+
+/** Overwrites one seeded object (under a test user's prefix) with other WebP bytes, e.g. a solid-colour fixture. */
+export async function putSeedObject(key: string, bytes: Buffer): Promise<number> {
+  if (!key.startsWith("u/")) throw new Error("seed objects live under u/<userId>/");
+  return putFixture(key, bytes);
 }
 
 export async function userIdByEmail(email: string): Promise<string> {

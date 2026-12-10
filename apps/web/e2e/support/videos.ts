@@ -13,15 +13,17 @@ import { expect, type APIRequestContext, type APIResponse, type PlaywrightWorker
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "./cleanup";
-import { addReferencePhoto, seedGeneration, userIdByEmail } from "./seed";
+import { addReferencePhoto, putSeedObject, seedGeneration, userIdByEmail } from "./seed";
 import { RUN_ID } from "./run-id";
 
 export type VidUser = { email: string; ctx: APIRequestContext; userId: string; charId: string; photoId: string };
 
 export const VID_EMAIL_LIKE = `e2e-vid-%@${TEST_EMAIL_DOMAIN}`;
+/** V3 specs use their own prefix (e2e-v3-*), and run the worker for exactly those users. */
+export const V3_EMAIL_LIKE = `e2e-v3-${RUN_ID}-%@${TEST_EMAIL_DOMAIN}`;
 let n = 0;
-export const vidEmail = (tag: string) =>
-  `e2e-vid-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+export const vidEmail = (tag: string, prefix = "e2e-vid") =>
+  `${prefix}-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
 
 let sqlHandle: ReturnType<typeof postgres> | null = null;
 export function vdb() {
@@ -49,8 +51,13 @@ const emails: string[] = [];
 export const trackEmail = (email: string) => emails.push(email);
 
 /** A signed-in test user with one character that has one accepted photo. */
-export async function newVidUser(playwright: PlaywrightWorkerArgs["playwright"], baseURL: string, tag: string): Promise<VidUser> {
-  const email = vidEmail(tag);
+export async function newVidUser(
+  playwright: PlaywrightWorkerArgs["playwright"],
+  baseURL: string,
+  tag: string,
+  opts: { prefix?: string } = {},
+): Promise<VidUser> {
+  const email = vidEmail(tag, opts.prefix);
   emails.push(email);
   const ctx = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL } });
   const res = await withRetry(() => ctx.post("/api/auth/sign-up/email", { data: { email, password: "password123", name: "Video Tester" } }), "sign-up");
@@ -79,12 +86,21 @@ export async function cleanupVidUsers() {
   }
 }
 
-/** A succeeded generation with one image (fixture uploaded). */
-export async function seedImage(u: VidUser, prompt = "seeded portrait"): Promise<{ generationId: string; imageId: string }> {
-  const g = await seedGeneration(u.userId, u.charId, { status: "succeeded", images: [{ position: 0, arcface: 0.6 }], prompt });
-  const [img] = await vdb()<{ id: string }[]>`select id from generation_images where generation_id = ${g.id}`;
+/** A succeeded generation with one image (fixture uploaded; `bytes` replaces the image object, e.g. a red frame). */
+export async function seedImage(
+  u: VidUser,
+  prompt = "seeded portrait",
+  opts: { bytes?: Buffer; charId?: string } = {},
+): Promise<{ generationId: string; imageId: string }> {
+  const charId = opts.charId ?? u.charId;
+  const g = await seedGeneration(u.userId, charId, { status: "succeeded", images: [{ position: 0, arcface: 0.6 }], prompt });
+  const [img] = await vdb()<{ id: string; storage_key: string }[]>`select id, storage_key from generation_images where generation_id = ${g.id}`;
+  if (opts.bytes) await putSeedObject(img.storage_key, opts.bytes);
   return { generationId: g.id, imageId: img.id };
 }
+
+/** Another accepted photo of the user's character (a real object, so a worker can use it). */
+export const addPhoto = (u: VidUser, charId = u.charId) => addReferencePhoto(u.userId, charId);
 
 /** A photo in a given status (no object uploaded: never used as a source by a worker). */
 export async function seedPhoto(u: VidUser, status: string): Promise<string> {
@@ -128,6 +144,9 @@ export type SeedVideo = {
   errorCode?: string | null;
   errorMessage?: string | null;
   prompt?: string;
+  /** V3: videos.settings (default {} = a V2 row) and the legacy motion column. */
+  settings?: Record<string, unknown>;
+  motion?: string;
 };
 
 /** A videos row without a job (so no worker ever picks it up). Succeeded rows point at keys that may not exist. */
@@ -140,15 +159,16 @@ export async function seedVideo(u: VidUser, o: SeedVideo = {}): Promise<string> 
   await vdb()`insert into videos
       (id, user_id, character_id, source_kind, source_photo_id, source_storage_key, prompt, duration_s, motion, aspect, seed,
        status, stage, progress, engine, storage_key, poster_key, thumb_key, width, height, fps, frame_count, duration_ms,
-       size_bytes, error_code, error_message, created_at, started_at, completed_at)
+       size_bytes, error_code, error_message, created_at, started_at, completed_at, settings)
     values (${id}, ${u.userId}, ${u.charId}, 'character_photo', ${u.photoId}, ${`u/${u.userId}/c/${u.charId}/photos/${u.photoId}.webp`},
-      ${o.prompt ?? "seeded video"}, 3, 'auto', 'square', 1, ${status},
+      ${o.prompt ?? "seeded video"}, 3, ${o.motion ?? "auto"}, 'square', 1, ${status},
       ${done ? "done" : status === "running" ? "rendering" : "queued"}, ${done ? 100 : status === "running" ? 40 : 0},
       ${done || status === "running" ? "kenburns@1" : null},
       ${done ? prefix + "video.mp4" : null}, ${done ? prefix + "poster.webp" : null}, ${done ? prefix + "poster-thumb.webp" : null},
       ${done ? 768 : null}, ${done ? 768 : null}, ${done ? 24 : null}, ${done ? 72 : null}, ${done ? 3000 : null}, ${done ? 1000 : null},
       ${o.errorCode ?? (status === "failed" ? "INTERNAL" : null)}, ${o.errorMessage ?? (status === "failed" ? "Seeded failure." : null)},
-      ${at}, ${status === "queued" ? null : at}, ${["succeeded", "failed", "canceled"].includes(status) ? at : null})`;
+      ${at}, ${status === "queued" ? null : at}, ${["succeeded", "failed", "canceled"].includes(status) ? at : null},
+      ${vdb().json((o.settings ?? {}) as never)})`;
   return id;
 }
 
@@ -158,7 +178,7 @@ export async function seedVideo(u: VidUser, o: SeedVideo = {}): Promise<string> 
  * sweeps. The venv is %LOCALAPPDATA%\clipcart\<CLIPCART_E2E_VENV or venv-gpu-v2>, an editable install of THIS
  * checkout (venv-gpu-a points at another checkout without video support).
  */
-export async function runVideoWorker(jobId: string): Promise<{ code: number | null; tail: string }> {
+export async function runVideoWorker(jobId: string, emailLike = VID_EMAIL_LIKE): Promise<{ code: number | null; tail: string }> {
   await vdb()`update jobs set run_after = now() where id = ${jobId} and status = 'waiting'`;
   const localGpu = path.resolve(__dirname, "../../../../python/local_gpu");
   const env = {
@@ -175,7 +195,7 @@ export async function runVideoWorker(jobId: string): Promise<{ code: number | nu
       "run", "--frozen", "--no-sync", "clipcart-local-worker",
       "--types", "generate_video", "--once", "--no-wait-tables",
       "--job-id", jobId,
-      "--user-email-like", VID_EMAIL_LIKE,
+      "--user-email-like", emailLike,
     ],
     { cwd: localGpu, env, windowsHide: true },
   );
@@ -203,6 +223,9 @@ export type ApiVideo = {
   prompt: string;
   durationS: number;
   motion: string;
+  camera: string;
+  intensity: number;
+  endFrame: { kind: string; generationId: string | null; imageId: string | null; photoId: string | null; thumbnailUrl: string | null } | null;
   aspect: string;
   seed: number;
   video: { url: string; posterUrl: string; thumbnailUrl: string; width: number; height: number; fps: number; durationMs: number; sizeBytes: number; contentType: string } | null;
