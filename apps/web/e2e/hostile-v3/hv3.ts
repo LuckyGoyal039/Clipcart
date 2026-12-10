@@ -73,7 +73,8 @@ export async function newUser(playwright: PlaywrightWorkerArgs["playwright"] | n
 
 /** Another character of the same user, with one accepted photo. */
 export async function secondCharacter(u: HUser): Promise<{ charId: string; photoId: string }> {
-  const charId = await makeCharacter(u.ctx, "HV3 other");
+  // A fresh name each call: names are unique per user, and one user may get several extra characters.
+  const charId = await makeCharacter(u.ctx, `HV3 other ${Math.floor(Math.random() * 1e6)}`);
   const photoId = await addReferencePhoto(u.userId, charId);
   return { charId, photoId };
 }
@@ -200,7 +201,8 @@ export async function seedVideo(u: HUser, o: SeedVideo = {}): Promise<string> {
 
 /** Overwrite a video's settings jsonb (a tampered row: the server never writes these). */
 export async function tamperSettings(id: string, settings: unknown) {
-  await hdb()`update videos set settings = ${hdb().json(settings as never)} where id = ${id}`;
+  // JSON text cast to jsonb, so a JSON null is stored as the jsonb value null (the column itself is NOT NULL).
+  await hdb()`update videos set settings = ${JSON.stringify(settings)}::jsonb where id = ${id}`;
 }
 
 // ------------------------------------------------------------------------------------------------ the real worker
