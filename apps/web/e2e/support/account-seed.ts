@@ -14,6 +14,7 @@ import { TEST_EMAIL_DOMAIN } from "./cleanup";
 import { FIXTURE } from "./flow";
 import { addReferencePhoto, seedGeneration, userIdByEmail } from "./seed";
 import { RUN_ID } from "./run-id";
+import { s3Failure } from "./s3-error";
 
 export const PASSWORD = "password123";
 type Sql = ReturnType<typeof postgres>;
@@ -37,7 +38,7 @@ export async function putObject(key: string): Promise<void> {
   bytes ??= fs.readFileSync(FIXTURE);
   const url = await presignPut(key, "image/webp");
   const res = await fetch(url, { method: "PUT", body: new Uint8Array(bytes), headers: { "Content-Type": "image/webp" } });
-  if (!res.ok) throw new Error(`upload failed ${res.status}`);
+  if (!res.ok) throw new Error(`upload failed: ${await s3Failure(res)} (key ${key})`);
 }
 
 export async function countPrefix(prefix: string): Promise<number> {
