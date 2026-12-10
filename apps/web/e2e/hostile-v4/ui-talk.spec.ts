@@ -26,6 +26,11 @@ async function login(page: Page, tag: string): Promise<VidUser> {
 }
 
 async function axe(page: Page, label: string) {
+  // Tiles fade in (animate-fade-up, staggered). axe measures contrast mid-fade as half-transparent text, so wait
+  // until no finite animation is still running before scanning.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
+  );
   await page.addScriptTag({ path: AXE });
   const res = await page.evaluate(async () => {
     // @ts-expect-error injected
