@@ -43,7 +43,8 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
           slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
           topLeft={
             !done ? (
-              <StatusBadge status={v.status} config={GENERATION_STATUS} />
+              // The same glass as the duration badge: the tone's muted text over a thumbnail failed axe color-contrast.
+              <StatusBadge status={v.status} config={GENERATION_STATUS} className={glass} />
             ) : talking ? (
               <Badge className={glass} icon={Mic} aria-hidden testId="video-talking-badge">
                 Talking
