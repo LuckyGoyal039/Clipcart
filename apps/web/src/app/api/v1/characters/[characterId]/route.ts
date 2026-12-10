@@ -1,13 +1,15 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { characters, generations, jobs, videos } from "@/db/schema";
+import { characters, generations, jobs, VIDEO_JOB_TYPES, videos } from "@/db/schema";
 import { getOwnedCharacter, serializeCharacters } from "@/server/characters";
 import { db } from "@/server/db";
+import { expireOverdueAnalysis } from "@/server/housekeeping";
 import { ApiError, authed, json, noContent, uuidParam } from "@/server/http";
 import { log } from "@/server/log";
 import { deletePrefix, keys } from "@/server/storage";
 
-export const GET = authed(async ({ user, params }) => {
+export const GET = authed(async ({ user, params, requestId }) => {
   const c = await getOwnedCharacter(user.id, uuidParam(params.characterId, "Character"));
+  await expireOverdueAnalysis(c.id, requestId); // a photo check nobody picked up in 30 min -> Check failed
   const [out] = await serializeCharacters([c]);
   return json(out);
 });
@@ -37,7 +39,7 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
       .where(
         and(
           eq(jobs.status, "waiting"),
-          eq(jobs.type, "generate_video"),
+          inArray(sql<string>`${jobs.type}`, [...VIDEO_JOB_TYPES]),
           sql`${jobs.payload}->>'characterId' = ${c.id}`,
         ),
       );

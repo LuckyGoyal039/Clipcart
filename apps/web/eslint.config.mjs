@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Build dir of the Google-on test server (playwright.google.config.ts).
     ".next-e2e-google/**",
+    // Build dir of the Modal/LoRA test server (playwright.modal.config.ts).
+    ".next-e2e-modal/**",
     "storybook-static/**",
   ]),
   // App code builds on the design system: the old hand-made UI kit is gone, and cn() lives in ds.

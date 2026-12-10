@@ -50,6 +50,27 @@
       "when": 1796796472859,
       "tag": "0007_videos",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796810000000,
+      "tag": "0008_talking_videos",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796840000000,
+      "tag": "0009_loras",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796850000000,
+      "tag": "0010_usage_media_kinds",
+      "breakpoints": true
     }
   ]
 }

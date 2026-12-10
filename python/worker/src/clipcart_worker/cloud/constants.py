@@ -1,12 +1,22 @@
-"""Every name and number of the M3 cloud worker (Modal app `clipcart-worker`). Stdlib only.
+"""Every name and number of the cloud worker (Modal app `clipcart-worker`). Stdlib only.
 
 This module is imported by the light Modal containers (wake, sweep), so it must not import
-clipcart_core, clipcart_worker.config or anything outside the standard library. T1 checks that the
-shared values equal clipcart_worker.config and the relations between the timings.
+clipcart_core, clipcart_worker.config or anything outside the standard library. T1 checks the relations
+between the timings.
+
+Stages are Modal ENVIRONMENTS: `dev` (development, the dev database) and `main` (production). The app, the
+Secret and the state Dict have the same names in both; only the Secret's values differ. The weights Volume
+lives once, in `main`, and both environments mount it read-only from there.
+
+Pools: one Modal function per kind of work, each with its own lock prefix (jobs.locked_by) and ledger kind:
+- gpu      `run_gpu`      L4  -> generate
+- analyze  `run_analyze`  CPU -> analyze_photos
+- media    `run_media`    CPU + ffmpeg -> generate_video (Ken Burns locally; ltx_modal calls the real-models app)
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Final
@@ -15,13 +25,17 @@ from typing import Final
 APP_NAME: Final[str] = "clipcart-worker"
 VOLUME_NAME: Final[str] = "clipcart-weights"
 WEIGHTS_MOUNT: Final[str] = "/weights"
-SECRET_NAME: Final[str] = "clipcart-dev"
+SECRET_NAME: Final[str] = "clipcart"  # one per Modal environment (dev / main), same keys, different values
+ENVIRONMENTS: Final[tuple[str, ...]] = ("dev", "main")  # main = production
+PROD_ENVIRONMENT: Final[str] = "main"
+WEIGHTS_ENVIRONMENT: Final[str] = "main"  # the Volume is stored once and mounted from here by both stages
+STAGE_OF_ENV: Final[dict[str, str]] = {"dev": "dev", "main": "prod"}  # Secret key CLIPCART_ENV
 STATE_DICT: Final[str] = "clipcart-worker-state"
 WAKE_LABEL: Final[str] = "clipcart-wake"
 WORKER_PREFIX: Final[str] = "modal:"  # jobs.locked_by of every Modal attempt starts with this
 LEDGER_KIND: Final[str] = "generate"  # usage_events.kind of every row the cloud worker writes
 PIPELINE: Final[str] = "modal"  # jobs.result.pipeline on terminal states
-GPU: Final[str] = "A10"
+GPU: Final[str] = "L4"  # the bench ran SDXL + InstantID + ControlNet in fp16 on it without offload
 
 # ------------------------------------------------------------------ GPU container (run_worker)
 CPU_REQUEST: Final[float] = 2.0
@@ -46,18 +60,96 @@ HEARTBEAT_GAP_MAX_S: Final[int] = JOB_SETUP_S + IMAGE_MAX_S  # 360: claim -> fir
 DRAIN_STOP_S: Final[int] = 1200  # no new claim after this many seconds of one call
 RUN_WORKER_TIMEOUT_S: Final[int] = DRAIN_STOP_S + JOB_MAX_S + 60  # 2520: a 4-image job claimed at DRAIN_STOP_S ends
 RUN_WORKER_MAX_CONTAINERS: Final[int] = 1  # never two GPU containers; extra wakes queue as inputs
-SCALEDOWN_WINDOW_S: Final[int] = 120
+SCALEDOWN_WINDOW_S: Final[int] = 60
 RETRIES: Final[int] = 0
 STALE_AFTER_S: Final[int] = 900  # a `modal:` job with no heartbeat for this long is dead (> HEARTBEAT_GAP_MAX_S)
 LINGER_S: Final[int] = 130  # wait for a retry due within this window (>= the 120 s max backoff)
 
+# ------------------------------------------------------------------ analyze pool (run_analyze, CPU only)
+ANALYZE_PREFIX: Final[str] = "modal-cpu:"  # never matched by LIKE 'modal:%' (the 6th character differs)
+ANALYZE_LEDGER_KIND: Final[str] = "analyze_photos"
+CPU_LABEL: Final[str] = "cpu"  # usage_events.gpu_type of a CPU-only container (the column is NOT NULL)
+ANALYZE_CPU: Final[float] = 2.0
+ANALYZE_MEMORY_MIB: Final[int] = 4096
+ANALYZE_JOB_MAX_S: Final[int] = 300  # clipcart_local.analyze: 240 s soft deadline, then a follow-up job
+ANALYZE_DRAIN_STOP_S: Final[int] = 600
+ANALYZE_TIMEOUT_S: Final[int] = ANALYZE_DRAIN_STOP_S + ANALYZE_JOB_MAX_S + 60  # 960
+ANALYZE_SCALEDOWN_S: Final[int] = 30
+ANALYZE_LINGER_S: Final[int] = LINGER_S
+
+
+# ------------------------------------------------------------------ media pool (run_media, CPU + ffmpeg)
+MEDIA_PREFIX: Final[str] = "modal-media:"
+MEDIA_LEDGER_KIND: Final[str] = "generate_video"  # needs migration 0010 (usage_events.kind widened)
+MEDIA_CPU: Final[float] = 2.0
+MEDIA_MEMORY_MIB: Final[int] = 4096
+MEDIA_JOB_MAX_S: Final[int] = 720  # the worker's 600 s video deadline + source, probe, poster, upload
+MEDIA_DRAIN_STOP_S: Final[int] = 900
+MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 1680
+MEDIA_SCALEDOWN_S: Final[int] = 30
+# A real-model engine (ltx_modal) runs on the `clipcart-real-models` app of the same environment. Its GPU time is
+# charged to the video job as its own ledger row at this container's price, plus one scaledown tail per call
+# (an upper bound: back-to-back calls share a warm container).
+REMOTE_ENGINES: Final[dict[str, dict[str, float | str]]] = {
+    # cap_s = clipcart_core.video.ltx_modal.REMOTE_CAP_S: the longest one remote call can take (startup + timeout)
+    "ltx_modal": {"gpu": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
+}
+VIDEO_ENGINE_DEFAULT: Final[str] = "kenburns"
+REAL_MODELS_APP: Final[str] = "clipcart-real-models"
+
+
+@dataclass(frozen=True)
+class Pool:
+    """One kind of cloud work: which job types it claims, its lock prefix, ledger kind and price inputs."""
+
+    name: str
+    function: str  # the Modal function that drains it
+    types: tuple[str, ...]
+    prefix: str  # jobs.locked_by starts with this (stale reset, requeue)
+    ledger_kind: str  # usage_events.kind
+    gpu: str | None  # Modal GPU type (pricing), None = CPU only
+    label: str  # usage_events.gpu_type, jobs.result.gpuType
+    cpu_request: float
+    cpu_limit: float
+    memory_mib: int
+    scaledown_s: int
+    drain_stop_s: int
+    timeout_s: int
+    job_max_s: int
+    linger_s: int
+
+
+GPU_POOL: Final[Pool] = Pool(
+    name="gpu", function="run_gpu", types=("generate",), prefix=WORKER_PREFIX, ledger_kind=LEDGER_KIND, gpu=GPU,
+    label=GPU, cpu_request=CPU_REQUEST, cpu_limit=CPU_LIMIT, memory_mib=MEMORY_MIB, scaledown_s=SCALEDOWN_WINDOW_S,
+    drain_stop_s=DRAIN_STOP_S, timeout_s=RUN_WORKER_TIMEOUT_S, job_max_s=JOB_MAX_S, linger_s=LINGER_S,
+)
+ANALYZE_POOL: Final[Pool] = Pool(
+    name="analyze", function="run_analyze", types=("analyze_photos",), prefix=ANALYZE_PREFIX,
+    ledger_kind=ANALYZE_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=ANALYZE_CPU, cpu_limit=ANALYZE_CPU,
+    memory_mib=ANALYZE_MEMORY_MIB, scaledown_s=ANALYZE_SCALEDOWN_S, drain_stop_s=ANALYZE_DRAIN_STOP_S,
+    timeout_s=ANALYZE_TIMEOUT_S, job_max_s=ANALYZE_JOB_MAX_S, linger_s=ANALYZE_LINGER_S,
+)
+MEDIA_POOL: Final[Pool] = Pool(
+    name="media", function="run_media", types=("generate_video",), prefix=MEDIA_PREFIX,
+    ledger_kind=MEDIA_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=MEDIA_CPU, cpu_limit=MEDIA_CPU,
+    memory_mib=MEDIA_MEMORY_MIB, scaledown_s=MEDIA_SCALEDOWN_S, drain_stop_s=MEDIA_DRAIN_STOP_S,
+    timeout_s=MEDIA_TIMEOUT_S, job_max_s=MEDIA_JOB_MAX_S, linger_s=LINGER_S,
+)
+POOLS: Final[tuple[Pool, ...]] = (GPU_POOL, ANALYZE_POOL, MEDIA_POOL)
+
 # ------------------------------------------------------------------ sweep and wake
-SWEEP_PERIOD_MIN: Final[int] = 30
+SWEEP_PERIOD_MIN: Final[int] = 30  # the safety net; the web wakes the pools after every enqueue
+SWEEP_PERIOD_MIN_BY_ENV: Final[dict[str, int]] = {"main": 30, "dev": 120}  # dev: fewer Neon wake-ups
+FETCH_CPU: Final[float] = 2.0
+FETCH_MEMORY_MIB: Final[int] = 4096
+FETCH_TIMEOUT_S: Final[int] = 1800
 QUEUE_TIMEOUT_MIN: Final[int] = 30  # a job still waiting this long past run_after is failed (TIMEOUT)
 SWEEP_TIMEOUT_S: Final[int] = 120
 WAKE_TIMEOUT_S: Final[int] = 30
 WAKE_MAX_INPUTS: Final[int] = 8
 WAKE_MAX_BODY_BYTES: Final[int] = 4096
+FAIL_OPEN_EVERY_S: Final[int] = 300  # a DB error spawns each pool at most once per this many seconds
 DB_CONNECT_TIMEOUT_S: Final[int] = 5
 LIGHT_CPU: Final[float] = 0.25
 LIGHT_MEMORY_MIB: Final[int] = 256
@@ -68,6 +160,31 @@ BREAKER_WEIGHTS_S: Final[int] = 21600  # after weights_missing (needs a human)
 BOOT_OVERHEAD_S: Final[int] = 15  # charged once per container (image pull, Python start)
 REFERENCE_CACHE: Final[int] = 8
 DEFAULT_DAILY_BUDGET_USD: Final[Decimal] = Decimal("1.00")
+DEFAULT_MONTHLY_BUDGET_USD: Final[Decimal] = Decimal("10.00")  # prod sets 16 in its Secret (workspace hard limit $29)
+HOUSEKEEP_CRON: Final[str] = "17 3 * * *"  # daily, 03:17 UTC: old pending uploads + orphan files of deleted users
+HOUSEKEEP_TIMEOUT_S: Final[int] = 900
+CONTROL_WORKER_ID: Final[str] = "modal:control"  # worker_heartbeats row: paused reason for the web badge
+
+# ------------------------------------------------------------------ M4 LoRA training (train_worker)
+LORA_VOLUME_NAME: Final[str] = "clipcart-loras"  # created by hand (free): `modal volume create clipcart-loras`
+LORA_MOUNT: Final[str] = "/loras"  # mounted on run_worker (read), train_worker (write) and sweep (GC)
+TRAIN_GPU: Final[str] = "A10"
+TRAIN_CPU_REQUEST: Final[float] = 2.0
+TRAIN_CPU_LIMIT: Final[float] = 4.0
+TRAIN_MEMORY_MIB: Final[int] = 16384
+TRAIN_MAX_SOFT_DEADLINE_S: Final[int] = 2000  # the largest preset soft deadline (clipcart_core.lora.presets)
+TRAIN_TIMEOUT_S: Final[int] = 2700  # >= max soft deadline + 300 (load, save, commit, finish); a hung run <= ~$1.08
+TRAIN_MAX_CONTAINERS: Final[int] = 1
+TRAIN_SCALEDOWN_S: Final[int] = 60  # one training per call: no reason to stay warm
+TRAIN_PREFIX: Final[str] = "modal-train:"  # jobs.locked_by of a training (NOT "modal:": the generate sweep skips it)
+TRAIN_HEARTBEAT_S: Final[int] = 60  # jobs.locked_at refresh while training
+TRAIN_STALE_AFTER_S: Final[int] = 900  # a training with no heartbeat for this long is dead
+TRAIN_QUEUE_TIMEOUT_MIN: Final[int] = 90  # a training still waiting this long is failed (TIMEOUT)
+TRAIN_PROGRESS_MIN_S: Final[int] = 5  # loras.step writes at most every 5 s
+TRAIN_LEDGER_KIND: Final[str] = "train_lora"  # usage_events.kind of a training row
+TRAIN_CLEANUP_S: Final[int] = 60  # = clipcart_core.lora.presets.TRAIN_CLEANUP_S
+# Reserve used when a loras row has no config.reserveUsd: the largest preset reserve (standard, worst rate).
+TRAIN_RESERVE_FALLBACK_USD: Final[Decimal] = Decimal("0.826763")
 
 # ------------------------------------------------------------------ pins (versions from python/local_gpu/uv.lock)
 LIGHT_PINS: Final[tuple[str, ...]] = ("psycopg==3.3.9", "psycopg-binary==3.3.9")

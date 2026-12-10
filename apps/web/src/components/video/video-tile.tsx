@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Mic, Play } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { cn } from "@/components/ds/_internal/cn";
@@ -9,7 +9,7 @@ import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import type { Video } from "@/lib/video-types";
 
 export type VideoTileProps = {
-  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName">>;
+  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName" | "kind">>;
   href?: string;
   className?: string;
   style?: CSSProperties;
@@ -26,6 +26,9 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
   const done = v.status === "succeeded" && !!v.video;
   const src = done ? v.video!.thumbnailUrl : v.source.thumbnailUrl;
   const state = active ? "loading" : v.status === "failed" ? "error" : src ? "ready" : "empty";
+  const talking = v.kind === "talking";
+  // A talking video's length is an estimate until it is made (the worker records the real one).
+  const length = talking && !done ? `~${v.durationS}s` : `${v.durationS}s`;
   return (
     <li className={cn("min-w-0", className)} style={style} data-testid="video-item" data-status={v.status} data-video-id={v.id}>
       <Link href={href} className="group block rounded-card focus-ring">
@@ -38,7 +41,16 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
           imgProps={{ loading: "lazy" }}
           className="ring-1 ring-line transition-[box-shadow,transform] duration-base ease-standard group-hover:-translate-y-0.5 group-hover:shadow-raised group-hover:ring-line-control"
           slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
-          topLeft={!done ? <StatusBadge status={v.status} config={GENERATION_STATUS} /> : undefined}
+          topLeft={
+            !done ? (
+              // The same glass as the duration badge: the tone's muted text over a thumbnail failed axe color-contrast.
+              <StatusBadge status={v.status} config={GENERATION_STATUS} className={glass} />
+            ) : talking ? (
+              <Badge className={glass} icon={Mic} aria-hidden testId="video-talking-badge">
+                Talking
+              </Badge>
+            ) : undefined
+          }
           topRight={
             done ? (
               <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white">
@@ -48,12 +60,13 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
           }
           bottomRight={
             <Badge className={`${glass} font-mono tabular-nums`} testId="video-duration">
-              {v.durationS}s
+              {length}
             </Badge>
           }
         />
         <div className="mt-2 min-w-0 px-0.5">
-          <p className="truncate text-sm text-fg" title={v.prompt} data-testid="video-prompt">
+          <p className="truncate text-sm text-fg" title={v.prompt} dir="auto" data-testid="video-prompt">
+            {talking && <span className="sr-only">Talking video: </span>}
             {v.prompt}
           </p>
           <p className="truncate text-caption text-muted">

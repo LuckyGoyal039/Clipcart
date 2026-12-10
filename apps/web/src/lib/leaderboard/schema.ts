@@ -5,6 +5,7 @@
  * (or one that is not the `public` variant, or a smoke run) is refused.
  */
 import { z } from "zod";
+import { GATE_MAX_TAU_CI_WIDTH } from "./gate";
 
 /**
  * A number in [lo, hi] or null. NaN and Infinity are refused by zod, and so is any value outside
@@ -84,11 +85,7 @@ export const methodRowSchema = z.object({
 });
 export type MethodRow = z.infer<typeof methodRowSchema>;
 
-/**
- * The calibration gate's limit on the width of tau's 95 % interval (python calibrate.MAX_TAU_CI_WIDTH).
- * A constant here, never read from the summary, so a summary cannot move the bar it is judged by.
- */
-export const GATE_MAX_TAU_CI_WIDTH = 0.08;
+export { GATE_MAX_TAU_CI_WIDTH };
 /** Interval ends are rounded to 4 decimals by the bench: two roundings of 0.00005 each, with room. */
 const WIDTH_SLACK = 0.0005;
 

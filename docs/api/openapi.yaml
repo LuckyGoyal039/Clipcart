@@ -200,10 +200,14 @@ paths:
   /api/v1/worker-status:
     get:
       tags: [system]
-      summary: Is a GPU worker running? (the app shell badge polls this every 60 s)
+      summary: The cloud GPU badge (the app shell polls this every 60 s)
       description: |
-        Local mode: from worker_heartbeats rows of local workers that run generate jobs, seen in the last 120 s
-        (memoized 15 s per server). Modal mode: always on_demand. Any database error reads as offline.
+        Modal mode (the default): the capacity gate first (`paused_owner`, `unavailable`, `paused_budget`, the
+        same rules as `Me.capacity`), then the freshest heartbeat of a Modal GPU container seen in the last 120 s
+        (`starting`, `busy`, `warm`); with none, `on_demand` (a cloud GPU starts when an image is queued, about
+        1-2 minutes). Memoized 15 s per server; a database error reads as on_demand.
+        Local mode (being retired): from worker_heartbeats rows of local workers that run generate jobs
+        (`online`, `busy`, `starting`, `paused`, `offline`).
       responses:
         '200':
           description: OK (Cache-Control private, max-age=15)
@@ -512,7 +516,13 @@ paths:
     post:
       tags: [loras]
       summary: Start LoRA training
-      description: Needs at least 10 accepted photos. Takes roughly 20-40 minutes (estimate).
+      description: |
+        Needs at least 10 accepted photos, of which at least 8 are not held out (holdouts are never trained on;
+        at most 20 photos are used). 503 `TRAINING_DISABLED` while LoRA training is switched off (it needs the
+        paid cloud GPU). A replay with the same Idempotency-Key answers 200 with the first LoRA.
+        Presets (A10 estimates until the first paid run): `quick` 400 steps at 768 px, about 10 min, about
+        $0.20 (reserves $0.51 of the daily budget); `standard` 800 steps at 1024 px, about 27 min, about $0.55
+        (reserves $0.83). The trained file stays on the cloud GPU's storage and is never returned.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -530,6 +540,11 @@ paths:
                   default: standard
                   description: quick = fewer steps for testing; standard = normal quality.
       responses:
+        '200':
+          description: Idempotent replay (same Idempotency-Key within 24 h); the first LoRA.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lora' }
         '202':
           description: Training queued. Poll the LoRA.
           headers:
@@ -725,11 +740,16 @@ paths:
       description: |
         Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then `VIDEO_DISABLED`), request body,
         Idempotency-Key replay, source owned (404 for another user's image or photo) and ready (a photo must be
-        `accepted`: 409 `SOURCE_NOT_READY`), lazy expiry. Then, inside one transaction holding a per-user lock:
+        `accepted`: 409 `SOURCE_NOT_READY`), the end frame if any (owned 404, ready 409, same character 422),
+        lazy expiry. Before the source lookups, `camera`, `endFrame`, `durationS` and `aspect` are checked against
+        `GET /api/v1/videos/capabilities` (422 "Not supported by the current video engine" per field; intensity is
+        never refused). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again, active cap (`USER_QUEUE_LIMIT`: 2 videos queued or running), daily cap
         (`USER_DAILY_LIMIT`: 10 queued, running or succeeded videos per UTC day; failed and canceled ones do not
-        count). There is no global budget check for videos: the local placeholder costs nothing (a paid or cloud
-        engine must add one). The video and its job are inserted; the local worker picks the job up.
+        count), then the cloud gate with a reserve: today's and this month's spend plus `VIDEO_RESERVE_USD`
+        (default 0.10) must stay under the budgets (`GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`), and the
+        owner must not have paused the service (503 `SERVICE_PAUSED`). The video and its job are inserted and the
+        Modal cloud worker is woken (media pool); a video still queued after 60 s is woken again on a poll.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -753,6 +773,77 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
+          description: The photo (or the end frame photo) has not passed the face check (`SOURCE_NOT_READY`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/capabilities:
+    get:
+      tags: [videos]
+      summary: What the video engine can make right now (V3)
+      description: |
+        The intersection over the live local video workers' published capabilities (heartbeat `info.videoEngine`);
+        a worker that publishes none (pre-V3) counts as the five motions without intensity or end frame. With no
+        video worker online, the placeholder's full set (`source: default`). The animate form greys out the rest
+        and `POST /api/v1/videos` refuses it (422 per field). Memoized 15 s on the server; `Cache-Control: no-store`.
+        Never exposes host names or worker ids.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoCapabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/videos/talking:
+    post:
+      tags: [videos]
+      summary: Make an image talk (queues a generate_talking job) - V4
+      description: |
+        A still image speaks a script. Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then
+        `VIDEO_DISABLED`, then `TALKING_DISABLED`; `TALKING_ENABLED` unset means off), request body, then the same
+        steps as `POST /api/v1/videos`: Idempotency-Key replay (one key space with animate: a replay returns the
+        original video, whatever its kind), source owned (404) and ready (409 `SOURCE_NOT_READY`), lazy expiry, and
+        the caps, which animate and talking videos share (2 queued or running, 10 per UTC day). The video row has
+        `kind: talking`, the script in `prompt`, motion `auto` and an estimated `durationS` (code points / 14,
+        1-60); the worker records the real length when it is done.
+
+        Script rules (422, the same in the form and in the worker): 1-500 code points; no control characters (C0
+        other than newline and tab, DEL, C1) or lone surrogates; not whitespace only; no bidi embedding, override
+        or isolate controls; at least one letter or digit; and, for now, English only: a letter or digit outside
+        the Latin range is refused with "English only for now with this voice". Markup is data: `<`, `>` and `&`
+        are stored and returned exactly as typed and never interpreted by the voice.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTalkingVideoRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original video (of either kind).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '202':
+          description: Queued. Poll `GET /api/v1/videos/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
           description: The photo has not passed the face check (`SOURCE_NOT_READY`).
           content:
             application/problem+json:
@@ -760,7 +851,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/LimitReached' }
         '503':
-          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`).
+          description: Switched off (`GENERATION_DISABLED`, `VIDEO_DISABLED` or `TALKING_DISABLED`).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -958,7 +1049,16 @@ components:
     LimitReached:
       description: |
         A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
-        `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`. Includes `Retry-After` when known.
+        `GLOBAL_DAILY_BUDGET`, `GLOBAL_MONTHLY_BUDGET`, `CHARACTER_LIMIT`, `USER_DAILY_LORA_LIMIT`. Includes
+        `Retry-After` when known.
+        The two GLOBAL_* codes are the cloud budget (every user's spend together): today's resets at 00:00 UTC,
+        this month's on the 1st at 00:00 UTC; both carry `resetsAt` (ISO time) and match `Me.capacity`.
+        `USER_DAILY_LORA_LIMIT` is 2 LoRA trainings per UTC day per user (every training started today counts,
+        whatever happened to it, also after its character was deleted). For LoRA training `USER_QUEUE_LIMIT`
+        means the user already has one training queued or running. `GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`
+        on a training means today's / this month's spend plus the worst-case reserve of every queued or running
+        training plus this preset's reserve would reach that budget. On a video: spend plus one video reserve per
+        video queued or running (plus this one) plus the trainings' reserves.
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
@@ -977,7 +1077,11 @@ components:
             detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
-      description: Generation switched off by the kill switch (`GENERATION_DISABLED`) or a dependency is down.
+      description: |
+        Generation switched off by the kill switch (`GENERATION_DISABLED`), LoRA training not switched on in
+        this deployment (`TRAINING_DISABLED`: it needs the paid cloud GPU), or the cloud worker cannot take work:
+        `SERVICE_PAUSED` with `reason` = `paused_owner` (the owner paused it; Retry-After 3600) or `unavailable`
+        (the cloud GPU failed to start; Retry-After 900). A dependency may also be down.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -988,7 +1092,9 @@ components:
       required: [mode, state, lastSeenAt]
       properties:
         mode: { type: string, enum: [local, modal] }
-        state: { type: string, enum: [online, busy, starting, paused, offline, on_demand] }
+        state:
+          type: string
+          enum: [online, busy, starting, paused, offline, on_demand, warm, paused_budget, paused_owner, unavailable]
         lastSeenAt: { type: [string, 'null'], format: date-time }
     DeleteAccountResponse:
       type: object
@@ -1037,7 +1143,10 @@ components:
       enum: [prompt_only, instantid, lora, lora_instantid]
       description: |
         Available now: `prompt_only` (plain SDXL, no face lock; still scored against the reference) and
-        `instantid`. `lora` and `lora_instantid` return 422 until LoRA training ships.
+        `instantid`. `lora` (the character's trained LoRA on plain SDXL) and `lora_instantid` (LoRA +
+        InstantID): 422 while LoRA training is switched off in this deployment (`Me.features.loraTraining`
+        false); when it is on, 409 `LORA_NOT_READY` until the character has a ready LoRA (the latest ready one
+        is used, `readiness.readyLoraId`). `settings.loraStrength` sets the LoRA weight.
     GenerationStatus:
       type: string
       enum: [queued, running, succeeded, failed, canceled]
@@ -1052,7 +1161,7 @@ components:
 
     Me:
       type: object
-      required: [id, name, email, generationEnabled, usageToday, limits]
+      required: [id, name, email, generationEnabled, usageToday, limits, capacity]
       properties:
         id: { type: string }
         name: { type: string }
@@ -1067,7 +1176,9 @@ components:
             images:
               type: integer
               description: Sum of numImages over today's (UTC) queued, running and succeeded generations.
-            loraTrainings: { type: integer }
+            loraTrainings:
+              type: integer
+              description: LoRA trainings started today (UTC), in any state, also of deleted characters.
             costUsd: { $ref: '#/components/schemas/Money' }
         limits:
           type: object
@@ -1079,6 +1190,25 @@ components:
             loraTrainingsPerDay: { type: integer, example: 2 }
             characters: { type: integer, example: 5 }
             queuedJobs: { type: integer, example: 3 }
+        features:
+          type: object
+          properties:
+            loraTraining:
+              type: boolean
+              description: false until the paid cloud GPU is switched on (then LoRA POSTs answer 503).
+        capacity: { $ref: '#/components/schemas/Capacity' }
+
+    Capacity:
+      type: object
+      description: |
+        Can new cloud work start now? The same gate POST /generations checks (memoized 10 s here), so the UI can
+        disable Generate before the form is filled.
+      required: [state, budget, resetsAt, message]
+      properties:
+        state: { type: string, enum: [ok, paused_budget, paused_owner, unavailable] }
+        budget: { type: [string, 'null'], enum: [daily, monthly, null], description: Which budget is used up. }
+        resetsAt: { type: [string, 'null'], format: date-time, description: When a used-up budget opens again. }
+        message: { type: [string, 'null'], description: One plain sentence for the UI (null when ok). }
 
     ModelCatalog:
       type: object
@@ -1253,6 +1383,10 @@ components:
         step: { type: [integer, 'null'], example: 600 }
         totalSteps: { type: [integer, 'null'], example: 1500 }
         photoCount: { type: integer, description: How many photos it was trained on. }
+        triggerWord:
+          type: string
+          example: ohwx
+          description: The word that names the person in the LoRA (added to the prompt by the worker).
         trainSeconds: { type: [integer, 'null'] }
         costUsd: { oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }] }
         error: { $ref: '#/components/schemas/JobError' }
@@ -1391,11 +1525,48 @@ components:
       description: The same values as GenerationStatus.
     VideoStage:
       type: string
-      enum: [queued, preparing, loading_model, rendering, uploading, done]
+      enum: [queued, preparing, speaking, loading_model, rendering, uploading, done]
+      description: '`speaking` (making the voice) belongs to talking videos only.'
+    VideoKind:
+      type: string
+      enum: [animate, talking]
+      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4).'
+    VoiceId:
+      type: string
+      enum: [en_us_female, en_us_male]
+      description: An engine-neutral voice slot (each voice engine maps it to its own voice).
     VideoMotion:
       type: string
       enum: [auto, zoom_in, zoom_out, pan_left, pan_right]
       description: A camera move. `auto` lets the engine choose (the placeholder zooms in).
+    VideoCamera:
+      type: string
+      enum: [auto, zoom_in, zoom_out, pan_left, pan_right, static, slow_push, dolly_in, dolly_out, crash_zoom, whip_pan,
+             tilt_up, tilt_down, crane_up, crane_down, orbit_left, orbit_right, handheld]
+      description: |
+        A camera preset (V3). The first five are the V2 motions. `videos.motion` stores the nearest legacy motion:
+        static, tilt_up, tilt_down and handheld -> auto; slow_push, dolly_in, crash_zoom, crane_down -> zoom_in;
+        dolly_out, crane_up -> zoom_out; orbit_left -> pan_left; whip_pan, orbit_right -> pan_right.
+    VideoIntensity:
+      type: integer
+      minimum: 0
+      maximum: 100
+      default: 50
+      description: How strong the camera move is. 0 = no move; 50 = the V2 strength; ignored by `static`.
+    VideoCapabilities:
+      type: object
+      required: [engine, source, cameras, intensity, endFrame, durations, aspects]
+      properties:
+        engine: { type: [string, 'null'], example: kenburns@2, description: The engine label(s) counted; null with source default. }
+        source: { type: string, enum: [worker, default] }
+        cameras:
+          type: array
+          items: { $ref: '#/components/schemas/VideoCamera' }
+          description: In VideoCamera order; always includes auto.
+        intensity: { type: boolean, description: false = intensity is ignored (renders at 50). }
+        endFrame: { type: boolean }
+        durations: { type: array, items: { type: integer } }
+        aspects: { type: array, items: { $ref: '#/components/schemas/VideoAspect' } }
     VideoAspect:
       type: string
       enum: [source, landscape, portrait, square]
@@ -1426,12 +1597,55 @@ components:
           maxLength: 500
           description: Code points; no control characters, not whitespace only. The placeholder ignores it.
         durationS: { type: integer, enum: [3, 4, 5], default: 4 }
-        motion: { allOf: [{ $ref: '#/components/schemas/VideoMotion' }], default: auto }
+        camera:
+          allOf: [{ $ref: '#/components/schemas/VideoCamera' }]
+          default: auto
+          description: V3. Send `camera` or `motion`, not both (422 on `motion`).
+        motion:
+          allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
+          deprecated: true
+          description: The V2 name; still accepted and read as the same camera.
+        intensity: { $ref: '#/components/schemas/VideoIntensity' }
+        aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
+        seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        endFrame:
+          description: |
+            V3, optional. The image the clip ends on (the same union as `source`): another generated image or
+            accepted photo of the SAME character. The camera moves on the start image, then a crossfade blends
+            into the end image, held for 0.5 s. Not the start image (422 `endFrame`); another user's or a missing
+            image is 404; a photo that has not passed the face check is 409 `SOURCE_NOT_READY`; another character
+            of yours is 422 `endFrame`. Counts as one video for the caps.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [kind, imageId]
+              properties:
+                kind: { type: string, enum: [generation_image] }
+                imageId: { type: string, format: uuid }
+            - type: object
+              additionalProperties: false
+              required: [kind, photoId]
+              properties:
+                kind: { type: string, enum: [character_photo] }
+                photoId: { type: string, format: uuid }
+    CreateTalkingVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [source, script, voice]
+      properties:
+        source: { $ref: '#/components/schemas/CreateVideoRequest/properties/source' }
+        script:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Code points; the script rules are in the operation description. Stored as the video's `prompt`.
+        voice: { $ref: '#/components/schemas/VoiceId' }
         aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
     Video:
       type: object
-      required: [id, characterId, source, prompt, durationS, motion, aspect, seed, status, stage, progress, video, error, createdAt]
+      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, error, createdAt]
       properties:
         id: { type: string, format: uuid }
         characterId: { type: string, format: uuid }
@@ -1445,9 +1659,26 @@ components:
             imageId: { type: [string, 'null'], format: uuid }
             photoId: { type: [string, 'null'], format: uuid }
             thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
-        prompt: { type: string }
-        durationS: { type: integer }
-        motion: { $ref: '#/components/schemas/VideoMotion' }
+        kind: { $ref: '#/components/schemas/VideoKind' }
+        prompt: { type: string, description: 'The text the clip was made from: the animate prompt, or the talking script.' }
+        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up.' }
+        motion:
+          allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
+          description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
+        camera:
+          allOf: [{ $ref: '#/components/schemas/VideoCamera' }]
+          description: V3 camera preset (a V2 video reads its motion).
+        intensity: { type: integer, minimum: 0, maximum: 100, description: 'V3; a V2 video reads 50.' }
+        endFrame:
+          type: [object, 'null']
+          description: V3. null when the video has no end frame. Its ids and thumbnail read null once that image or photo was deleted.
+          required: [kind, generationId, imageId, photoId, thumbnailUrl]
+          properties:
+            kind: { type: string, enum: [generation_image, character_photo] }
+            generationId: { type: [string, 'null'], format: uuid }
+            imageId: { type: [string, 'null'], format: uuid }
+            photoId: { type: [string, 'null'], format: uuid }
+            thumbnailUrl: { type: [string, 'null'], format: uri }
         aspect: { $ref: '#/components/schemas/VideoAspect' }
         seed: { type: integer, format: int64 }
         status: { $ref: '#/components/schemas/VideoStatus' }
@@ -1467,7 +1698,16 @@ components:
             durationMs: { type: [integer, 'null'] }
             sizeBytes: { type: [integer, 'null'], maximum: 52428800 }
             contentType: { type: string, enum: [video/mp4] }
-        engine: { type: [string, 'null'], example: kenburns@1 }
+        engine: { type: [string, 'null'], example: kenburns@2, description: The animator (talking videos too, e.g. audiopulse@1). }
+        talking:
+          type: [object, 'null']
+          description: Talking videos only (null for animate).
+          required: [voice, voiceLabel, audioDurationMs, ttsEngine]
+          properties:
+            voice: { $ref: '#/components/schemas/VoiceId' }
+            voiceLabel: { type: string, example: Female }
+            audioDurationMs: { type: [integer, 'null'], maximum: 60000 }
+            ttsEngine: { type: [string, 'null'], example: tones@1 }
         timings:
           type: object
           properties:
@@ -1478,10 +1718,12 @@ components:
         error:
           $ref: '#/components/schemas/JobError'
           description: |
-            Set when failed. Video codes: SOURCE_MISSING (the image or photo was deleted first, final),
-            VALIDATION_FAILED (source_unreadable / source_too_large / source_too_small), ENGINE_UNAVAILABLE,
+            Set when failed. Video codes: SOURCE_MISSING (the image or photo, or the end frame, was deleted first,
+            final), VALIDATION_FAILED (source_unreadable / source_too_large / source_too_small, the same for the end
+            image, unsupported_setting when the worker's engine cannot make it, invalid_payload), ENGINE_UNAVAILABLE,
             TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
-            GPU_OUT_OF_MEMORY, INTERNAL.
+            GPU_OUT_OF_MEMORY, INTERNAL. Talking only (all final): NO_SPEECH (the voice made no sound),
+            SCRIPT_TOO_LONG (over 60 s of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
@@ -1493,8 +1735,10 @@ components:
           type: string
           example: GPU_OUT_OF_MEMORY
           description: |
-            NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, GPU_OUT_OF_MEMORY, TIMEOUT,
-            WORKER_CRASHED, STORAGE_ERROR, INTERNAL.
+            NO_FACE_IN_REFERENCE, LORA_FILE_MISSING, NOT_ENOUGH_PHOTOS, GPU_OUT_OF_MEMORY, TIMEOUT,
+            WORKER_CRASHED, STORAGE_ERROR, INTERNAL. A LoRA training can end with NOT_ENOUGH_PHOTOS (its
+            photos were deleted before it started), GPU_OUT_OF_MEMORY, TIMEOUT, WORKER_CRASHED or INTERNAL;
+            a LoRA generation can end with LORA_FILE_MISSING (the trained file is gone: train again).
         message: { type: string, description: Safe to show to the user. No stack traces. }
         retryable: { type: boolean }
 

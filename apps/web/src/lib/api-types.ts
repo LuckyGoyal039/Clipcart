@@ -30,6 +30,9 @@ export type Me = {
   generationEnabled: boolean;
   usageToday: { images: number; loraTrainings: number; costUsd: string };
   limits: { imagesPerDay: number; loraTrainingsPerDay: number; characters: number; queuedJobs: number };
+  capacity: Capacity;
+  /** loraTraining: false until the paid cloud GPU is switched on (LORA_ENABLED). */
+  features: { loraTraining: boolean };
 };
 
 export type Character = {
@@ -86,6 +89,29 @@ export type Photo = {
   height: number | null;
   createdAt: string;
 };
+
+export type LoraStatus = "queued" | "training" | "ready" | "failed" | "canceled";
+
+export type Lora = {
+  id: string;
+  characterId: string;
+  baseModel: "sdxl";
+  preset: "quick" | "standard";
+  status: LoraStatus;
+  progress: number;
+  step: number | null;
+  totalSteps: number | null;
+  photoCount: number;
+  triggerWord: string;
+  trainSeconds: number | null;
+  costUsd: string | null;
+  error: { code: string; message: string; retryable: boolean } | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+};
+
+export const TERMINAL_LORA_STATUSES: LoraStatus[] = ["ready", "failed", "canceled"];
 
 export type UploadTicket = {
   photoId: string;
@@ -170,8 +196,29 @@ export const IDENTITY_THRESHOLD = 0.4;
 /** GET /api/v1/worker-status */
 export type WorkerStatus = {
   mode: "local" | "modal";
-  state: "online" | "busy" | "starting" | "paused" | "offline" | "on_demand";
+  state:
+    | "online"
+    | "busy"
+    | "starting"
+    | "paused"
+    | "offline"
+    | "on_demand"
+    | "warm"
+    | "paused_budget"
+    | "paused_owner"
+    | "unavailable";
   lastSeenAt: string | null;
+};
+
+/** Can new cloud work start now? (GET /api/v1/me `capacity`; the same gate as POST /generations.) */
+export type Capacity = {
+  state: "ok" | "paused_budget" | "paused_owner" | "unavailable";
+  /** Which budget is used up (paused_budget only). */
+  budget: "daily" | "monthly" | null;
+  /** When it opens again by itself (paused_budget only), ISO time. */
+  resetsAt: string | null;
+  /** One plain sentence for the UI (null when ok). */
+  message: string | null;
 };
 
 /** DELETE /api/v1/account (200) */

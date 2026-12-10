@@ -4,7 +4,7 @@
  * The Python GPU worker reads and writes generations, generation_images, jobs and
  * character_photos (and, since V2, videos) with raw SQL, so column names and CHECK constraints are
  * part of a contract.
- * loras is not created yet; generations.lora_id has no FK until loras exists.
+ * loras (M4) is created by migration 0009_loras.
  * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
  */
 import { sql } from "drizzle-orm";
@@ -22,8 +22,10 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   vector,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -216,7 +218,7 @@ export const generations = pgTable(
     characterId: uuid("character_id")
       .notNull()
       .references(() => characters.id, { onDelete: "cascade" }),
-    loraId: uuid("lora_id"), // FK to loras(id) ON DELETE SET NULL once loras exists
+    loraId: uuid("lora_id").references((): AnyPgColumn => loras.id, { onDelete: "set null" }),
     baseModel: text("base_model").notNull(),
     faceMethod: text("face_method", { enum: FACE_METHODS }).notNull(),
     prompt: text("prompt").notNull(),
@@ -245,6 +247,7 @@ export const generations = pgTable(
     unique("generations_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
     index("generations_user_idx").on(t.userId, t.createdAt.desc()),
     index("generations_char_idx").on(t.characterId, t.createdAt.desc()),
+    index("generations_lora_idx").on(t.loraId),
     check(
       "generations_face_method_check",
       sql`${t.faceMethod} IN ('prompt_only','instantid','lora','lora_instantid')`,
@@ -294,9 +297,75 @@ export const VIDEO_STATUSES = GENERATION_STATUSES;
 export const VIDEO_SOURCE_KINDS = ["generation_image", "character_photo"] as const;
 /** snake_case enums (D15). */
 export const VIDEO_MOTIONS = ["auto", "zoom_in", "zoom_out", "pan_left", "pan_right"] as const;
+/**
+ * Camera presets (V3), stored in videos.settings.camera. The five legacy motions come first in the same order;
+ * videos.motion always holds the mapped legacy value (VIDEO_CAMERA_MOTION), so the 0007 CHECK is unchanged.
+ */
+export const VIDEO_CAMERAS = [
+  "auto",
+  "zoom_in",
+  "zoom_out",
+  "pan_left",
+  "pan_right",
+  "static",
+  "slow_push",
+  "dolly_in",
+  "dolly_out",
+  "crash_zoom",
+  "whip_pan",
+  "tilt_up",
+  "tilt_down",
+  "crane_up",
+  "crane_down",
+  "orbit_left",
+  "orbit_right",
+  "handheld",
+] as const;
+export const VIDEO_CAMERA_MOTION = {
+  auto: "auto",
+  zoom_in: "zoom_in",
+  zoom_out: "zoom_out",
+  pan_left: "pan_left",
+  pan_right: "pan_right",
+  static: "auto",
+  slow_push: "zoom_in",
+  dolly_in: "zoom_in",
+  dolly_out: "zoom_out",
+  crash_zoom: "zoom_in",
+  whip_pan: "pan_right",
+  tilt_up: "auto",
+  tilt_down: "auto",
+  crane_up: "zoom_out",
+  crane_down: "zoom_in",
+  orbit_left: "pan_left",
+  orbit_right: "pan_right",
+  handheld: "auto",
+} as const satisfies Record<(typeof VIDEO_CAMERAS)[number], (typeof VIDEO_MOTIONS)[number]>;
+/** Camera intensity, 0 = no camera move; 50 = the V2 amplitudes exactly. */
+export const VIDEO_INTENSITY = { min: 0, max: 100, default: 50 } as const;
+/**
+ * videos.settings (V3, written only by the server; ids only, never a storage key). V2 rows hold {}: camera =
+ * motion, intensity 50, no end frame. Unknown extra keys are kept for future engines.
+ */
+export type VideoSettingsJson = {
+  v?: number;
+  camera?: string;
+  intensity?: number;
+  end?: { kind: "generation_image"; imageId: string; generationId: string } | { kind: "character_photo"; photoId: string };
+  [key: string]: unknown;
+};
 export const VIDEO_ASPECTS = ["source", "landscape", "portrait", "square"] as const;
 /** Largest mp4 the worker may upload (bytes); the same as clipcart_core.video.api.MAX_VIDEO_BYTES. */
 export const MAX_VIDEO_BYTES = 52_428_800;
+/**
+ * V4: a video is an `animate` clip (V2) or a `talking` clip (a script spoken over the image). A talking row keeps
+ * its script in `prompt` (1-500 code points, the same CHECK), stores motion 'auto', and adds voice,
+ * audio_duration_ms and tts_engine (`engine` keeps the animator, e.g. audiopulse@1). Voice ids are checked for
+ * format only; the catalogue (src/lib/voices.ts) is enforced by the API and the worker.
+ */
+export const VIDEO_KINDS = ["animate", "talking"] as const;
+/** Longest talking clip (seconds); clipcart_core.talking.api.MAX_AUDIO_MS / 1000. */
+export const MAX_TALKING_S = 60;
 
 export const videos = pgTable(
   "videos",
@@ -321,7 +390,7 @@ export const videos = pgTable(
     motion: text("motion", { enum: VIDEO_MOTIONS }).notNull(),
     aspect: text("aspect", { enum: VIDEO_ASPECTS }).notNull(),
     seed: bigint("seed", { mode: "number" }).notNull(),
-    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    settings: jsonb("settings").$type<VideoSettingsJson>().notNull().default(sql`'{}'::jsonb`),
     status: text("status", { enum: VIDEO_STATUSES }).notNull().default("queued"),
     stage: text("stage").notNull().default("queued"),
     progress: smallint("progress").notNull().default(0),
@@ -345,6 +414,10 @@ export const videos = pgTable(
     startedAt: tz("started_at"),
     completedAt: tz("completed_at"),
     updatedAt: updatedAt(),
+    kind: text("kind", { enum: VIDEO_KINDS }).notNull().default("animate"),
+    voice: text("voice"),
+    audioDurationMs: integer("audio_duration_ms"),
+    ttsEngine: text("tts_engine"),
   },
   (t) => [
     unique("videos_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
@@ -359,7 +432,17 @@ export const videos = pgTable(
       sql`(${t.sourceKind} = 'generation_image' AND ${t.sourcePhotoId} IS NULL) OR (${t.sourceKind} = 'character_photo' AND ${t.sourceImageId} IS NULL AND ${t.sourceGenerationId} IS NULL)`,
     ),
     check("videos_prompt_check", sql`char_length(${t.prompt}) BETWEEN 1 AND 500`),
-    check("videos_duration_s_check", sql`${t.durationS} BETWEEN 1 AND 10`),
+    check(
+      "videos_duration_s_check",
+      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 60)`,
+    ),
+    check("videos_kind_check", sql`${t.kind} IN ('animate','talking')`),
+    check("videos_voice_check", sql`${t.voice} IS NULL OR ${t.voice} ~ '^[a-z][a-z0-9_]{0,39}$'`),
+    check("videos_audio_duration_ms_check", sql`${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} BETWEEN 1 AND 60000`),
+    check(
+      "videos_kind_fields_check",
+      sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL)`,
+    ),
     check("videos_motion_check", sql`${t.motion} IN ('auto','zoom_in','zoom_out','pan_left','pan_right')`),
     check("videos_aspect_check", sql`${t.aspect} IN ('source','landscape','portrait','square')`),
     check(
@@ -375,7 +458,12 @@ export const videos = pgTable(
   ],
 );
 
-export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video"] as const;
+export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video", "generate_talking"] as const;
+// V4: the job types whose payload is {videoId, characterId} and whose subject is a `videos` row. Cancel, lazy
+// expiry, queue position and character delete treat them alike.
+export const VIDEO_JOB_TYPES = ["generate_video", "generate_talking"] as const;
+/** `('generate_video','generate_talking')` for raw SQL. Built from the constants above, never from input. */
+export const VIDEO_JOB_TYPES_SQL = `(${VIDEO_JOB_TYPES.map((t) => `'${t}'`).join(",")})`;
 export const JOB_STATUSES = ["waiting", "running", "done", "failed"] as const;
 
 export const jobs = pgTable(
@@ -400,9 +488,13 @@ export const jobs = pgTable(
   (t) => [
     index("jobs_waiting_idx").on(t.runAfter).where(sql`status = 'waiting'`),
     index("jobs_running_idx").on(t.lockedAt).where(sql`status = 'running'`),
+    // The per-user LoRA trainings-per-day count reads jobs (it survives character deletion).
+    index("jobs_train_user_day_idx")
+      .on(sql`(${t.payload}->>'userId')`, t.createdAt)
+      .where(sql`type = 'train_lora'`),
     check(
       "jobs_type_check",
-      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video')`,
+      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video','generate_talking')`,
     ),
     check("jobs_status_check", sql`${t.status} IN ('waiting','running','done','failed')`),
   ],
@@ -425,8 +517,77 @@ export const usageEvents = pgTable(
     index("usage_events_user_idx").on(t.userId, t.createdAt),
     check(
       "usage_events_kind_check",
-      sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench')`,
+      sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench','generate_video','generate_talking')`,
     ),
+  ],
+);
+
+// ------------------------------------------------------------------ M4 LoRA
+export const LORA_STATUSES = ["queued", "training", "ready", "failed", "canceled"] as const;
+export const LORA_PRESETS = ["quick", "standard"] as const;
+
+/** loras.config (camelCase): the training config the worker reads, plus what the POST reserved. */
+export type LoraConfigJson = {
+  preset: string;
+  steps: number;
+  resolution: number;
+  rank: number;
+  alpha: number;
+  learningRate: number;
+  warmupSteps: number;
+  seed: number;
+  triggerWord: string;
+  softDeadlineS: number;
+  baseModel: string;
+  reserveUsd: string;
+};
+
+/**
+ * One trained (or training) LoRA of a character. The file lives on the Modal Volume `clipcart-loras` at
+ * `volume_path` and is never served; the Python worker (cloud/train_sql.py) moves status
+ * queued -> training -> ready | failed and writes step, volume_path, train_seconds and cost_usd.
+ */
+export const loras = pgTable(
+  "loras",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    baseModel: text("base_model").notNull(),
+    preset: text("preset", { enum: LORA_PRESETS }).notNull(),
+    status: text("status", { enum: LORA_STATUSES }).notNull().default("queued"),
+    triggerWord: text("trigger_word").notNull(),
+    config: jsonb("config").$type<LoraConfigJson>().notNull(),
+    photoIds: uuid("photo_ids").array().notNull(),
+    step: integer("step"),
+    totalSteps: integer("total_steps"),
+    volumePath: text("volume_path"),
+    trainSeconds: integer("train_seconds"),
+    costUsd: numeric("cost_usd", { precision: 10, scale: 4 }),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+    startedAt: tz("started_at"),
+    completedAt: tz("completed_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("loras_character_id_idempotency_key_key").on(t.characterId, t.idempotencyKey),
+    index("loras_char_idx").on(t.characterId, t.createdAt.desc()),
+    // At most one queued or training LoRA per character (a second POST gets 409 TRAINING_IN_PROGRESS).
+    uniqueIndex("loras_one_active_idx").on(t.characterId).where(sql`status IN ('queued','training')`),
+    check("loras_preset_check", sql`${t.preset} IN ('quick','standard')`),
+    check("loras_status_check", sql`${t.status} IN ('queued','training','ready','failed','canceled')`),
+    check("loras_trigger_word_check", sql`${t.triggerWord} ~ '^[a-z]{3,12}$'`),
+    check("loras_total_steps_check", sql`${t.totalSteps} IS NULL OR ${t.totalSteps} BETWEEN 1 AND 1500`),
+    check(
+      "loras_step_check",
+      sql`${t.step} IS NULL OR (${t.step} >= 0 AND (${t.totalSteps} IS NULL OR ${t.step} <= ${t.totalSteps}))`,
+    ),
+    check("loras_ready_has_path_check", sql`${t.status} <> 'ready' OR ${t.volumePath} IS NOT NULL`),
+    check("loras_photo_ids_check", sql`cardinality(${t.photoIds}) BETWEEN 1 AND 20`),
   ],
 );
 

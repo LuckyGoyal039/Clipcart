@@ -1,8 +1,15 @@
-/** SegmentedControl options and stage labels for the video screens (V2). */
+/** SegmentedControl options, camera presets and stage labels for the video screens (V2, V3). */
 import type { Step } from "@/components/ds/stepper/stepper";
 import type { Option } from "@/components/ds/_internal/types";
-import { VIDEO_ASPECTS, VIDEO_DURATIONS, VIDEO_MOTIONS, type VideoAspect, type VideoDuration, type VideoMotion } from "@/lib/video-schemas";
-import { ASPECT_LABEL, MOTION_LABEL, STAGE_LABEL, VIDEO_STAGES } from "@/lib/video-types";
+import {
+  VIDEO_ASPECTS,
+  VIDEO_CAMERAS,
+  VIDEO_DURATIONS,
+  type VideoAspect,
+  type VideoCamera,
+  type VideoDuration,
+} from "@/lib/video-schemas";
+import { ASPECT_LABEL, CAMERA_HINT, CAMERA_LABEL, STAGE_LABEL, stagesFor, type VideoKind } from "@/lib/video-types";
 
 export const DURATION_OPTIONS: Option<VideoDuration>[] = VIDEO_DURATIONS.map((d) => ({
   value: d,
@@ -11,11 +18,19 @@ export const DURATION_OPTIONS: Option<VideoDuration>[] = VIDEO_DURATIONS.map((d)
   testId: `animate-duration-${d}`,
 }));
 
-export const MOTION_OPTIONS: Option<VideoMotion>[] = VIDEO_MOTIONS.map((m) => ({ value: m, label: MOTION_LABEL[m], testId: `animate-motion-${m}` }));
+/** The camera picker's tiles (V3). The test ids keep V2's `animate-motion-*` (the five motions come first). */
+export const CAMERA_OPTIONS: Option<VideoCamera>[] = VIDEO_CAMERAS.map((c) => ({
+  value: c,
+  label: CAMERA_LABEL[c],
+  title: CAMERA_HINT[c],
+  testId: `animate-motion-${c}`,
+}));
 
 export const ASPECT_OPTIONS: Option<VideoAspect>[] = VIDEO_ASPECTS.map((a) => ({ value: a, label: ASPECT_LABEL[a], testId: `animate-aspect-${a}` }));
 
-export const VIDEO_STEPS: Step[] = VIDEO_STAGES.map((s) => ({ id: s, label: STAGE_LABEL[s], testId: `video-step-${s}` }));
+/** The progress stepper of one kind of video (talking adds "Making the voice" after "Preparing"). */
+export const stepsFor = (kind: VideoKind): Step[] => stagesFor(kind).map((s) => ({ id: s, label: STAGE_LABEL[s], testId: `video-step-${s}` }));
+export const VIDEO_STEPS: Step[] = stepsFor("animate");
 
 /** The /videos status filter (pressed SegmentedControl): "all" plus each status. */
 export const VIDEO_FILTERS = [

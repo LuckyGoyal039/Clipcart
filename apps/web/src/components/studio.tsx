@@ -47,7 +47,9 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
   // Until /me has answered, the cap is unknown: keep Generate off (the API enforces it either way,
   // so a failed /me does not block generating).
   const meReason = !me && !meError ? "Checking your daily limit…" : null;
-  const disabledReason = existingReason ?? meReason ?? capReason;
+  // The cloud gate (owner pause, cloud GPU unavailable, daily / monthly budget): same rule as the API.
+  const capacityReason = me?.capacity && me.capacity.state !== "ok" ? me.capacity.message : null;
+  const disabledReason = existingReason ?? capacityReason ?? meReason ?? capReason;
 
   function prepend(g: Generation) {
     setCreated((c) => [g, ...c.filter((x) => x.id !== g.id)]);

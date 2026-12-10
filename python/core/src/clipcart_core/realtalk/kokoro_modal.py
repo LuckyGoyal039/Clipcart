@@ -12,7 +12,8 @@ import wave
 from pathlib import Path
 from typing import Any, Final
 
-from clipcart_core.realtalk.interface import (
+from clipcart_core.remote import calls
+from clipcart_core.talking.api import (
     MAX_AUDIO_MS,
     MAX_WAV_BYTES,
     SCRIPT_MAX,
@@ -23,7 +24,6 @@ from clipcart_core.realtalk.interface import (
     Voice,
     VoiceUnavailable,
 )
-from clipcart_core.remote import calls
 from clipcart_core.video.api import EngineFailed, RunContext
 
 CLS_NAME: Final[str] = "KokoroTts"

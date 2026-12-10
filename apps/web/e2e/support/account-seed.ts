@@ -13,6 +13,7 @@ import { countPrefix as storageCount, presignPut } from "../../src/server/storag
 import { TEST_EMAIL_DOMAIN } from "./cleanup";
 import { FIXTURE } from "./flow";
 import { addReferencePhoto, seedGeneration, userIdByEmail } from "./seed";
+import { RUN_ID } from "./run-id";
 
 export const PASSWORD = "password123";
 type Sql = ReturnType<typeof postgres>;
@@ -29,7 +30,7 @@ export async function withSql<T>(fn: (sql: Sql) => Promise<T>): Promise<T> {
 
 let n = 0;
 export const delEmail = (tag: string) =>
-  `e2e-del-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+  `e2e-del-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
 
 let bytes: Buffer | null = null;
 export async function putObject(key: string): Promise<void> {

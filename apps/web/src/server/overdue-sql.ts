@@ -7,6 +7,8 @@
  * TIMEOUT/queue_timeout, and its queued generation fails with the same message. Only this user's rows;
  * generations without a job are never touched.
  */
+import { VIDEO_JOB_TYPES_SQL } from "@/db/schema";
+
 export const QUEUE_TIMEOUT_MIN = 30;
 export const QUEUE_TIMEOUT_CODE = "TIMEOUT";
 export const QUEUE_TIMEOUT_REASON = "queue_timeout";
@@ -50,7 +52,7 @@ export const expireParams = (userId: string) => [
 ];
 
 // ---------------------------------------------------------------- videos (V2)
-// The same rule for generate_video jobs. Only web lazy expiry fails overdue video jobs (the laptop sweeper and
+// The same rule for video jobs (generate_video and V4's generate_talking). Only web lazy expiry fails overdue video jobs (the laptop sweeper and
 // Modal never do): it runs on every video list, detail and create for that user, which is exactly when an
 // overdue video matters (the active cap or the UI).
 export const VIDEO_QUEUE_TIMEOUT_MESSAGE = "No video worker picked this up within 30 minutes. Try again.";
@@ -67,7 +69,7 @@ select exists (
 export const EXPIRE_OVERDUE_VIDEOS_SQL = `
 with overdue as (
   select j.id from jobs j
-   where j.status = 'waiting' and j.type = 'generate_video'
+   where j.status = 'waiting' and j.type in ${VIDEO_JOB_TYPES_SQL}
      and j.run_after < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
      and j.payload->>'videoId' in (select v.id::text from videos v where v.user_id = $1 and v.status = 'queued')
    order by j.run_after
@@ -89,4 +91,47 @@ export const expireVideoParams = (userId: string) => [
   QUEUE_TIMEOUT_RESULT,
   QUEUE_TIMEOUT_CODE,
   VIDEO_QUEUE_TIMEOUT_MESSAGE,
+];
+
+// ---------------------------------------------------------------- photo checks (cloud-first)
+// The same 30-minute rule for analyze_photos jobs (the Modal sweep has it too: FAIL_OVERDUE_ANALYZE_SQL). The web
+// applies it when the character or its photos are looked at, so photos never say "being checked" forever: they go
+// back to `uploaded` with analysis.error = TIMEOUT ("Check failed", Re-check).
+
+/** $1 = character id. Cheap: true only when the character has a photo check waiting for more than 30 minutes. */
+export const ANALYZE_OVERDUE_PRECHECK_SQL = `
+select exists (
+  select 1 from jobs
+   where type = 'analyze_photos' and status = 'waiting' and payload->>'characterId' = $1
+     and run_after < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
+) as due`;
+
+export const ANALYZE_QUEUE_TIMEOUT_MESSAGE = "No photo checker picked this up within 30 minutes. Press Re-check.";
+
+/** $1 = character id, $2 = last_error, $3 = result json, $4 = error code. Returns the photos reset to Check failed. */
+export const EXPIRE_OVERDUE_ANALYZE_SQL = `
+with overdue as (
+  select j.id from jobs j
+   where j.status = 'waiting' and j.type = 'analyze_photos' and j.payload->>'characterId' = $1
+     and j.run_after < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
+   for update of j skip locked
+), failed as (
+  update jobs j set status = 'failed', finished_at = now(), locked_at = null, locked_by = null,
+         last_error = $2, result = $3::text::jsonb, updated_at = now()
+    from overdue o
+   where j.id = o.id
+  returning j.id
+)
+update character_photos
+   set status = 'uploaded',
+       analysis = coalesce(analysis, '{}'::jsonb) || jsonb_build_object('error', $4::text),
+       updated_at = now()
+ where character_id = $1::uuid and status in ('uploaded', 'analyzing') and exists (select 1 from failed)
+returning id`;
+
+export const expireAnalyzeParams = (characterId: string) => [
+  characterId,
+  `${QUEUE_TIMEOUT_CODE}/${QUEUE_TIMEOUT_REASON}: ${ANALYZE_QUEUE_TIMEOUT_MESSAGE}`,
+  QUEUE_TIMEOUT_RESULT,
+  QUEUE_TIMEOUT_CODE,
 ];

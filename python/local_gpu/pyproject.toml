@@ -15,6 +15,8 @@ dependencies = [
     "torch==2.14.1",
     "psycopg[binary]>=3.2",
     "boto3>=1.35",
+    # V4 talking videos: the offline Windows voices (SAPI) through COM. MIT, pure Python, Windows only.
+    "comtypes==1.5.0 ; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -75,6 +77,7 @@ constraint-dependencies = [
     "onnxruntime==1.32.0",
     "opencv-python-headless==5.1.0.95",
     "packaging==26.4",
+    "peft==0.22.0",
     "pillow==13.0.0",
     "protobuf==7.36.2",
     "psutil==7.2.2",
@@ -126,4 +129,5 @@ markers = [
     "gpu: needs the CUDA GPU and local models (opt-in: -m gpu)",
     "db: real SQL against the dev DB, own tagged rows only, no GPU (opt-in: -m db)",
     "ffmpeg: needs ffmpeg + ffprobe on PATH (skipped when absent; CLIPCART_REQUIRE_FFMPEG=1 makes that a failure)",
+    "sapi: needs the Windows SAPI desktop voices and comtypes (skipped when absent; CLIPCART_REQUIRE_SAPI=1 makes that a failure)",
 ]

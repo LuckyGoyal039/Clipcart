@@ -137,7 +137,10 @@ def test_fake_cli_ctrl_c_41(env_dirs):
 def test_every_table_exit_is_reachable_for_free():
     """Every (code, reason) in the table is exercised by a T0/T1 test above or in test_cli.py (14/15 via the gate)."""
     covered = {10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40}
-    assert {r.exit for r in EXIT_TABLE} == covered
+    # 50-56 are the M4 LoRA reasons. The M0 CLI never makes them; core/tests/test_engine_lora_tiny.py,
+    # test_lora_train_tiny.py, local_gpu/tests/test_lora_store.py and cloud/test_cloud_train.py raise each one.
+    lora = {50, 51, 52, 53, 54, 55, 56}
+    assert {r.exit for r in EXIT_TABLE} == covered | lora
 
 
 # ------------------------------------------------------------------ the real entry point, free paths only

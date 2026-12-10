@@ -26,6 +26,23 @@ export const googleRedirectUri = (base: string): string => new URL("/api/auth/ca
  */
 export const authErrorURL = (base: string): string => new URL("/oauth-error", base).toString();
 
+/** The `error` value /oauth-error forwards: a plain code only (the pages map it to fixed text), else "unknown". */
+export const safeOAuthErrorCode = (raw: string | null | undefined): string =>
+  raw && /^[a-z_' ]{1,64}$/i.test(raw) ? raw : "unknown";
+
+/**
+ * Where /oauth-error sends the person: /connect-google when signed in with Google on (a link attempt), /create
+ * when signed in with Google off, /sign-in when signed out. The URL is built ONLY from the configured app origin
+ * (BETTER_AUTH_URL), never from the request's Host, X-Forwarded-Host or server port, so a forged header or a
+ * proxy in front of the server can never move the redirect to another host.
+ */
+export function oauthErrorTarget(base: string, rawError: string | null | undefined, signedIn: boolean, googleOn: boolean): URL {
+  const path = signedIn ? (googleOn ? "/connect-google" : "/create") : "/sign-in";
+  const target = new URL(path, new URL(base).origin);
+  if (path !== "/create") target.searchParams.set("error", safeOAuthErrorCode(rawError));
+  return target;
+}
+
 /**
  * `{}` when Google is off: Better Auth then has no Google provider, so sign-in/social and link-social answer
  * 404 and the callback only redirects to an error page.

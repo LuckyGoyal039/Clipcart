@@ -23,11 +23,11 @@ async function stub(page: Page, state: string, mode = "local", counter?: { n: nu
 
 const LABELS: Record<string, string> = {
   online: "GPU worker online",
-  busy: "GPU worker busy",
-  starting: "Starting up",
+  busy: "Cloud GPU busy",
+  starting: "Cloud GPU starting",
   paused: "Paused",
   offline: "GPU worker offline",
-  on_demand: "On demand",
+  on_demand: "Cloud GPU on demand",
 };
 
 for (const theme of THEMES) {
@@ -93,7 +93,7 @@ for (const theme of THEMES) {
     const mobile = page.getByTestId("worker-status-mobile");
     await expect(mobile).toBeVisible({ timeout: PAGE_LOAD });
     await expect(mobile).toHaveAttribute("data-state", "busy");
-    await expect(mobile).toHaveText("GPU worker busy");
+    await expect(mobile).toHaveText("Cloud GPU busy");
     await expect(page.getByTestId("worker-status")).toBeHidden(); // desktop card is hidden below md
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);

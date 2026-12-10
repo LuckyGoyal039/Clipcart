@@ -170,7 +170,8 @@ def test_bad_types_are_a_config_error(startup, value):
 
 def test_parse_types():
     assert worker.parse_types("analyze_photos, generate,analyze_photos") == ("analyze_photos", "generate")
-    assert worker.parse_types("generate,analyze_photos,generate_video") == worker.DEFAULT_TYPES
+    assert worker.parse_types("generate,analyze_photos,generate_video,generate_talking") == worker.DEFAULT_TYPES
+    assert worker.parse_types("generate_talking") == ("generate_talking",)
     assert worker.parse_types("generate_video") == ("generate_video",)
 
 
@@ -193,7 +194,7 @@ def test_claim_and_reset_pass_the_types():
     r.reset_stale("host:")
     sql, params = conn.sql[-1]
     assert "type = ANY(%(types)s)" in ws(sql) and params["types"] == ["analyze_photos"]
-    assert PgRepo(_Conn(), "w").types == ["generate", "analyze_photos", "generate_video"]
+    assert PgRepo(_Conn(), "w").types == ["generate", "analyze_photos", "generate_video", "generate_talking"]
 
 
 def test_reference_photo_follows_rule_a7():

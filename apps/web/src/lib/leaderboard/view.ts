@@ -4,7 +4,8 @@
  * decided here.
  */
 import { CATEGORY_ORDER, categoryLabel, isLocalGpu, methodLabel, methodSlot, pct, pctRange, ptsRange, signed, signedPts, signedRange, type ChartSlot, type Ci } from "./format";
-import { GATE_MAX_TAU_CI_WIDTH, type BenchmarkRun, type DiffMetric, type MethodRow, type Sample } from "./schema";
+import { GATE_MAX_TAU_CI_WIDTH } from "./gate";
+import type { BenchmarkRun, DiffMetric, MethodRow, Sample } from "./schema";
 
 export const BASELINE = "prompt_only";
 

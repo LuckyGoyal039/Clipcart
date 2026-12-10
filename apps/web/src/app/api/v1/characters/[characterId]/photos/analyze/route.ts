@@ -6,6 +6,7 @@ import { db } from "@/server/db";
 import { MAX_ACTIVE_GENERATIONS } from "@/server/guards";
 import { ApiError, authed, json, uuidParam, zodToApiError } from "@/server/http";
 import { enqueueAnalysis, lockUserAnalyses, waitingAnalysesOfUser } from "@/server/photo-analysis";
+import { scheduleQueueWake } from "@/server/wake";
 
 /**
  * Re-check photos: the listed ones (or every photo of the character) go back to `uploaded` and
@@ -64,6 +65,7 @@ export const POST = authed(async ({ user, params, req, requestId }) => {
     return enqueueAnalysis(tx, c.id, { requestId, reason: "reanalyze", ...(ids ? { photoIds: ids } : {}) });
   });
 
+  scheduleQueueWake("photos", c.id, requestId);
   const fresh = await db
     .select()
     .from(characterPhotos)

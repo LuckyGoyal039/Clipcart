@@ -7,12 +7,17 @@ export type AdvancedValues = {
   steps: number;
   guidance: number;
   identity: number;
+  loraStrength: number;
   width: string;
   height: string;
   seed: string;
-  /** Not rendered: the seed check and the identity slider read them. */
+  /** Not rendered: the seed check and the identity / LoRA sliders read them. */
   numImages: number;
   promptOnly: boolean;
+  /** faceMethod 'lora' (the LoRA alone): the InstantID identity slider is not rendered at all. */
+  identityHidden: boolean;
+  /** A LoRA method is picked and the character has a ready LoRA: only then the LoRA strength slider shows. */
+  loraUsable: boolean;
 };
 
 const SIZE_OPTIONS = SIZES.map((s) => ({ value: String(s), label: String(s) }));
@@ -26,7 +31,8 @@ export function seedInvalid(seed: string, numImages: number): boolean {
 
 /**
  * Advanced settings. Ids and test ids are e2e contracts: `#steps`, `#identity` (a native range,
- * disabled for prompt-only), Width / Height (native selects found by label) and `seed-input`
+ * disabled for prompt-only, not rendered for the LoRA-alone method), `#lora-strength` / `lora-strength`
+ * (only while a LoRA is usable), Width / Height (native selects found by label) and `seed-input`
  * (gets `border-bad` when invalid). The seed's dice button is added by the composer (`trailing`).
  */
 export const ADVANCED_FIELDS: FieldConfig<AdvancedValues>[] = [
@@ -70,8 +76,22 @@ export const ADVANCED_FIELDS: FieldConfig<AdvancedValues>[] = [
     max: LIMITS.identityStrength.max,
     step: 0.05,
     format: (v) => v.toFixed(2),
+    visibleWhen: (v) => !v.identityHidden,
     disabledWhen: (v) => v.promptOnly,
     hint: "How hard InstantID pushes the reference face. Higher = closer face, less freedom.",
+  },
+  {
+    name: "loraStrength",
+    kind: "range",
+    label: "LoRA strength",
+    id: "lora-strength",
+    testId: "lora-strength",
+    min: LIMITS.loraStrength.min,
+    max: LIMITS.loraStrength.max,
+    step: 0.05,
+    format: (v) => v.toFixed(2),
+    visibleWhen: (v) => v.loraUsable,
+    hint: "How strongly the trained LoRA shapes the person. 0.8-1.0 is a good range.",
   },
   {
     name: "seed",

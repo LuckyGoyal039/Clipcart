@@ -15,7 +15,9 @@ from clipcart_local.policy import Failure
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
-JOB_TYPES = ("generate", "analyze_photos", "generate_video")
+JOB_TYPES = ("generate", "analyze_photos", "generate_video", "generate_talking")
+# Job types whose subject is a `videos` row (payload {videoId, characterId}): reset and release treat them alike.
+VIDEO_JOB_TYPES = ("generate_video", "generate_talking")
 
 # The video writes of PgRepo.reset_stale and the sweeper (sweeper_sql re-exports them) (generate_video jobs), the same values as for
 # generations, on `videos`.
@@ -52,7 +54,9 @@ UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
                           WHERE u.email LIKE %(email)s::text
                             AND u.id IN (SELECT c.user_id FROM characters c WHERE c.id::text = j.payload->>'characterId'
                                          UNION ALL
-                                         SELECT g.user_id FROM generations g WHERE g.id::text = j.payload->>'generationId')))
+                                         SELECT g.user_id FROM generations g WHERE g.id::text = j.payload->>'generationId'
+                                         UNION ALL
+                                         SELECT v.user_id FROM videos v WHERE v.id::text = j.payload->>'videoId')))
               ORDER BY (j.type = 'analyze_photos') DESC, j.created_at
               FOR UPDATE SKIP LOCKED
               LIMIT 1)
@@ -195,7 +199,7 @@ class PgRepo:
             if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
                 # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
                 self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
-        elif r["type"] == "generate_video":
+        elif r["type"] in VIDEO_JOB_TYPES:
             vid = payload_uuid(payload, "videoId")
             if vid:
                 self.conn.execute(REQUEUE_VIDEO_SQL if r["status"] == "waiting" else FAIL_VIDEO_SQL, (vid,))
@@ -231,7 +235,7 @@ class PgRepo:
             return None
         return self.conn.execute(
             """
-            SELECT id, user_id, character_id, base_model, face_method, prompt, negative_prompt, num_images,
+            SELECT id, user_id, character_id, lora_id, base_model, face_method, prompt, negative_prompt, num_images,
                    seed, settings, status
               FROM generations WHERE id = %s
             """,
@@ -387,7 +391,7 @@ class PgRepo:
         """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted.
 
         The subject row is found from the job type (a generate job's payload.generationId, a
-        generate_video job's payload.videoId: back to queued, stage queued, progress 0). The
+        video job's payload.videoId: back to queued, stage queued, progress 0). The
         optional `generation_id` is kept for older callers (the Modal drain) and wins when given."""
         payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
         with self.conn.transaction():
@@ -399,7 +403,7 @@ class PgRepo:
                 """,
                 (job["id"], self.worker_id),
             )
-            if job.get("type") == "generate_video":
+            if job.get("type") in VIDEO_JOB_TYPES:
                 vid = payload_uuid(payload, "videoId")
                 if vid:
                     self.conn.execute(

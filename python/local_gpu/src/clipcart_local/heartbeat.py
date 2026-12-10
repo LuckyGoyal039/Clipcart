@@ -25,7 +25,7 @@ log = get_logger(component="clipcart-local-heartbeat")
 
 STATES = ("starting", "idle", "busy", "paused", "stopped")
 KINDS = ("local", "modal", "bench")
-INFO_KEYS = ("offload", "version", "pausedReason")  # nothing else is ever written to info
+INFO_KEYS = ("offload", "version", "pausedReason", "videoEngine")  # nothing else is ever written to info
 # How long the job loop may stay silent (no touch/set) before the thread stops vouching for it. Idle polls every
 # 2 s; model loading and one job can take many minutes (a job also touches on every progress write).
 STALL_S = {"starting": 1800.0, "busy": 1800.0, "idle": 180.0, "paused": 180.0}
@@ -200,6 +200,19 @@ class Heartbeat:
                 log.warning("heartbeat_failed", error=type(exc).__name__)
             self._wake.wait(self.interval_s)
             self._wake.clear()
+
+    def detach(self, timeout: float = 5.0) -> None:
+        """End the thread WITHOUT writing `stopped`: the row keeps its last state and goes stale on its own.
+        A Modal container stays warm for its scaledown window after a drain, which an `idle` row shows."""
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+        if self._io_lock.acquire(timeout=0):
+            try:
+                self._close()
+            finally:
+                self._io_lock.release()
 
     def stop(self, timeout: float = 5.0) -> None:
         """Write `stopped` and end the thread, all within about `timeout` seconds even when the database hangs

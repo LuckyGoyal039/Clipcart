@@ -63,12 +63,13 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(a.out)
         try:
             if a.cmd == "ltx":
+                from clipcart_core.video.api import VideoRequest
                 from clipcart_core.video.ltx_modal import LtxModalEngine
 
                 eng = LtxModalEngine(long_side=a.long_side)
                 eng.check()
                 img = load_source(Path(a.image).read_bytes())
-                s = eng.plan(img.width, img.height, a.aspect, a.seconds, a.motion, a.seed)
+                s = eng.plan(img.width, img.height, VideoRequest(a.aspect, a.seconds, a.seed, a.motion))
                 report["plan"] = {"w": s.width, "h": s.height, "frames": s.frames, "fps": s.fps}
                 if a.end_image:
                     end = load_source(Path(a.end_image).read_bytes())
@@ -76,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     eng.make_video(img, a.prompt, s, out, ctx)
             elif a.cmd == "kokoro":
-                from clipcart_core.realtalk.interface import TtsSettings
+                from clipcart_core.talking.api import TtsSettings
                 from clipcart_core.realtalk.kokoro_modal import KokoroModalTts
 
                 eng = KokoroModalTts()

@@ -33,9 +33,13 @@ test("status rule: truth table", () => {
   // a stopped row is dropped, not "freshest"; an analyzer row fresher than a paused GPU row never counts
   expect(computeWorkerStatus([row({ state: "stopped", ageS: 1 }), row({ state: "idle", ageS: 60 })], "local")).toBe("online");
   expect(computeWorkerStatus([row({ state: "paused", ageS: 40 }), row({ jobTypes: ["analyze_photos"], ageS: 0 })], "local")).toBe("paused");
-  // Modal mode: a GPU starts on demand, whatever the rows say
+  // Modal mode: only Modal GPU containers count (idle = warm); none = on demand; the capacity gate wins
   expect(computeWorkerStatus([], "modal")).toBe("on_demand");
   expect(computeWorkerStatus([row()], "modal")).toBe("on_demand");
+  expect(computeWorkerStatus([row({ kind: "modal" })], "modal")).toBe("warm");
+  expect(computeWorkerStatus([row({ kind: "modal", state: "busy" })], "modal")).toBe("busy");
+  expect(computeWorkerStatus([row({ kind: "modal", jobTypes: ["analyze_photos"] })], "modal")).toBe("on_demand");
+  expect(computeWorkerStatus([row({ kind: "modal", state: "busy" })], "modal", "paused_budget")).toBe("paused_budget");
 });
 
 test("GET /api/v1/worker-status: 401 signed out, 200 with a known state signed in", async ({ playwright, baseURL }) => {

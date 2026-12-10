@@ -33,6 +33,13 @@ PLAN_TABLE = {
     38: ("INTERNAL", "modal_error", False),
     39: ("INTERNAL", "output_write_failed", False),
     40: ("INTERNAL", "unexpected_local", False),
+    50: ("LORA_FILE_MISSING", "lora_file_missing", False),
+    51: ("LORA_FILE_MISSING", "lora_not_on_this_worker", False),
+    52: ("VALIDATION_FAILED", "lora_file_invalid", False),
+    53: ("VALIDATION_FAILED", "lora_needs_full_gpu", False),
+    54: ("NOT_ENOUGH_PHOTOS", "photos_removed", False),
+    55: ("INTERNAL", "non_finite_loss", False),
+    56: ("INTERNAL", "lora_unload_failed", False),
 }
 
 

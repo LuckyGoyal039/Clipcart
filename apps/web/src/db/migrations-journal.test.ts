@@ -1,8 +1,9 @@
 /**
- * Guards the drizzle journal against the trap in docs/02-system-design.md §14 (migration note):
+ * Guards the drizzle journal against the ordering trap (docs/02-system-design.md §3, "Migration order"):
  * the migrator ignores `idx` and applies an entry only when its `when` is greater than the newest
- * row in drizzle.__drizzle_migrations. The dev DB already applied the parked lora branch's
- * 0006_loras (when = 1796729808587), so every new entry must sort after it.
+ * created_at in drizzle.__drizzle_migrations. An entry dated before a migration a DB already applied
+ * is skipped on that DB forever, silently.
+ * (Merged from dev's V2 version, which guarded 0007_videos, and lora-training's, which guards 0009_loras.)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -14,30 +15,77 @@ const journal = JSON.parse(fs.readFileSync(path.join(dir, "meta", "_journal.json
   entries: { idx: number; when: number; tag: string }[];
 };
 
-/** `when` of 0006_loras (lora-training branch), already applied on the dev DB. */
-const DEV_DB_LAST_APPLIED = 1796729808587;
+/** `when` of 0007_videos, the newest entry the dev DB had applied before 0008_talking_videos (checked 2026-12-09; it also applied the old 0006_loras, 1796729808587). */
+const DEV_DB_LAST_APPLIED = 1796796472859;
+/**
+ * `when` values applied on the dev DB or already in dev: the old 0006_loras (applied on dev, replaced by
+ * 0009_loras), 0007_videos and V4's 0008_talking_videos. Cloud-first's 0010_* (1796850000000) comes after 0009.
+ */
+const BEFORE_0009 = { "0006_loras (old)": 1796729808587, "0007_videos": 1796796472859, "0008_talking_videos": 1796810000000 };
+const CLOUD_FIRST_0010 = 1796850000000;
+
+const snapshotOf = (tag: string) =>
+  JSON.parse(fs.readFileSync(path.join(dir, "meta", `${tag.slice(0, 4)}_snapshot.json`), "utf8")) as { id: string; prevId: string };
 
 describe("migrations journal", () => {
-  it("has strictly increasing `when` values", () => {
-    const whens = journal.entries.map((e) => e.when);
-    for (let i = 1; i < whens.length; i++) expect(whens[i]).toBeGreaterThan(whens[i - 1]);
+  it("has strictly increasing `when` and idx values", () => {
+    for (let i = 1; i < journal.entries.length; i++) {
+      expect(journal.entries[i].when, journal.entries[i].tag).toBeGreaterThan(journal.entries[i - 1].when);
+      expect(journal.entries[i].idx, journal.entries[i].tag).toBeGreaterThan(journal.entries[i - 1].idx);
+    }
   });
 
   it("ends after the newest migration the dev DB has applied", () => {
     expect(journal.entries.at(-1)!.when).toBeGreaterThan(DEV_DB_LAST_APPLIED);
   });
 
-  it("has unique tags and leaves 0006_ to the unmerged loras migration", () => {
+  it("dates 0009_loras after every migration the dev DB applied or dev holds, and before cloud-first's 0010", () => {
+    const loras = journal.entries.find((e) => e.tag === "0009_loras");
+    expect(loras).toEqual(expect.objectContaining({ idx: 9, when: 1796840000000 }));
+    for (const [name, when] of Object.entries(BEFORE_0009)) expect(loras!.when, name).toBeGreaterThan(when);
+    expect(loras!.when).toBeLessThan(CLOUD_FIRST_0010);
+  });
+
+  it("has unique tags and no 0006_ (the old loras number)", () => {
     const tags = journal.entries.map((e) => e.tag);
     expect(new Set(tags).size).toBe(tags.length);
     expect(tags.filter((t) => t.startsWith("0006_"))).toEqual([]);
   });
 
+  it("keeps the talking migration's hand-set `when` (V4)", () => {
+    const talking = journal.entries.find((e) => e.tag.endsWith("_talking_videos"));
+    expect(talking).toMatchObject({ idx: 8, tag: "0008_talking_videos", when: 1796810000000 });
+    expect(talking!.when).toBeGreaterThan(1796800000000); // after V3's reserved slot
+    const snap = (n: string) => JSON.parse(fs.readFileSync(path.join(dir, "meta", `${n}_snapshot.json`), "utf8"));
+    expect(snap("0008").prevId).toBe(snap("0007").id);
+  });
+
   it("has a .sql file and a snapshot for every tag", () => {
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);
-      const num = e.tag.slice(0, 4);
-      expect(fs.existsSync(path.join(dir, "meta", `${num}_snapshot.json`)), num).toBe(true);
+      expect(fs.existsSync(path.join(dir, "meta", `${e.tag.slice(0, 4)}_snapshot.json`)), e.tag).toBe(true);
     }
+  });
+
+  it("chains every snapshot on the one before it in journal order (0009 on 0008)", () => {
+    let prev = "00000000-0000-0000-0000-000000000000";
+    for (const e of journal.entries) {
+      const snap = snapshotOf(e.tag);
+      expect(snap.prevId, e.tag).toBe(prev);
+      prev = snap.id;
+    }
+    expect(snapshotOf("0009_loras").prevId).toBe(snapshotOf("0008_talking_videos").id);
+  });
+
+  it("keeps 0009_loras idempotent: every CREATE is IF NOT EXISTS and every ALTER / trigger is guarded", () => {
+    const body = fs
+      .readFileSync(path.join(dir, "0009_loras.sql"), "utf8")
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("--"))
+      .join("\n");
+    for (const m of body.matchAll(/CREATE\s+(UNIQUE\s+)?(TABLE|INDEX)\s+(?!IF NOT EXISTS)/g)) throw new Error(`unguarded: ${m[0]}`);
+    // Outside DO blocks there is no ALTER, UPDATE or CREATE TRIGGER at all.
+    const outsideDo = body.replace(/DO \$\$[\s\S]*?END \$\$;/g, "");
+    expect(outsideDo).not.toMatch(/\bALTER\b|\bUPDATE\b|CREATE\s+TRIGGER/);
   });
 });

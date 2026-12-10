@@ -6,6 +6,7 @@ import { expect, type APIRequestContext, type APIResponse, type PlaywrightWorker
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers } from "../support/cleanup";
+import { RUN_ID } from "../support/run-id";
 
 /** The Google-off server of playwright.config.ts (project google-off). */
 export const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
@@ -16,7 +17,7 @@ export const NOT_LINKED_TEXT = "This email already has a ClipCart password. Sign
 let n = 0;
 export function h2Email(tag: string) {
   n += 1;
-  return `e2e-goff-${tag}-${Date.now()}-${n}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`.toLowerCase();
+  return `e2e-goff-${RUN_ID}-${tag}-${Date.now()}-${n}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`.toLowerCase();
 }
 
 const emails = new Set<string>();

@@ -28,12 +28,14 @@ type Exec = Db | Tx;
 export type AnalyzeReason = "upload" | "delete" | "reanalyze" | "backfill";
 
 /**
- * Face methods that need an accepted reference photo. InstantID copies its face; prompt_only does not,
- * but the worker still scores its images (ArcFace) against the reference photo, so it needs one too.
- * A future method that needs no reference at all (no copy, no score) returns false here.
+ * Face methods that need an accepted reference photo. InstantID (and LoRA + InstantID) copies its face;
+ * prompt_only and lora (the LoRA alone) do not, but the worker still loads the reference photo for every
+ * generation and scores its images (ArcFace) against it, so they need one too: without it the job fails with
+ * missing_reference after a paid wake. A future method that needs no reference at all (no copy, no score)
+ * returns false here.
  */
-export const needsReference = (faceMethod: string) =>
-  faceMethod === "instantid" || faceMethod === "lora_instantid" || faceMethod === "prompt_only";
+const REFERENCE_METHODS: ReadonlySet<string> = new Set(["instantid", "lora_instantid", "prompt_only", "lora"]);
+export const needsReference = (faceMethod: string) => REFERENCE_METHODS.has(faceMethod);
 
 export const photoThumbKey = (userId: string, characterId: string, photoId: string) =>
   `u/${userId}/c/${characterId}/photos/${photoId}-thumb.webp`;
@@ -183,7 +185,7 @@ export function readiness(c: PhotoCounts, referencePhotoId: string | null): Char
   };
 }
 
-/** Rule A11: a method that copies a reference face needs >= 1 accepted, non-holdout photo. */
+/** Rule A11: a method that needs a reference face (every method today) needs >= 1 accepted, non-holdout photo. */
 export async function assertReadyForMethod(characterId: string, faceMethod: string): Promise<void> {
   if (!needsReference(faceMethod)) return;
   const rows = await db

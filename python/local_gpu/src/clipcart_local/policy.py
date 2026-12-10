@@ -145,6 +145,17 @@ def crashed_failure() -> Failure:
     return Failure("WORKER_CRASHED", "worker_lost", "The worker stopped while running this job.", True)
 
 
+# Failures after which this worker process must stop taking jobs (run_loop returns EXIT_RETIRED; on Modal the
+# container retires). cuda_error: the CUDA context is broken. lora_unload_failed: a user's LoRA may still be in the
+# shared UNet, so the next job (maybe another user's) must never run on it. Other catalogue retire flags (OOM,
+# non-finite output, unexpected errors) keep the long-lived worker running, as before: they are per-job failures.
+WORKER_RETIRE_REASONS: Final[frozenset[str]] = frozenset({"cuda_error", "lora_unload_failed"})
+
+
+def must_retire(failure: Failure, retire_flag: bool) -> bool:
+    return bool(retire_flag) and failure.reason in WORKER_RETIRE_REASONS
+
+
 @dataclass(frozen=True)
 class RetryDecision:
     retry: bool
@@ -205,10 +216,24 @@ def source_missing_failure() -> Failure:
     return Failure("SOURCE_MISSING", "source_deleted", "The source image was deleted before the video started.", False)
 
 
+def end_source_missing_failure() -> Failure:
+    return Failure("SOURCE_MISSING", "end_source_deleted", "The end image was deleted before the video started.", False)
+
+
+def unsupported_setting_failure() -> Failure:
+    """The engine on this worker cannot honour the camera or the end frame (fixed text, no user input)."""
+    return Failure("VALIDATION_FAILED", "unsupported_setting",
+                   "The video engine on this worker cannot make this video. Pick another camera or remove the end "
+                   "frame.", False)
+
+
 SOURCE_INVALID_MESSAGES: Final[dict[str, str]] = {
     "source_unreadable": "The source image could not be read.",
     "source_too_large": "The source image is too large to animate.",
     "source_too_small": "The source image is too small to animate.",
+    "end_source_unreadable": "The end image could not be read.",
+    "end_source_too_large": "The end image is too large to use.",
+    "end_source_too_small": "The end image is too small for this aspect.",
 }
 
 

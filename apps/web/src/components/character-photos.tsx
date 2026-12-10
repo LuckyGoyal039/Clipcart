@@ -1,5 +1,5 @@
 "use client";
-import { Clapperboard, RotateCw, Star, Trash2 } from "lucide-react";
+import { Clapperboard, MessageSquareText, RotateCw, Star, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
@@ -15,7 +15,7 @@ import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { notify } from "@/components/ds/toast/toast";
 import { LoadError } from "@/components/load-error";
 import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
-import { useVideosEnabled } from "@/components/video/video-feature";
+import { useTalkingEnabled, useVideosEnabled } from "@/components/video/video-feature";
 import { useApi } from "@/hooks/use-api";
 import { usePhotoPolling } from "@/hooks/use-photo-polling";
 import { usePhotoUploads } from "@/hooks/use-photo-uploads";
@@ -59,6 +59,7 @@ export function CharacterPhotos({
 }) {
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${character.id}/photos`);
   const videosOn = useVideosEnabled();
+  const talkingOn = useTalkingEnabled();
   const uploads = usePhotoUploads();
   const [uploading, setUploading] = useState(false);
   const [rechecking, setRechecking] = useState<string | null>(null);
@@ -191,6 +192,18 @@ export function CharacterPhotos({
                     aria-label="Animate photo"
                     title="Make a short video from this photo"
                     testId="photo-animate"
+                    className="h-6 w-6 shrink-0 px-0"
+                  />
+                )}
+                {p.status === "accepted" && talkingOn && (
+                  <LinkButton
+                    href={`/videos/talk?characterId=${character.id}&photoId=${p.id}`}
+                    variant="ghost"
+                    size="sm"
+                    leadingIcon={MessageSquareText}
+                    aria-label="Make this photo talk"
+                    title="Make a talking video from this photo"
+                    testId="photo-talk"
                     className="h-6 w-6 shrink-0 px-0"
                   />
                 )}

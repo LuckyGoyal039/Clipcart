@@ -10,7 +10,7 @@ import { Kbd } from "@/components/ds/kbd/kbd";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import { Textarea } from "@/components/ds/textarea/textarea";
 import { api, toastError } from "@/lib/api";
-import type { Character, Generation, GenerationSettings } from "@/lib/api-types";
+import type { Character, FaceMethod, Generation, GenerationSettings } from "@/lib/api-types";
 import { FACE_METHODS_AVAILABLE, LIMITS, MAX_IMAGES, type AvailableFaceMethod } from "@/lib/schemas";
 import { advancedFields, seedInvalid, type AdvancedValues } from "@/lib/ui-config/composer-fields";
 
@@ -33,7 +33,13 @@ const METHODS: { id: AvailableFaceMethod; label: string; note: string }[] = [
   { id: "instantid", label: "InstantID", note: "locks the face" },
   { id: "prompt_only", label: "Prompt only", note: "no face lock, a baseline to compare" },
 ];
-const METHOD_OPTIONS: Option<AvailableFaceMethod>[] = METHODS.filter((m) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(m.id)).map((m) => ({
+/** M4: shown only when the character has a ready LoRA (readiness.readyLoraId, which is null while LoRA is off). */
+const LORA_METHODS: { id: FaceMethod; label: string; note: string }[] = [
+  { id: "lora", label: "LoRA", note: "the trained LoRA alone" },
+  { id: "lora_instantid", label: "LoRA + InstantID", note: "trained LoRA and face lock" },
+];
+const isLora = (m: string) => m === "lora" || m === "lora_instantid";
+const methodOption = (m: { id: FaceMethod; label: string; note: string }): Option<FaceMethod> => ({
   value: m.id,
   label: (
     <>
@@ -42,7 +48,9 @@ const METHOD_OPTIONS: Option<AvailableFaceMethod>[] = METHODS.filter((m) => (FAC
   ),
   title: `${m.label}: ${m.note}`,
   testId: `method-${m.id}`,
-}));
+});
+const METHOD_OPTIONS = METHODS.filter((m) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(m.id)).map(methodOption);
+const METHOD_OPTIONS_WITH_LORA = [...METHOD_OPTIONS, ...LORA_METHODS.map(methodOption)];
 const COUNT_OPTIONS: Option<number>[] = Array.from({ length: MAX_IMAGES }, (_, i) => i + 1).map((c) => ({
   value: c,
   label: String(c),
@@ -65,13 +73,14 @@ export type ComposerDraft = {
   prompt: string;
   negativePrompt: string;
   seed: string;
-  faceMethod: AvailableFaceMethod;
+  faceMethod: FaceMethod;
   numImages: number;
   settings: GenerationSettings;
 };
 
-const asAvailable = (m: string): AvailableFaceMethod =>
-  (FACE_METHODS_AVAILABLE as readonly string[]).includes(m) ? (m as AvailableFaceMethod) : "instantid";
+// LoRA methods are kept here; the composer falls back to instantid when the character has no ready LoRA.
+const asAvailable = (m: string): FaceMethod =>
+  (FACE_METHODS_AVAILABLE as readonly string[]).includes(m) || isLora(m) ? (m as FaceMethod) : "instantid";
 
 export const defaultDraft = (): ComposerDraft => ({
   prompt: "",
@@ -136,6 +145,18 @@ export function Composer({
   const badSeed = seedInvalid(draft.seed, n);
   const seedNum = draft.seed.trim() === "" ? null : Number(draft.seed);
   const promptOnly = draft.faceMethod === "prompt_only";
+  const loraReady = Boolean(character?.readiness.readyLoraId);
+  // A LoRA is usable only when a LoRA method is picked AND the character has a ready LoRA. The LoRA strength
+  // slider and its summary follow this, so a stale LoRA method never shows a slider for a LoRA that cannot run.
+  const loraUsable = isLora(draft.faceMethod) && loraReady;
+  // The identity slider drives InstantID only: disabled for prompt_only, hidden for the LoRA-alone method
+  // (the LoRA strength slider takes its place there).
+  const identityHidden = draft.faceMethod === "lora";
+  const noIdentity = promptOnly || identityHidden;
+  // A LoRA method with no ready LoRA (another character, or LoRA switched off): back to InstantID.
+  useEffect(() => {
+    if (isLora(draft.faceMethod) && !loraReady) onDraftChange({ ...draft, faceMethod: "instantid" });
+  }, [draft.faceMethod, loraReady]); // eslint-disable-line react-hooks/exhaustive-deps
   const notReady = !character
     ? "Pick a character"
     : character.readiness.canUseInstantId
@@ -187,11 +208,14 @@ export function Composer({
     steps: draft.settings.steps,
     guidance: draft.settings.guidanceScale,
     identity: draft.settings.identityStrength,
+    loraStrength: draft.settings.loraStrength,
     width: String(draft.settings.width),
     height: String(draft.settings.height),
     seed: draft.seed,
     numImages: n,
     promptOnly,
+    identityHidden,
+    loraUsable,
   };
   function onAdvanced<K extends keyof AdvancedValues>(name: K, v: AdvancedValues[K]) {
     if (name === "negativePrompt") set({ negativePrompt: String(v) });
@@ -199,6 +223,7 @@ export function Composer({
     else if (name === "steps") setS({ steps: Number(v) });
     else if (name === "guidance") setS({ guidanceScale: Number(v) });
     else if (name === "identity") setS({ identityStrength: Number(v) });
+    else if (name === "loraStrength") setS({ loraStrength: Number(v) });
     else if (name === "width") setS({ width: Number(v) });
     else if (name === "height") setS({ height: Number(v) });
   }
@@ -249,7 +274,7 @@ export function Composer({
 
       <div className="mt-3 space-y-2.5 border-t border-line px-4 py-3 @xl:px-5 @3xl:flex @3xl:flex-wrap @3xl:items-center @3xl:gap-x-6 @3xl:space-y-0">
         <PickerGroup title="Method">
-          <SegmentedControl label="Face method" options={METHOD_OPTIONS} value={draft.faceMethod} onValueChange={(v) => set({ faceMethod: v })} testId="method-picker" />
+          <SegmentedControl label="Face method" options={loraReady ? METHOD_OPTIONS_WITH_LORA : METHOD_OPTIONS} value={draft.faceMethod} onValueChange={(v) => set({ faceMethod: v })} testId="method-picker" />
         </PickerGroup>
         <PickerGroup title="Images">
           <SegmentedControl
@@ -291,7 +316,8 @@ export function Composer({
           className={cn(advanced && "bg-surface-2 text-fg")}
           testId="advanced-toggle"
         >
-          Advanced · {draft.settings.steps} steps · id {promptOnly ? "—" : draft.settings.identityStrength.toFixed(2)}
+          Advanced · {draft.settings.steps} steps · id {noIdentity ? "—" : draft.settings.identityStrength.toFixed(2)}
+          {loraUsable ? ` · LoRA ${draft.settings.loraStrength.toFixed(2)}` : ""}
           <ChevronDown aria-hidden className={cn("transition-transform duration-fast", advanced && "rotate-180")} />
         </Button>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3">

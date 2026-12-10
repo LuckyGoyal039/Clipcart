@@ -69,14 +69,18 @@ export const generationSettingsSchema = z.strictObject({
   loraStrength: num(LIMITS.loraStrength.min, LIMITS.loraStrength.max).default(LIMITS.loraStrength.default),
 });
 
-export const createGenerationSchema = z
+/** The face methods LoRA adds when it is switched on (LORA_ENABLED). */
+export const LORA_FACE_METHODS = ["lora", "lora_instantid"] as const;
+
+const buildGenerationSchema = (available: readonly string[]) =>
+  z
   .strictObject({
     characterId: z.uuid({ error: "Must be a UUID" }),
     baseModel: z.literal("sdxl", { error: "Only sdxl is available" }).default("sdxl"),
     faceMethod: z
       .enum(["prompt_only", "instantid", "lora", "lora_instantid"], { error: "Unknown face method" })
-      .refine((v) => (FACE_METHODS_AVAILABLE as readonly string[]).includes(v), {
-        message: `Only ${FACE_METHODS_AVAILABLE.join(" and ")} are available right now`,
+      .refine((v) => available.includes(v), {
+        message: `Only ${available.join(" and ")} are available right now`,
       })
       .default("instantid"),
     prompt: text(LIMITS.prompt.max, LIMITS.prompt.min, false),
@@ -98,7 +102,17 @@ export const createGenerationSchema = z
       });
     }
   });
+
+/** LoRA switched off (the default): lora methods are 422, with today's message and path. */
+export const createGenerationSchema = buildGenerationSchema(FACE_METHODS_AVAILABLE);
+/** LoRA switched on: the lora methods pass validation (the route then checks for a ready LoRA). */
+export const createGenerationSchemaWithLora = buildGenerationSchema([...FACE_METHODS_AVAILABLE, ...LORA_FACE_METHODS]);
 export type CreateGenerationInput = z.input<typeof createGenerationSchema>;
+
+export const createLoraSchema = z.strictObject({
+  baseModel: z.literal("sdxl", { error: "Only sdxl is available" }),
+  preset: z.enum(["quick", "standard"], { error: "Must be quick or standard" }).default("standard"),
+});
 
 export const createCharacterSchema = z.strictObject({
   name: z

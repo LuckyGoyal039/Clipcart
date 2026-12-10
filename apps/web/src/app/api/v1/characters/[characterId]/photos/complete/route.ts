@@ -6,6 +6,7 @@ import { db } from "@/server/db";
 import { ApiError, authed, json, readJson, uuidParam } from "@/server/http";
 import { currentAnalysisJob, enqueueAnalysis } from "@/server/photo-analysis";
 import { headObject } from "@/server/storage";
+import { scheduleQueueWake } from "@/server/wake";
 
 /**
  * Step 2: confirm uploads. HEADs each object (exists, size within limit and as declared,
@@ -77,6 +78,7 @@ export const POST = authed(async ({ user, params, req, requestId }) => {
       ? enqueueAnalysis(tx, c.id, { requestId, reason: "upload" })
       : null);
   });
+  if (jobId) scheduleQueueWake("photos", c.id, requestId);
   const fresh = await db
     .select()
     .from(characterPhotos)

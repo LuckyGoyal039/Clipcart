@@ -97,7 +97,8 @@ MAX_IMAGE_BYTES = 8 * 2**20
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
 
 app = modal.App(APP_NAME)
-weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
+# The weights are stored once, in the `main` environment; a deploy to `dev` mounts the same Volume.
+weights = modal.Volume.from_name(VOLUME_NAME, environment_name="main", create_if_missing=True)
 progress_store = modal.Dict.from_name(PROGRESS_DICT, create_if_missing=True)
 
 ltx_image = (

@@ -14,6 +14,10 @@ const TONE: Record<WorkerState, "ok" | "info" | "warn" | "neutral" | "accent"> =
   paused: "warn",
   offline: "neutral",
   on_demand: "accent",
+  warm: "ok",
+  paused_budget: "warn",
+  paused_owner: "warn",
+  unavailable: "warn",
 };
 
 const DOT: Record<WorkerState, string> = {
@@ -23,10 +27,14 @@ const DOT: Record<WorkerState, string> = {
   paused: "bg-warn",
   offline: "bg-subtle",
   on_demand: "bg-accent",
+  warm: "bg-ok",
+  paused_budget: "bg-warn",
+  paused_owner: "bg-warn",
+  unavailable: "bg-warn",
 };
 
 /**
- * "GPU worker online / busy / offline" badge. Polls every 60 s, and not at all while the tab is hidden.
+ * The cloud GPU badge ("Cloud GPU on demand / starting / busy / ready", or why it is paused). Polls every 60 s, and not at all while the tab is hidden.
  * `compact`: below 640 px only the coloured dot shows (the label stays for screen readers and the tooltip).
  */
 export function WorkerStatusBadge({
