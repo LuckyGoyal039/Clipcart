@@ -47,6 +47,7 @@ def faked(monkeypatch, tmp_path):
         def __init__(self, connect: Any, worker_id: str, host: str, job_types: Any, **kw: Any) -> None:
             assert worker_id == "host:42"
             rec.job_types = tuple(job_types)
+            rec.hb_info = kw.get("info")
             self.disabled = False
 
         def start(self) -> FakeHb:

@@ -104,7 +104,8 @@ jobs:
           else
             pnpm exec playwright test --trace=off --shard=${{ matrix.shard }}/4 \
               --project=contract --project=api --project=e2e --project=photos-contract \
-              --project=photos-ui --project=e2e-extra --project=google-off
+              --project=photos-ui --project=e2e-extra --project=google-off \
+              --project=hostile-v3 --project=hostile-v3-ui
           fi
       - name: Server log (last lines)
         if: failure()

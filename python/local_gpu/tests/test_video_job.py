@@ -34,6 +34,8 @@ class FakeVideoRepo:
         self.writes: list[tuple[str, int]] = []
         self.touches = 0
         self.before_finish = None  # a hook to simulate a delete between the upload and finish_success
+        self.end_sources: dict[str, str] = {}  # end image/photo id -> storage key (rows that exist)
+        self.events: list[str] = []
 
     def _own(self, job):
         return self.repo._own(job)
@@ -41,6 +43,10 @@ class FakeVideoRepo:
     def load_video(self, vid):
         v = self.repo.videos.get(vid)
         return dict(v) if v else None
+
+    def load_end_source(self, video, ref):
+        self.events.append(f"end_lookup:{ref.kind}")
+        return self.end_sources.get(ref.image_id or ref.photo_id)
 
     def mark_started(self, vid, stage, p, engine, gpu_type):
         v = self.repo.videos.get(vid)
@@ -93,9 +99,11 @@ class FakeVideoEngine:
     version = "1"
     needs_gpu = False
 
-    def __init__(self, fault: Exception | None = None) -> None:
+    def __init__(self, fault: Exception | None = None, capabilities: vapi.VideoCapabilities = vapi.FULL_CAPABILITIES) -> None:
         self.fault = fault
         self.calls = 0
+        self.capabilities = capabilities
+        self.requests: list[vapi.VideoRequest] = []
 
     def check(self):
         return None
@@ -106,9 +114,12 @@ class FakeVideoEngine:
     def unload(self):
         return None
 
-    def plan(self, src_w, src_h, aspect, duration_s, motion, seed):
-        return vapi.VideoSettings(width=768, height=768, fps=24, frames=24 * duration_s, duration_s=duration_s,
-                                  motion="zoom_in" if motion == "auto" else motion, seed=seed)
+    def plan(self, src_w, src_h, req):
+        self.requests.append(req)
+        motion = vapi.CAMERA_TO_MOTION[req.camera]
+        return vapi.VideoSettings(width=768, height=768, fps=24, frames=24 * req.duration_s, duration_s=req.duration_s,
+                                  motion="zoom_in" if motion == "auto" else motion, seed=req.seed, camera=req.camera,
+                                  intensity=req.intensity, end_image=req.end_image)
 
     def make_video(self, image, prompt, settings, out_path, ctx):
         self.calls += 1
@@ -377,6 +388,200 @@ def test_malformed_payload_fails_only_the_job(vrt, no_ffmpeg, payload):
     assert vrt.repo.videos[VID]["status"] == "queued"
 
 
+def test_v2_row_plans_the_motion_column_at_intensity_50(vrt, no_ffmpeg):
+    res = video_job.process_video(vrt, add_video(vrt, video={"motion": "pan_left", "settings": {}}))
+    assert res.status == "succeeded"
+    assert vrt.video_engine.requests == [vapi.VideoRequest(aspect="square", duration_s=3, seed=5, camera="pan_left",
+                                                           intensity=50)]
+
+
+def test_v3_settings_reach_plan(vrt, no_ffmpeg):
+    job = add_video(vrt, video={"motion": "zoom_in", "settings": {"v": 1, "camera": "dolly_in", "intensity": 70}})
+    assert video_job.process_video(vrt, job).status == "succeeded"
+    (req,) = vrt.video_engine.requests
+    assert (req.camera, req.intensity, req.end_image) == ("dolly_in", 70, None)
+
+
+@pytest.mark.parametrize("settings", [
+    {"camera": "spin"}, {"intensity": -1}, {"intensity": 101}, {"intensity": 50.5}, {"intensity": "50"},
+    {"intensity": True}, {"intensity": None}, {"end": [1]}, {"end": {"kind": "video"}},
+    {"end": {"kind": "generation_image", "imageId": "nope"}},
+    {"end": {"kind": "character_photo", "photoId": "11111111-2222-4333-8444-555555555555", "imageId": "x"}},
+    "camera=static",
+])
+def test_malformed_settings_fail_final_before_any_download(vrt, no_ffmpeg, settings):
+    gets = []
+    vrt.storage.get = lambda key: gets.append(key)  # type: ignore[method-assign]
+    res = video_job.process_video(vrt, add_video(vrt, video={"settings": settings}))
+    assert res.status == "failed" and (res.failure.code, res.failure.reason) == ("VALIDATION_FAILED", "invalid_payload")
+    assert gets == [] and vrt.video_engine.calls == 0
+    assert vrt.repo.videos[VID]["status"] == "failed"
+
+
+def test_job_claimed_logs_the_controls_but_never_the_prompt(vrt, no_ffmpeg, capsys):
+    video_job.process_video(vrt, add_video(vrt, video={"settings": {"v": 1, "camera": "handheld", "intensity": 80}}))
+    out = capsys.readouterr()
+    text = out.out + out.err
+    line = next(ln for ln in text.splitlines() if "job_claimed" in ln)
+    assert "handheld" in line and "80" in line and "endFrame" in line
+    assert "a secret prompt" not in text
+
+
+# ------------------------------------------------------------------ V3: end frame and capabilities
+END_IMG = "33333333-2222-4333-8444-555555555555"
+END_GEN = "44444444-2222-4333-8444-555555555555"
+END_KEY = f"u/{USER}/c/{CHAR}/gen/g2/0.webp"
+END_SETTINGS = {"v": 1, "camera": "dolly_in", "intensity": 70,
+                "end": {"kind": "generation_image", "imageId": END_IMG, "generationId": END_GEN}}
+
+
+def add_end_video(vrt, settings=None, data=None):
+    vrt.vrepo.end_sources[END_IMG] = END_KEY
+    vrt.storage.objects[END_KEY] = (data or imgutil.encode(imgutil.face_like_rgb(640, 640), "WEBP"), "image/webp")
+    return add_video(vrt, video={"motion": "zoom_in", "settings": settings or END_SETTINGS})
+
+
+def _record_gets(vrt):
+    gets = []
+    real = vrt.storage.get
+
+    def get(key):
+        gets.append(key)
+        vrt.vrepo.events.append(f"get:{key}")
+        return real(key)
+
+    vrt.storage.get = get  # type: ignore[method-assign]
+    return gets
+
+
+def test_end_frame_success_downloads_both_and_plans_with_the_end_image(vrt, no_ffmpeg, capsys):
+    job = add_end_video(vrt)
+    gets = _record_gets(vrt)
+    res = video_job.process_video(vrt, job)
+    assert res.status == "succeeded"
+    assert gets == [SRC_KEY, END_KEY]
+    assert vrt.vrepo.events[0] == "end_lookup:generation_image"  # the lookup comes before ANY download
+    (req,) = vrt.video_engine.requests
+    assert (req.camera, req.intensity) == ("dolly_in", 70)
+    assert req.end_image is not None and req.end_image.mode == "RGB" and req.end_image.size == (640, 640)
+    assert set(vrt.storage.objects) - {SRC_KEY, END_KEY} == set(keys())
+    text = "".join(capsys.readouterr())
+    line = next(ln for ln in text.splitlines() if "job_claimed" in ln)
+    assert "dolly_in" in line and "70" in line and "endFrame" in line and "a secret prompt" not in text
+
+
+def test_end_frame_photo_kind(vrt, no_ffmpeg):
+    vrt.vrepo.end_sources[END_IMG] = END_KEY
+    vrt.storage.objects[END_KEY] = (imgutil.encode(imgutil.face_like_rgb(300, 300), "PNG"), "image/png")
+    job = add_video(vrt, video={"settings": {"v": 1, "camera": "auto", "intensity": 50,
+                                             "end": {"kind": "character_photo", "photoId": END_IMG}}})
+    assert video_job.process_video(vrt, job).status == "succeeded"
+    assert vrt.vrepo.events[0] == "end_lookup:character_photo"
+
+
+def test_end_row_missing_fails_final_with_zero_downloads(vrt, no_ffmpeg):
+    job = add_end_video(vrt)
+    del vrt.vrepo.end_sources[END_IMG]  # the generation was deleted (rows gone, maybe the file too)
+    gets = _record_gets(vrt)
+    res = video_job.process_video(vrt, job)
+    assert res.status == "failed"
+    assert (res.failure.code, res.failure.reason) == ("SOURCE_MISSING", "end_source_deleted")
+    assert res.failure.message == "The end image was deleted before the video started."
+    assert gets == [] and vrt.video_engine.calls == 0
+    assert vrt.repo.videos[VID]["error_code"] == "SOURCE_MISSING"
+
+
+def test_end_file_gone_is_source_missing(vrt, no_ffmpeg):
+    job = add_end_video(vrt)
+    del vrt.storage.objects[END_KEY]
+    from clipcart_local.storage import StorageNotFound
+
+    real = vrt.storage.get
+
+    def get(key):
+        if key == END_KEY:
+            raise StorageNotFound("NoSuchKey")
+        return real(key)
+
+    vrt.storage.get = get  # type: ignore[method-assign]
+    res = video_job.process_video(vrt, job)
+    assert res.status == "failed" and (res.failure.code, res.failure.reason) == ("SOURCE_MISSING", "end_source_deleted")
+
+
+def test_end_storage_error_is_retried(vrt, no_ffmpeg):
+    job = add_end_video(vrt)
+    from clipcart_local.storage import StorageError
+
+    real = vrt.storage.get
+
+    def get(key):
+        if key == END_KEY:
+            raise StorageError("timeout")
+        return real(key)
+
+    vrt.storage.get = get  # type: ignore[method-assign]
+    res = video_job.process_video(vrt, job)
+    assert res.status == "waiting" and (res.failure.code, res.failure.reason) == ("STORAGE_ERROR", "end_source_download_failed")
+    assert vrt.repo.videos[VID]["status"] == "queued"
+
+
+def _png_header(w: int, h: int) -> bytes:
+    """A PNG whose IHDR claims w x h with almost no pixel data."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00")) + chunk(b"IEND", b""))
+
+
+@pytest.mark.parametrize(("data", "reason"), [
+    (b"not an image", "end_source_unreadable"),
+    (imgutil.encode(imgutil.face_like_rgb(40, 40), "PNG"), "end_source_too_small"),
+    (_png_header(8000, 8000), "end_source_too_large"),
+])
+def test_bad_end_image_is_a_final_validation_failure(vrt, no_ffmpeg, data, reason):
+    job = add_end_video(vrt, data=data)
+    res = video_job.process_video(vrt, job)
+    assert res.status == "failed" and (res.failure.code, res.failure.reason) == ("VALIDATION_FAILED", reason)
+    assert res.failure.message == policy.SOURCE_INVALID_MESSAGES[reason]
+    assert vrt.video_engine.calls == 0
+
+
+@pytest.mark.parametrize("settings", [
+    {"v": 1, "camera": "dolly_in", "intensity": 50},
+    {"v": 1, "camera": "auto", "intensity": 50, "end": {"kind": "character_photo", "photoId": END_IMG}},
+])
+def test_legacy_engine_refuses_v3_options_before_any_download(vrt, no_ffmpeg, settings):
+    vrt.video_engine = FakeVideoEngine(capabilities=vapi.LEGACY_CAPABILITIES)
+    vrt.vrepo.end_sources[END_IMG] = END_KEY
+    gets = _record_gets(vrt)
+    res = video_job.process_video(vrt, add_video(vrt, video={"settings": settings}))
+    assert res.status == "failed"
+    assert (res.failure.code, res.failure.reason) == ("VALIDATION_FAILED", "unsupported_setting")
+    assert "cannot make this video" in res.failure.message
+    assert gets == [] and vrt.vrepo.events == [] and vrt.video_engine.calls == 0
+
+
+def test_engine_without_intensity_renders_the_default(vrt, no_ffmpeg, capsys):
+    vrt.video_engine = FakeVideoEngine(capabilities=vapi.VideoCapabilities(frozenset(vapi.CAMERAS), False, True))
+    res = video_job.process_video(vrt, add_video(vrt, video={"settings": {"v": 1, "camera": "tilt_up", "intensity": 80}}))
+    assert res.status == "succeeded"
+    assert vrt.video_engine.requests[0].intensity == 50 and vrt.video_engine.requests[0].camera == "tilt_up"
+    assert "intensity_ignored" in "".join(capsys.readouterr())
+
+
+def test_v2_start_path_is_untouched_by_an_end_frame(vrt, no_ffmpeg):
+    """A deleted START source still fails first (V2 order), without the end lookup costing a download."""
+    job = add_end_video(vrt)
+    vrt.repo.videos[VID]["source_image_id"] = None
+    gets = _record_gets(vrt)
+    res = video_job.process_video(vrt, job)
+    assert (res.failure.code, res.failure.reason) == ("SOURCE_MISSING", "source_deleted") and gets == []
+
+
 def test_missing_video_row_fails_only_the_job(vrt, no_ffmpeg):
     job = add_video(vrt)
     del vrt.repo.videos[VID]
@@ -530,5 +735,25 @@ def test_real_kenburns_end_to_end(vrt, tmp_root):
     assert (info["width"], info["height"], info["frames"]) == (1024, 576, 96)
     assert ffmpeg.moov_before_mdat(p)
     v = vrt.repo.videos[VID]
-    assert v["engine"] == "kenburns@1" and v["duration_ms"] == 4000
+    assert v["engine"] == "kenburns@2" and v["duration_ms"] == 4000
+    shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+@pytest.mark.ffmpeg
+def test_real_kenburns_end_frame_end_to_end(vrt, tmp_root):
+    from PIL import Image
+
+    from clipcart_core.video.kenburns import KenBurnsEngine
+
+    eng = KenBurnsEngine()
+    eng.check()
+    vrt.video_engine = eng
+    job = add_end_video(vrt, data=imgutil.encode(Image.new("RGB", (512, 512), (255, 0, 0)), "PNG"))
+    res = video_job.process_video(vrt, job)
+    assert res.status == "succeeded", res
+    p = tmp_root.parent / "end.mp4"
+    p.write_bytes(vrt.storage.objects[keys()[0]][0])
+    info = ffmpeg.probe(p)
+    assert (info["width"], info["height"], info["frames"]) == (768, 768, 72)
+    assert vrt.repo.videos[VID]["engine"] == "kenburns@2"
     shutil.rmtree(tmp_root, ignore_errors=True)

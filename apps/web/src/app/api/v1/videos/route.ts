@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { jobs, videos } from "@/db/schema";
-import { createVideoSchema, listVideosQuerySchema } from "@/lib/video-schemas";
+import { VIDEO_CAMERA_MOTION, createVideoSchema, listVideosQuerySchema } from "@/lib/video-schemas";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { DAILY_VIDEO_LIMIT_PER_USER, MAX_ACTIVE_VIDEOS, activeVideos, secondsUntilUtcMidnight, videosUsedToday } from "@/server/guards";
@@ -16,8 +16,10 @@ import {
   parseQuery,
   readJson,
 } from "@/server/http";
+import { unsupportedSettings } from "@/lib/video-capabilities";
 import { log } from "@/server/log";
 import { newestFirst, olderThan } from "@/server/pagination";
+import { getVideoCapabilities } from "@/server/video-capabilities";
 import { resolveSource, serializeVideos, type VideoRow } from "@/server/videos";
 
 export const GET = authed(async ({ req, user, requestId }) => {
@@ -47,8 +49,10 @@ export const GET = authed(async ({ req, user, requestId }) => {
 
 /**
  * Queue a video from one of the user's generated images or accepted photos. Checks, in order: signed in, kill
- * switches (GENERATION_ENABLED, VIDEO_ENABLED), body, idempotency replay, source owned (404) and ready (409),
- * then inside the per-user lock: replay again, active cap (2 queued + running), daily cap (10 per UTC day).
+ * switches (GENERATION_ENABLED, VIDEO_ENABLED), body, idempotency replay, the live engines' capabilities (V3: 422 per
+ * unsupported field), source owned (404) and ready (409), the end frame (V3: owned 404, ready 409, same character
+ * 422), then inside the per-user lock: replay again, active
+ * cap (2 queued + running), daily cap (10 per UTC day). An end-frame video counts as one video.
  * Inserts the video and its generate_video job in one transaction; the laptop worker polls `jobs`.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
@@ -82,7 +86,24 @@ export const POST = authed(async ({ req, user, requestId }) => {
     if (prev) return replay(prev);
   }
 
+  // What the live video workers can make (V3). An option one of them lacks is refused here, before any lookup.
+  const unsupported = unsupportedSettings(body, await getVideoCapabilities());
+  if (unsupported.length) {
+    const n = unsupported.length;
+    throw new ApiError(422, "VALIDATION_FAILED", "Request validation failed", `${n} field${n === 1 ? " is" : "s are"} invalid.`, {
+      errors: unsupported,
+    });
+  }
+
   const source = await resolveSource(user.id, body.source);
+  // The end frame: owned (404 first, so another user's image never reveals its character), ready (409), and of the
+  // same character as the start (422).
+  const end = body.endFrame ? await resolveSource(user.id, body.endFrame, "end") : null;
+  if (end && end.characterId !== source.characterId) {
+    throw new ApiError(422, "VALIDATION_FAILED", "Request validation failed", "1 field is invalid.", {
+      errors: [{ path: "endFrame", message: "The end frame must show the same character." }],
+    });
+  }
 
   // Frees queue slots held by videos no worker picked up in 30 minutes (before the active cap check).
   await expireOverdueVideosForUser(user.id, requestId);
@@ -135,7 +156,17 @@ export const POST = authed(async ({ req, user, requestId }) => {
           sourceStorageKey: source.storageKey,
           prompt: body.prompt,
           durationS: body.durationS,
-          motion: body.motion,
+          // The legacy column keeps one of the five V2 motions (the 0007 CHECK); the V3 controls go to settings.
+          motion: VIDEO_CAMERA_MOTION[body.camera],
+          settings: {
+            v: 1,
+            camera: body.camera,
+            intensity: body.intensity,
+            ...(end &&
+              (end.kind === "generation_image"
+                ? { end: { kind: end.kind, imageId: end.imageId!, generationId: end.generationId! } }
+                : { end: { kind: end.kind, photoId: end.photoId! } })),
+          },
           aspect: body.aspect,
           seed,
           status: "queued",

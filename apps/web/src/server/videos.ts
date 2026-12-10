@@ -4,8 +4,8 @@
  */
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { characterPhotos, characters, generationImages, generations, jobs, videos } from "@/db/schema";
-import type { CreateVideoBody } from "@/lib/video-schemas";
-import { VIDEO_STAGES, type Video, type VideoStage } from "@/lib/video-types";
+import { readVideoSettings, type CreateVideoBody, type StoredEndFrame } from "@/lib/video-schemas";
+import { VIDEO_STAGES, type Video, type VideoEndFrame, type VideoStage } from "@/lib/video-types";
 import { db } from "./db";
 import { ApiError, notFound } from "./http";
 import { presignGet } from "./storage";
@@ -34,8 +34,12 @@ export type ResolvedSource = {
   storageKey: string;
 };
 
-/** The source image or photo, owned by `userId` (404 otherwise). A photo must have passed the face check (409). */
-export async function resolveSource(userId: string, source: VideoSource): Promise<ResolvedSource> {
+/**
+ * The source (or end frame) image or photo, owned by `userId` (404 otherwise, whether it belongs to someone else or
+ * does not exist). A photo must have passed the face check (409).
+ */
+export async function resolveSource(userId: string, source: VideoSource, role: "start" | "end" = "start"): Promise<ResolvedSource> {
+  const end = role === "end";
   if (source.kind === "generation_image") {
     const [row] = await db
       .select({
@@ -47,7 +51,7 @@ export async function resolveSource(userId: string, source: VideoSource): Promis
       .from(generationImages)
       .innerJoin(generations, eq(generations.id, generationImages.generationId))
       .where(and(eq(generationImages.id, source.imageId), eq(generations.userId, userId)));
-    if (!row) throw notFound("Image");
+    if (!row) throw notFound(end ? "End frame image" : "Image");
     return { kind: source.kind, characterId: row.characterId, generationId: row.generationId, imageId: row.imageId, photoId: null, storageKey: row.storageKey };
   }
   const [row] = await db
@@ -60,9 +64,14 @@ export async function resolveSource(userId: string, source: VideoSource): Promis
     .from(characterPhotos)
     .innerJoin(characters, eq(characters.id, characterPhotos.characterId))
     .where(and(eq(characterPhotos.id, source.photoId), eq(characters.userId, userId)));
-  if (!row) throw notFound("Photo");
+  if (!row) throw notFound(end ? "End frame photo" : "Photo");
   if (row.status !== "accepted") {
-    throw new ApiError(409, "SOURCE_NOT_READY", "Photo not ready", "Only photos that passed the face check can be animated.");
+    throw new ApiError(
+      409,
+      "SOURCE_NOT_READY",
+      "Photo not ready",
+      end ? "Only photos that passed the face check can be used as the end frame." : "Only photos that passed the face check can be animated.",
+    );
   }
   return { kind: source.kind, characterId: row.characterId, generationId: null, imageId: null, photoId: row.photoId, storageKey: row.storageKey };
 }
@@ -77,11 +86,61 @@ async function queuePosition(v: VideoRow): Promise<number | null> {
   return n + 1;
 }
 
+type EndLookup = { userId: string; characterId: string; thumbKey: string; generationId: string | null };
+
+/**
+ * The end frames' live rows, by id, with the owner and character they belong to. settings.end holds ids only, so a
+ * deleted image or photo simply has no row here (and a tampered id that is not this user's and character's is
+ * ignored, the same scope as the worker's lookup).
+ */
+async function loadEndFrames(ends: StoredEndFrame[]): Promise<Map<string, EndLookup>> {
+  const imageIds = [...new Set(ends.flatMap((e) => (e.kind === "generation_image" ? [e.imageId] : [])))];
+  const photoIds = [...new Set(ends.flatMap((e) => (e.kind === "character_photo" ? [e.photoId] : [])))];
+  const [imgs, photos] = await Promise.all([
+    imageIds.length
+      ? db
+          .select({ id: generationImages.id, thumbKey: generationImages.thumbKey, generationId: generations.id, userId: generations.userId, characterId: generations.characterId })
+          .from(generationImages)
+          .innerJoin(generations, eq(generations.id, generationImages.generationId))
+          .where(inArray(generationImages.id, imageIds))
+      : Promise.resolve([]),
+    photoIds.length
+      ? db
+          .select({ id: characterPhotos.id, storageKey: characterPhotos.storageKey, analysis: characterPhotos.analysis, userId: characters.userId, characterId: characterPhotos.characterId })
+          .from(characterPhotos)
+          .innerJoin(characters, eq(characters.id, characterPhotos.characterId))
+          .where(inArray(characterPhotos.id, photoIds))
+      : Promise.resolve([]),
+  ]);
+  const out = new Map<string, EndLookup>();
+  for (const i of imgs) out.set(`i:${i.id}`, { userId: i.userId, characterId: i.characterId, thumbKey: i.thumbKey, generationId: i.generationId });
+  for (const p of photos) out.set(`p:${p.id}`, { userId: p.userId, characterId: p.characterId, thumbKey: p.analysis?.thumbKey ?? p.storageKey, generationId: null });
+  return out;
+}
+
+async function endFrameOf(v: VideoRow, end: StoredEndFrame | null, live: Map<string, EndLookup>): Promise<VideoEndFrame | null> {
+  if (!end) return null;
+  const key = end.kind === "generation_image" ? `i:${end.imageId}` : `p:${end.photoId}`;
+  const row = live.get(key);
+  if (!row || row.userId !== v.userId || row.characterId !== v.characterId) {
+    return { kind: end.kind, generationId: null, imageId: null, photoId: null, thumbnailUrl: null };
+  }
+  return {
+    kind: end.kind,
+    generationId: row.generationId,
+    imageId: end.kind === "generation_image" ? end.imageId : null,
+    photoId: end.kind === "character_photo" ? end.photoId : null,
+    thumbnailUrl: await presignGet(row.thumbKey),
+  };
+}
+
 export async function serializeVideos(rows: VideoRow[], opts: { withQueuePosition?: boolean } = {}): Promise<Video[]> {
   if (rows.length === 0) return [];
+  const controls = new Map(rows.map((r) => [r.id, readVideoSettings(r.settings, r.motion)]));
+  const ends = [...controls.values()].flatMap((c) => (c.end ? [c.end] : []));
   const imageIds = [...new Set(rows.map((r) => r.sourceImageId).filter((x): x is string => !!x))];
   const photoIds = [...new Set(rows.map((r) => r.sourcePhotoId).filter((x): x is string => !!x))];
-  const [imgs, photos, chars] = await Promise.all([
+  const [imgs, photos, chars, endRows] = await Promise.all([
     imageIds.length
       ? db.select({ id: generationImages.id, thumbKey: generationImages.thumbKey }).from(generationImages).where(inArray(generationImages.id, imageIds))
       : Promise.resolve([]),
@@ -95,6 +154,7 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
       .select({ id: characters.id, name: characters.name })
       .from(characters)
       .where(inArray(characters.id, [...new Set(rows.map((r) => r.characterId))])),
+    ends.length ? loadEndFrames(ends) : Promise.resolve(new Map<string, EndLookup>()),
   ]);
   const imgThumb = new Map(imgs.map((i) => [i.id, i.thumbKey]));
   const photoThumb = new Map(photos.map((p) => [p.id, p.analysis?.thumbKey ?? p.storageKey]));
@@ -104,11 +164,13 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
     rows.map(async (v) => {
       const sourceKey = v.sourceImageId ? imgThumb.get(v.sourceImageId) : v.sourcePhotoId ? photoThumb.get(v.sourcePhotoId) : undefined;
       const done = v.status === "succeeded" && v.storageKey && v.posterKey && v.thumbKey;
-      const [url, posterUrl, thumbnailUrl, sourceThumb] = await Promise.all([
+      const c = controls.get(v.id)!;
+      const [url, posterUrl, thumbnailUrl, sourceThumb, endFrame] = await Promise.all([
         done ? presignGet(v.storageKey!) : null,
         done ? presignGet(v.posterKey!) : null,
         done ? presignGet(v.thumbKey!) : null,
         sourceKey ? presignGet(sourceKey) : null,
+        endFrameOf(v, c.end, endRows),
       ]);
       const stage = (VIDEO_STAGES as readonly string[]).includes(v.stage) ? (v.stage as VideoStage) : "queued";
       return {
@@ -125,6 +187,9 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
         prompt: v.prompt,
         durationS: v.durationS,
         motion: v.motion,
+        camera: c.camera,
+        intensity: c.intensity,
+        endFrame,
         aspect: v.aspect,
         seed: v.seed,
         status: v.status,

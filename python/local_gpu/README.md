@@ -121,6 +121,22 @@ ffprobe (h264, yuv420p, size, duration, faststart, <= 50 MB), make the poster + 
 `u/{userId}/c/{characterId}/vid/{videoId}/` only while the job and the video row are still ours. Design:
 docs/02-system-design.md §14. The web app needs `VIDEO_ENABLED=true`.
 
+**V3 video controls** (camera presets, intensity, an optional end frame; design §14.1). The engine `kenburns@2` renders
+18 camera presets scaled by the intensity (50 = the V2 move) and blends into an end image with a fixed crossfade. Its
+capabilities depend on the ffmpeg filters: `zoompan` is required; `xfade` adds end frames; `tmix` adds crash zoom and
+whip pan; `perspective` adds the orbits (the gyan.dev "full" build has all of them). A video worker publishes them in
+its heartbeat as `info.videoEngine`; see what the app uses with `GET /api/v1/videos/capabilities` (signed in), or:
+
+```sql
+select worker_id, state, info->'videoEngine' from worker_heartbeats where 'generate_video' = any(job_types) order by last_seen_at desc limit 5;
+```
+
+**Update this worker BEFORE the V3 web app goes live** (there is no on/off switch): a pre-V3 worker publishes no
+capabilities, so while it is online the app greys out the V3 options; but if no video worker is online when a V3
+video is queued and a pre-V3 worker starts later, it renders the mapped legacy motion without the end frame (its
+`videos.engine` reads `kenburns@1`). The worker checks every job against its own engine first: an unsupported camera
+or end frame fails `VALIDATION_FAILED / unsupported_setting` before any download. Runbook §7.
+
 ## Auto-start on Windows, pause, status
 
 `service\install-worker-task.ps1` registers a scheduled task that starts the worker 60 s after you log on (below-normal
@@ -177,7 +193,8 @@ uv run --frozen pytest -m ffmpeg          # the video tests that run real ffmpeg
 
 `ffmpeg`-marked tests skip when ffmpeg is not on PATH; `CLIPCART_REQUIRE_FFMPEG=1` (set on CI) makes that a failure.
 The real placeholder worker end to end runs from the web app: `pnpm --filter web exec playwright test --project=videos-real`
-(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`). The hostile round's attacks on the
+(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`, e.g. `venv-gpu-v3` for the V3
+worktree; the V3 specs make `e2e-v3-*` users and run the worker with `--user-email-like "e2e-v3-%@test.clipcart.local"`). The hostile round's attacks on the
 real worker run in `--project=videos-hardening --workers=1` (about 20 min, CPU only).
 
 The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,
