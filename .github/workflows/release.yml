@@ -135,7 +135,12 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           DEPLOYMENT_URL: ${{ needs.build.outputs.url }}
-        run: vercel promote "$DEPLOYMENT_URL" --yes --timeout=5m
+        run: |
+          if [ -z "$DEPLOYMENT_URL" ]; then
+            echo "::error::the build job passed no staged deployment URL; nothing promoted"
+            exit 1
+          fi
+          vercel promote "$DEPLOYMENT_URL" --yes --timeout=5m
       - name: Smoke test the production domain (red on any 5xx)
         run: |
           fail=0
