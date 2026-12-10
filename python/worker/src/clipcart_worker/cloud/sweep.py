@@ -169,7 +169,7 @@ def default_deps(state: Any, spawn: Mapping[str, Callable[[], Any]], spawn_train
 
     def train_repo_factory() -> Any:
         settings.require("DATABASE_URL")
-        return connect_train_queue(settings.database_url)
+        return connect_train_queue(settings.database_url, email_like=settings.claim_email_like or None)
 
     train = TrainSweep(train_repo_factory, spawn_train, reload=lora_reload, commit=lora_commit) if spawn_train else None
     return SweepDeps(settings=settings, repo_factory=repo_factory, breaker=Breaker(state), spawn=spawn, train=train)

@@ -3,9 +3,9 @@
 Dependencies are injected (TrainDeps) and nothing here imports modal, so every path runs on fakes in the tests.
 
 Flow:
-1. settings; connect; breaker open -> breaker_open
+1. settings (+ the stage check); the owner's kill switch -> paused; connect; breaker open -> breaker_open
 2. peek the oldest waiting training (lora still queued); none -> idle
-3. today's spend + that training's reserve > DAILY_BUDGET_USD -> over_budget (NOT claimed; the sweep fails it
+3. today's or this month's spend + that training's reserve > the budget -> over_budget (NOT claimed; the sweep fails it
    after TRAIN_QUEUE_TIMEOUT_MIN when the day never gets cheaper)
 4. load the training models (a LoadError opens the shared breaker, returns load_failed, claims nothing)
 5. claim exactly that job; START (lora queued -> training); 0 rows -> the job is done {skipped: lora_gone}
@@ -48,7 +48,7 @@ from clipcart_worker.cloud.constants import (
 )
 from clipcart_worker.cloud.logs import emit
 from clipcart_worker.cloud.settings import DB_KEYS, S3_KEYS, CloudConfigError, CloudSettings
-from clipcart_worker.cloud.train_sql import LoraGone
+from clipcart_worker.cloud.train_sql import LoraGone, over_train_budget
 
 _SIX = Decimal("0.000001")
 _THREE = Decimal("0.001")
@@ -104,7 +104,7 @@ def safe_load_components(models_dir: Path | None = None) -> Any:
 def _make_repo(settings: CloudSettings) -> Any:
     from clipcart_worker.cloud.train_sql import connect_train_queue
 
-    return connect_train_queue(settings.database_url, "clipcart-modal-train")
+    return connect_train_queue(settings.database_url, "clipcart-modal-train", settings.claim_email_like or None)
 
 
 def _make_storage(settings: CloudSettings) -> Any:
@@ -183,9 +183,13 @@ def train_once(deps: TrainDeps) -> dict[str, Any]:
         try:
             settings = deps.settings()
             settings.require(*DB_KEYS, *S3_KEYS)
+            settings.check_stage()  # a Secret of the other stage never touches a database
         except CloudConfigError as exc:
             emit("train_config_error", level="error", missing=exc.missing, invalid=exc.invalid)
             out["status"] = "config_error"
+            return out
+        if deps.breaker.is_paused():  # the owner's kill switch: no GPU, no claim
+            out["status"] = "paused"
             return out
         repo = deps.make_repo(settings)
         is_open, why = deps.breaker.is_open()
@@ -196,8 +200,9 @@ def train_once(deps: TrainDeps) -> dict[str, Any]:
         if nxt is None:
             out["status"] = "idle"
             return out
-        if repo.spent_today() + nxt.reserve_usd > settings.daily_budget_usd:
-            out.update(status="over_budget", loraId=nxt.lora_id)
+        over = over_train_budget(repo, settings, nxt.reserve_usd)
+        if over is not None:
+            out.update(status="over_budget", budget=over, loraId=nxt.lora_id)
             return out
         components = deps.load()
         if isinstance(components, LoadFailed):
