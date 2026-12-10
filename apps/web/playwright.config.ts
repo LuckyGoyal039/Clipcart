@@ -90,6 +90,20 @@ export default defineConfig({
     // The real worker under attack (adopted from the hostile V2 round): a slow-ffmpeg shim, kills mid-encode, odd sources,
     // ffmpeg missing, the deadline, cancel races. CPU only, about 20 min. Run with --workers=1.
     { name: "videos-hardening", testMatch: /videos-hardening[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
+    // Hostile V3 round (video controls), adopted: pure functions and the API (no worker; jobs are parked), and the UI
+    // in Chromium with mocked capabilities. Both run on GitHub Actions (e2e.yml). Precondition: no pre-V3 video worker
+    // online (its heartbeat narrows the capabilities).
+    { name: "hostile-v3", testMatch: /hostile-v3[\/](unit|api)-.*\.spec\.ts$/, timeout: 300_000 },
+    {
+      name: "hostile-v3-ui",
+      testMatch: /hostile-v3[\/]ui-.*\.spec\.ts$/,
+      timeout: 180_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+    },
+    // ...and its real-worker attacks (`clipcart-local-worker --once --job-id`, venv-gpu-v3 and the pre-V3 venv-gpu-v2):
+    // local only, never on CI.
+    { name: "hostile-v3-worker", testMatch: /hostile-v3[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
     // Videos switched off: needs a server started WITHOUT VIDEO_ENABLED (unset = off). Branded Edge.
     {
       name: "videos-off",
