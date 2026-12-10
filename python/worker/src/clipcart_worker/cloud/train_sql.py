@@ -385,7 +385,7 @@ def check_and_spawn_train(deps: Any, source: str) -> tuple[bool, str]:
         return False, "not_configured"
     if deps.breaker.is_paused():
         return False, "paused"
-    is_open, _why = deps.breaker.is_open()
+    is_open, _why = deps.breaker.for_pool("train").is_open()  # training's own breaker, never the GPU pool's
     if is_open:
         return False, "breaker_open"
     repo = None

@@ -273,12 +273,12 @@ def cmd_status(args: Any, api: ModalApi, out: TextIO) -> int:
     print(f"kill switch: {'ON' if isinstance(paused, dict) and paused.get('paused') is True else 'off'}", file=out)
     import time
 
-    for pool in c.POOLS:
-        key = "breaker" if pool.name == "gpu" else f"breaker:{pool.name}"
+    for pool in [*(p.name for p in c.POOLS), "train"]:
+        key = "breaker" if pool == "gpu" else f"breaker:{pool}"
         b = api.dict_get(args.env, key)
         until = float(b.get("until") or 0) if isinstance(b, dict) else 0.0
         state = f"OPEN ({b.get('reason')}, {int(until - time.time())} s left)" if until > time.time() else "closed"
-        print(f"breaker {pool.name}: {state}", file=out)
+        print(f"breaker {pool}: {state}", file=out)
     print(f"wake URL: {api.wake_url(args.env) or '(not deployed)'}", file=out)
     return EXIT_OK
 

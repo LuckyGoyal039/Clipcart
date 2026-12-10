@@ -7,7 +7,7 @@ Flow:
 2. peek the oldest waiting training (lora still queued); none -> idle
 3. today's or this month's spend + that training's reserve > the budget -> over_budget (NOT claimed; the sweep fails it
    after TRAIN_QUEUE_TIMEOUT_MIN when the day never gets cheaper)
-4. load the training models (a LoadError opens the shared breaker, returns load_failed, claims nothing)
+4. load the training models (a LoadError opens the TRAINING breaker, returns load_failed, claims nothing)
 5. claim exactly that job; START (lora queued -> training); 0 rows -> the job is done {skipped: lora_gone}
 6. photos = the lora's photo_ids still accepted and not held out; < MIN_TRAIN_PHOTOS -> NOT_ENOUGH_PHOTOS
 7. download (the storage has get only: a training never uploads anything to S3), crop, train with progress
@@ -192,7 +192,9 @@ def train_once(deps: TrainDeps) -> dict[str, Any]:
             out["status"] = "paused"
             return out
         repo = deps.make_repo(settings)
-        is_open, why = deps.breaker.is_open()
+        # Training has its own breaker (key breaker:train): a training load failure never stops image generation.
+        breaker = deps.breaker.for_pool("train")
+        is_open, why = breaker.is_open()
         if is_open:
             out.update(status="breaker_open", reason=why)
             return out
@@ -206,7 +208,7 @@ def train_once(deps: TrainDeps) -> dict[str, Any]:
             return out
         components = deps.load()
         if isinstance(components, LoadFailed):
-            deps.breaker.open(components.kind, BREAKER_WEIGHTS_S if components.kind == "weights_missing" else BREAKER_S)
+            breaker.open(components.kind, BREAKER_WEIGHTS_S if components.kind == "weights_missing" else BREAKER_S)
             emit("train_model_load_failed", level="error", kind=components.kind, detail=components.msg[:300])
             out.update(status="load_failed", reason=components.kind)
             return out
