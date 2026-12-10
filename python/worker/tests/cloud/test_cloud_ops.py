@@ -107,3 +107,28 @@ def test_real_cli_deploy_in_a_guarded_subprocess_stops_at_the_gate(tmp_path):
     assert "CLIPCART-NETGUARD-BLOCKED" not in proc.stderr.decode(errors="replace")
     out = proc.stdout.decode()
     assert "Gate G is closed" in out and "deploying:" not in out
+
+
+# --------------------------------------------------------------------------- M4 rollback
+class FakeTrainQueue:
+    def __init__(self) -> None:
+        self.failed = 0
+        self.closed = False
+
+    def fail_queue(self):
+        self.failed += 1
+        return ["j1", "j2"]
+
+    def close(self):
+        self.closed = True
+
+
+def test_fail_train_queue_needs_confirm_and_never_runs_a_subprocess():
+    q = FakeTrainQueue()
+    out = io.StringIO()
+    r = FakeRunner()
+    assert ops.main(["fail-train-queue"], runner=r, out=out, train_queue=lambda: q) == ops.EXIT_USAGE
+    assert q.failed == 0
+    assert ops.main(["fail-train-queue", "--confirm"], runner=r, out=out, train_queue=lambda: q) == ops.EXIT_OK
+    assert q.failed == 1 and q.closed and r.calls == []
+    assert "failed 2 waiting LoRA training(s)" in out.getvalue()

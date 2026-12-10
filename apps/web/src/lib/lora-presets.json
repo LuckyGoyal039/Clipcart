@@ -1,0 +1,35 @@
+{
+  "$comment": "LoRA training presets. Must equal python/core/src/clipcart_core/lora/presets.py (python/core/tests/test_lora_presets.py checks it). quick times and costs are measured on an A10 (2026-12-10: 0.671 s/step, 359 s, peak VRAM 5455 MB, $0.121); standard is still an estimate.",
+  "trigger": "ohwx",
+  "minAccepted": 10,
+  "minTrain": 8,
+  "maxTrain": 20,
+  "trainingsPerDay": 2,
+  "defaultPreset": "standard",
+  "presets": {
+    "quick": {
+      "steps": 400,
+      "resolution": 768,
+      "rank": 8,
+      "alpha": 8,
+      "learningRate": 0.0001,
+      "warmupSteps": 40,
+      "softDeadlineS": 1200,
+      "estMinutes": 6,
+      "estUsd": "0.13",
+      "reserveUsd": "0.508011"
+    },
+    "standard": {
+      "steps": 800,
+      "resolution": 1024,
+      "rank": 16,
+      "alpha": 16,
+      "learningRate": 0.0001,
+      "warmupSteps": 80,
+      "softDeadlineS": 2000,
+      "estMinutes": 26,
+      "estUsd": "0.52",
+      "reserveUsd": "0.826763"
+    }
+  }
+}

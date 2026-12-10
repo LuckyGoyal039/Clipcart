@@ -49,6 +49,14 @@ _ROWS: Final[tuple[tuple[int, ErrorCode, str, str], ...]] = (
     (38, _C.INTERNAL, "modal_error", "check dashboard/budget"),
     (39, _C.INTERNAL, "output_write_failed", "free disk/permissions; the image was saved to the temp fallback"),
     (40, _C.INTERNAL, "unexpected_local", "bug"),
+    # M4 LoRA (50-56; 16-19 and 25-29 stay free for other tracks)
+    (50, _C.LORA_FILE_MISSING, "lora_file_missing", "the LoRA file is not on the Volume: retrain (runbook section 10)"),
+    (51, _C.LORA_FILE_MISSING, "lora_not_on_this_worker", "LoRA methods run on the cloud worker only"),
+    (52, _C.VALIDATION_FAILED, "lora_file_invalid", "the LoRA file does not load: retrain"),
+    (53, _C.VALIDATION_FAILED, "lora_needs_full_gpu", "LoRA needs offload=none (the A10), not a low-VRAM mode"),
+    (54, _C.NOT_ENOUGH_PHOTOS, "photos_removed", "photos were deleted before training: add photos, train again"),
+    (55, _C.INTERNAL, "non_finite_loss", "report; lower the learning rate in both preset files"),
+    (56, _C.INTERNAL, "lora_unload_failed", "report; the container retires"),
 )
 
 EXIT_TABLE: Final[tuple[ExitRow, ...]] = tuple(

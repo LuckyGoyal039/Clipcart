@@ -56,8 +56,13 @@ const schema = z.object({
   // Checked only when WORKER_MODE=modal; any value (or none) is accepted in local mode.
   MODAL_WAKE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
   MODAL_WAKE_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  // M4 LoRA training and the LoRA face methods. Off by default; it needs the paid cloud GPU (WORKER_MODE=modal).
+  LORA_ENABLED: bool,
   ...googleShape,
 }).superRefine((v, ctx) => {
+  if (v.LORA_ENABLED && v.WORKER_MODE !== "modal") {
+    ctx.addIssue({ code: "custom", path: ["LORA_ENABLED"], message: "needs WORKER_MODE=modal (LoRA runs on Modal only)" });
+  }
   if (v.WORKER_MODE !== "modal") return;
   if (!v.MODAL_WAKE_URL) {
     ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_URL"], message: "required when WORKER_MODE=modal" });

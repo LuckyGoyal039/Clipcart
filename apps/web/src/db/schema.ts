@@ -4,7 +4,7 @@
  * The Python GPU worker reads and writes generations, generation_images, jobs and
  * character_photos (and, since V2, videos) with raw SQL, so column names and CHECK constraints are
  * part of a contract.
- * loras is not created yet; generations.lora_id has no FK until loras exists.
+ * loras (M4) is created by migration 0009_loras.
  * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
  */
 import { sql } from "drizzle-orm";
@@ -22,8 +22,10 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   vector,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -216,7 +218,7 @@ export const generations = pgTable(
     characterId: uuid("character_id")
       .notNull()
       .references(() => characters.id, { onDelete: "cascade" }),
-    loraId: uuid("lora_id"), // FK to loras(id) ON DELETE SET NULL once loras exists
+    loraId: uuid("lora_id").references((): AnyPgColumn => loras.id, { onDelete: "set null" }),
     baseModel: text("base_model").notNull(),
     faceMethod: text("face_method", { enum: FACE_METHODS }).notNull(),
     prompt: text("prompt").notNull(),
@@ -245,6 +247,7 @@ export const generations = pgTable(
     unique("generations_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
     index("generations_user_idx").on(t.userId, t.createdAt.desc()),
     index("generations_char_idx").on(t.characterId, t.createdAt.desc()),
+    index("generations_lora_idx").on(t.loraId),
     check(
       "generations_face_method_check",
       sql`${t.faceMethod} IN ('prompt_only','instantid','lora','lora_instantid')`,
@@ -485,6 +488,10 @@ export const jobs = pgTable(
   (t) => [
     index("jobs_waiting_idx").on(t.runAfter).where(sql`status = 'waiting'`),
     index("jobs_running_idx").on(t.lockedAt).where(sql`status = 'running'`),
+    // The per-user LoRA trainings-per-day count reads jobs (it survives character deletion).
+    index("jobs_train_user_day_idx")
+      .on(sql`(${t.payload}->>'userId')`, t.createdAt)
+      .where(sql`type = 'train_lora'`),
     check(
       "jobs_type_check",
       sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video','generate_talking')`,
@@ -512,6 +519,75 @@ export const usageEvents = pgTable(
       "usage_events_kind_check",
       sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench')`,
     ),
+  ],
+);
+
+// ------------------------------------------------------------------ M4 LoRA
+export const LORA_STATUSES = ["queued", "training", "ready", "failed", "canceled"] as const;
+export const LORA_PRESETS = ["quick", "standard"] as const;
+
+/** loras.config (camelCase): the training config the worker reads, plus what the POST reserved. */
+export type LoraConfigJson = {
+  preset: string;
+  steps: number;
+  resolution: number;
+  rank: number;
+  alpha: number;
+  learningRate: number;
+  warmupSteps: number;
+  seed: number;
+  triggerWord: string;
+  softDeadlineS: number;
+  baseModel: string;
+  reserveUsd: string;
+};
+
+/**
+ * One trained (or training) LoRA of a character. The file lives on the Modal Volume `clipcart-loras` at
+ * `volume_path` and is never served; the Python worker (cloud/train_sql.py) moves status
+ * queued -> training -> ready | failed and writes step, volume_path, train_seconds and cost_usd.
+ */
+export const loras = pgTable(
+  "loras",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    baseModel: text("base_model").notNull(),
+    preset: text("preset", { enum: LORA_PRESETS }).notNull(),
+    status: text("status", { enum: LORA_STATUSES }).notNull().default("queued"),
+    triggerWord: text("trigger_word").notNull(),
+    config: jsonb("config").$type<LoraConfigJson>().notNull(),
+    photoIds: uuid("photo_ids").array().notNull(),
+    step: integer("step"),
+    totalSteps: integer("total_steps"),
+    volumePath: text("volume_path"),
+    trainSeconds: integer("train_seconds"),
+    costUsd: numeric("cost_usd", { precision: 10, scale: 4 }),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    idempotencyKey: text("idempotency_key"),
+    createdAt: createdAt(),
+    startedAt: tz("started_at"),
+    completedAt: tz("completed_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("loras_character_id_idempotency_key_key").on(t.characterId, t.idempotencyKey),
+    index("loras_char_idx").on(t.characterId, t.createdAt.desc()),
+    // At most one queued or training LoRA per character (a second POST gets 409 TRAINING_IN_PROGRESS).
+    uniqueIndex("loras_one_active_idx").on(t.characterId).where(sql`status IN ('queued','training')`),
+    check("loras_preset_check", sql`${t.preset} IN ('quick','standard')`),
+    check("loras_status_check", sql`${t.status} IN ('queued','training','ready','failed','canceled')`),
+    check("loras_trigger_word_check", sql`${t.triggerWord} ~ '^[a-z]{3,12}$'`),
+    check("loras_total_steps_check", sql`${t.totalSteps} IS NULL OR ${t.totalSteps} BETWEEN 1 AND 1500`),
+    check(
+      "loras_step_check",
+      sql`${t.step} IS NULL OR (${t.step} >= 0 AND (${t.totalSteps} IS NULL OR ${t.step} <= ${t.totalSteps}))`,
+    ),
+    check("loras_ready_has_path_check", sql`${t.status} <> 'ready' OR ${t.volumePath} IS NOT NULL`),
+    check("loras_photo_ids_check", sql`cardinality(${t.photoIds}) BETWEEN 1 AND 20`),
   ],
 );
 

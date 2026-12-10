@@ -14,6 +14,7 @@ import { CharacterPhotos } from "@/components/character-photos";
 import { CharacterReadiness } from "@/components/character-readiness";
 import { LoadError } from "@/components/load-error";
 import { Studio } from "@/components/studio";
+import { LoraPanel } from "@/components/lora-panel";
 import { useApi } from "@/hooks/use-api";
 import { api, toastError } from "@/lib/api";
 import type { Character } from "@/lib/api-types";
@@ -95,8 +96,9 @@ export default function CharacterDetailPage() {
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <Studio character={c} />
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-6">
           <CharacterPhotos character={c} onChanged={reload} refreshKey={photosKey} />
+          <LoraPanel character={c} onChanged={reload} />
         </div>
       </div>
     </div>

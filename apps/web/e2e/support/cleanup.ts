@@ -44,6 +44,10 @@ export async function deleteTestUsers(emails?: string[], opts: { olderThanHours?
       update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
       where type = 'analyze_photos' and status in ('waiting', 'running') and payload->>'characterId' in (
         select id::text from characters where user_id in ${sql(ids)})`;
+    // M4: their waiting LoRA trainings too (a training job names its user in the payload).
+    await sql`
+      update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
+      where status = 'waiting' and type = 'train_lora' and payload->>'userId' in ${sql(ids)}`;
     await sql`
       update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
       where type in ('generate_video', 'generate_talking') and status in ('waiting', 'running') and payload->>'characterId' in (

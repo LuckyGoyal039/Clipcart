@@ -233,7 +233,7 @@ class PgRepo:
             return None
         return self.conn.execute(
             """
-            SELECT id, user_id, character_id, base_model, face_method, prompt, negative_prompt, num_images,
+            SELECT id, user_id, character_id, lora_id, base_model, face_method, prompt, negative_prompt, num_images,
                    seed, settings, status
               FROM generations WHERE id = %s
             """,

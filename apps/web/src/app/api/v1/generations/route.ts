@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { generations, jobs, usageEvents } from "@/db/schema";
-import { createGenerationSchema, listGenerationsQuerySchema } from "@/lib/schemas";
+import { isLoraMethod } from "@/lib/lora";
+import { createGenerationSchema, createGenerationSchemaWithLora, listGenerationsQuerySchema } from "@/lib/schemas";
 import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -26,6 +27,7 @@ import {
   readJson,
 } from "@/server/http";
 import { log } from "@/server/log";
+import { readyLoraIds, reservedTrainingUsd } from "@/server/loras";
 import { newestFirst, olderThan } from "@/server/pagination";
 import { assertReadyForMethod } from "@/server/photo-analysis";
 import { scheduleWake } from "@/server/wake";
@@ -67,7 +69,8 @@ export const POST = authed(async ({ req, user, requestId }) => {
   if (!e.GENERATION_ENABLED) {
     throw new ApiError(503, "GENERATION_DISABLED", "Generation is switched off", "Image generation is turned off right now. Try again later.");
   }
-  const body = await readJson(req, createGenerationSchema);
+  // LoRA methods are 422 (today's message) unless LoRA is switched on.
+  const body = await readJson(req, e.LORA_ENABLED ? createGenerationSchemaWithLora : createGenerationSchema);
   const character = await getOwnedCharacter(user.id, body.characterId);
 
   const idemHeader = req.headers.get("idempotency-key");
@@ -97,6 +100,15 @@ export const POST = authed(async ({ req, user, requestId }) => {
 
   // Frees queue slots held by generations no worker picked up in 30 minutes (before the queue limit check).
   await expireOverdueForUser(user.id, requestId);
+
+  // M4: a LoRA method uses the character's latest ready LoRA; without one it cannot run.
+  let loraId: string | null = null;
+  if (isLoraMethod(body.faceMethod)) {
+    loraId = (await readyLoraIds(db, [character.id])).get(character.id) ?? null;
+    if (!loraId) {
+      throw new ApiError(409, "LORA_NOT_READY", "No trained LoRA yet", "Train a LoRA for this character first, or use InstantID.");
+    }
+  }
 
   // Server-drawn seeds are < 2^52, so seed + numImages - 1 (image i uses seed + i) stays exact in JS.
   const seed = body.seed ?? Number(randomBytes(8).readBigUInt64BE() >> BigInt(12));
@@ -143,7 +155,9 @@ export const POST = authed(async ({ req, user, requestId }) => {
         .select({ spent: sql<string>`coalesce(sum(${usageEvents.costUsd}), 0)::text` })
         .from(usageEvents)
         .where(gte(usageEvents.createdAt, startOfDay));
-      if (Number(spent) >= e.DAILY_BUDGET_USD) {
+      // Queued or running LoRA trainings have reserved their worst case (same lock as the training POST).
+      const reserved = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
+      if (Number(spent) + reserved >= e.DAILY_BUDGET_USD) {
         throw new ApiError(429, "GLOBAL_DAILY_BUDGET", "Daily budget used up", "Today's GPU budget is used up. It resets at 00:00 UTC.");
       }
 
@@ -152,6 +166,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
         .values({
           userId: user.id,
           characterId: character.id,
+          loraId,
           baseModel: body.baseModel,
           faceMethod: body.faceMethod,
           prompt: body.prompt,

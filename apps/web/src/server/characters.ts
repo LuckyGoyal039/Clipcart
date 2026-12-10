@@ -2,7 +2,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Character, Photo, RejectReason } from "@/lib/api-types";
 import { characterPhotos, characters } from "@/db/schema";
 import { db } from "./db";
+import { env } from "./env";
 import { notFound } from "./http";
+import { loraReadiness, readyLoraIds } from "./loras";
 import { photoCounts, readiness, referencePhotos } from "./photo-analysis";
 import { presignGet } from "./storage";
 
@@ -21,7 +23,9 @@ export async function getOwnedCharacter(userId: string, characterId: string): Pr
 export async function serializeCharacters(rows: CharacterRow[]): Promise<Character[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [photos, refs] = await Promise.all([
+  // M4: the latest ready LoRA per character (only read while LoRA is switched on).
+  const loraOn = env().LORA_ENABLED;
+  const [photos, refs, ready] = await Promise.all([
     db
       .select({
         characterId: characterPhotos.characterId,
@@ -34,6 +38,7 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
       .where(inArray(characterPhotos.characterId, ids))
       .orderBy(asc(characterPhotos.createdAt), asc(characterPhotos.id)),
     referencePhotos(ids),
+    loraOn ? readyLoraIds(db, ids) : Promise.resolve(new Map<string, string>()),
   ]);
 
   return Promise.all(
@@ -50,7 +55,8 @@ export async function serializeCharacters(rows: CharacterRow[]): Promise<Charact
         name: c.name,
         coverPhotoUrl: coverKey ? await presignGet(coverKey) : null,
         photos: { total, uploaded, accepted, rejected, analyzing, pending, holdout },
-        readiness: readiness(counts, ref?.id ?? null),
+        // M4: the LoRA fields come from server/loras.ts (both stay off while LoRA is switched off).
+        readiness: { ...readiness(counts, ref?.id ?? null), ...loraReadiness(loraOn, counts, ready.get(c.id) ?? null) },
         consent: { version: c.consentVersion, acceptedAt: c.consentAcceptedAt.toISOString() },
         createdAt: c.createdAt.toISOString(),
         updatedAt: c.updatedAt.toISOString(),
