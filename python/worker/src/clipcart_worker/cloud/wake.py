@@ -62,8 +62,9 @@ def _spawns(deps: Any) -> Mapping[str, Callable[[], Any]]:
     return spawn if isinstance(spawn, Mapping) else {"gpu": spawn}  # a bare callable = the GPU pool only
 
 
-# Every job type a gate fails while paused or over budget: the pools' types plus LoRA trainings (train_worker).
-ALL_TYPES: tuple[str, ...] = tuple(t for p in POOLS for t in p.types) + ("train_lora",)
+# Every job type a gate fails while paused or over budget: the pools' types plus LoRA trainings (train_worker) and
+# talking videos (V4; no Modal pool claims them yet, plan stage D, but the gates must not leave them waiting).
+ALL_TYPES: tuple[str, ...] = tuple(t for p in POOLS for t in p.types) + ("train_lora", "generate_talking")
 
 
 def check_and_spawn(deps: Any, source: str) -> dict[str, tuple[bool, str]]:

@@ -83,6 +83,7 @@ jobs:
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
           GENERATION_ENABLED: "true"
           VIDEO_ENABLED: "true"
+          TALKING_ENABLED: "true"   # V4 talking videos (the talking API, the UI contract and the talking-ui suite)
           DAILY_BUDGET_USD: "1.00"
           # No cloud worker runs here, so the suites' videos stay queued on the shared dev DB; with the default $0.10
           # reserve per queued video a burst of them would fill the $1.00 budget. A small reserve keeps the rule
@@ -109,7 +110,7 @@ jobs:
             pnpm exec playwright test --trace=off --shard=${{ matrix.shard }}/4 \
               --project=contract --project=api --project=e2e --project=photos-contract \
               --project=photos-ui --project=e2e-extra --project=google-off \
-              --project=hostile-v3 --project=hostile-v3-ui
+              --project=hostile-v3 --project=hostile-v3-ui --project=talking-ui
           fi
       - name: Server log (last lines)
         if: failure()

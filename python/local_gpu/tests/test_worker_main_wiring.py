@@ -100,6 +100,15 @@ def faked(monkeypatch, tmp_path):
             rec.events.append("video_load")
 
     monkeypatch.setattr(W, "load_video_engine", lambda override, settings=None: (FakeVideoEngine(), None))
+
+    class FakeTalker(FakeVideoEngine):  # CPU talking engines whose checks passed (real checks: test_talking_worker_wiring)
+        def load(self) -> None:
+            rec.events.append("talking_load")
+
+    from clipcart_local import talking_engines
+
+    monkeypatch.setattr(talking_engines, "load_talking_engines",
+                        lambda tts=None, talk=None, settings=None: (FakeVideoEngine(), FakeTalker(), None))
     monkeypatch.setattr(W.StopFlag, "install", lambda self: None)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     return rec
@@ -107,11 +116,12 @@ def faked(monkeypatch, tmp_path):
 
 def test_startup_order(faked):
     assert W.main([]) == 0
-    assert faked.job_types == ("generate", "analyze_photos", "generate_video")  # the default worker runs all three
-    assert faked.repo_kw["types"] == ("generate", "analyze_photos", "generate_video")
+    all_four = ("generate", "analyze_photos", "generate_video", "generate_talking")
+    assert faked.job_types == all_four  # the default worker runs every type
+    assert faked.repo_kw["types"] == all_four
     assert faked.events == [
         "priority", "hb_start(disabled=False)", "wait_for_gpu", "hb_starting", "reset_stale", "sweep_startup",
-        "load_models", "video_load", "run_loop", "hb_stop", "lock_release",
+        "load_models", "video_load", "talking_load", "run_loop", "hb_stop", "lock_release",
     ]
 
 

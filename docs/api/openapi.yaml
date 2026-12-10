@@ -803,6 +803,59 @@ paths:
               schema: { $ref: '#/components/schemas/VideoCapabilities' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /api/v1/videos/talking:
+    post:
+      tags: [videos]
+      summary: Make an image talk (queues a generate_talking job) - V4
+      description: |
+        A still image speaks a script. Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then
+        `VIDEO_DISABLED`, then `TALKING_DISABLED`; `TALKING_ENABLED` unset means off), request body, then the same
+        steps as `POST /api/v1/videos`: Idempotency-Key replay (one key space with animate: a replay returns the
+        original video, whatever its kind), source owned (404) and ready (409 `SOURCE_NOT_READY`), lazy expiry, and
+        the caps, which animate and talking videos share (2 queued or running, 10 per UTC day). The video row has
+        `kind: talking`, the script in `prompt`, motion `auto` and an estimated `durationS` (code points / 14,
+        1-60); the worker records the real length when it is done.
+
+        Script rules (422, the same in the form and in the worker): 1-500 code points; no control characters (C0
+        other than newline and tab, DEL, C1) or lone surrogates; not whitespace only; no bidi embedding, override
+        or isolate controls; at least one letter or digit; and, for now, English only: a letter or digit outside
+        the Latin range is refused with "English only for now with this voice". Markup is data: `<`, `>` and `&`
+        are stored and returned exactly as typed and never interpreted by the voice.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTalkingVideoRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original video (of either kind).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '202':
+          description: Queued. Poll `GET /api/v1/videos/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The photo has not passed the face check (`SOURCE_NOT_READY`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED`, `VIDEO_DISABLED` or `TALKING_DISABLED`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   /api/v1/videos/{videoId}:
     parameters:
       - $ref: '#/components/parameters/VideoId'
@@ -1472,7 +1525,16 @@ components:
       description: The same values as GenerationStatus.
     VideoStage:
       type: string
-      enum: [queued, preparing, loading_model, rendering, uploading, done]
+      enum: [queued, preparing, speaking, loading_model, rendering, uploading, done]
+      description: '`speaking` (making the voice) belongs to talking videos only.'
+    VideoKind:
+      type: string
+      enum: [animate, talking]
+      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4).'
+    VoiceId:
+      type: string
+      enum: [en_us_female, en_us_male]
+      description: An engine-neutral voice slot (each voice engine maps it to its own voice).
     VideoMotion:
       type: string
       enum: [auto, zoom_in, zoom_out, pan_left, pan_right]
@@ -1567,9 +1629,23 @@ components:
               properties:
                 kind: { type: string, enum: [character_photo] }
                 photoId: { type: string, format: uuid }
+    CreateTalkingVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [source, script, voice]
+      properties:
+        source: { $ref: '#/components/schemas/CreateVideoRequest/properties/source' }
+        script:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Code points; the script rules are in the operation description. Stored as the video's `prompt`.
+        voice: { $ref: '#/components/schemas/VoiceId' }
+        aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
+        seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
     Video:
       type: object
-      required: [id, characterId, source, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, error, createdAt]
+      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, error, createdAt]
       properties:
         id: { type: string, format: uuid }
         characterId: { type: string, format: uuid }
@@ -1583,8 +1659,9 @@ components:
             imageId: { type: [string, 'null'], format: uuid }
             photoId: { type: [string, 'null'], format: uuid }
             thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
-        prompt: { type: string }
-        durationS: { type: integer }
+        kind: { $ref: '#/components/schemas/VideoKind' }
+        prompt: { type: string, description: 'The text the clip was made from: the animate prompt, or the talking script.' }
+        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up.' }
         motion:
           allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
           description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
@@ -1621,7 +1698,16 @@ components:
             durationMs: { type: [integer, 'null'] }
             sizeBytes: { type: [integer, 'null'], maximum: 52428800 }
             contentType: { type: string, enum: [video/mp4] }
-        engine: { type: [string, 'null'], example: kenburns@2 }
+        engine: { type: [string, 'null'], example: kenburns@2, description: The animator (talking videos too, e.g. audiopulse@1). }
+        talking:
+          type: [object, 'null']
+          description: Talking videos only (null for animate).
+          required: [voice, voiceLabel, audioDurationMs, ttsEngine]
+          properties:
+            voice: { $ref: '#/components/schemas/VoiceId' }
+            voiceLabel: { type: string, example: Female }
+            audioDurationMs: { type: [integer, 'null'], maximum: 60000 }
+            ttsEngine: { type: [string, 'null'], example: tones@1 }
         timings:
           type: object
           properties:
@@ -1636,7 +1722,8 @@ components:
             final), VALIDATION_FAILED (source_unreadable / source_too_large / source_too_small, the same for the end
             image, unsupported_setting when the worker's engine cannot make it, invalid_payload), ENGINE_UNAVAILABLE,
             TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
-            GPU_OUT_OF_MEMORY, INTERNAL.
+            GPU_OUT_OF_MEMORY, INTERNAL. Talking only (all final): NO_SPEECH (the voice made no sound),
+            SCRIPT_TOO_LONG (over 60 s of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }

@@ -152,7 +152,14 @@ test.describe("createVideoSchema edge cases", () => {
 
 test("POST /videos checks capabilities after the replay and before any source lookup", () => {
   const src = fs.readFileSync(path.resolve(__dirname, "../../src/app/api/v1/videos/route.ts"), "utf8");
-  const iReplay = src.indexOf("if (prev) return replay(prev)");
+  // V4: the create steps shared with talking videos live in server/queue-video.ts: the first replay check runs there,
+  // then the route's prepare() (capabilities, source, end frame).
+  const queue = fs.readFileSync(path.resolve(__dirname, "../../src/server/queue-video.ts"), "utf8");
+  const qReplay = queue.indexOf("if (prev) return replay(prev)");
+  expect(qReplay).toBeGreaterThan(0);
+  expect(queue.indexOf("await prepare()")).toBeGreaterThan(qReplay);
+  expect(src).toContain("return queueVideo(");
+  const iReplay = src.indexOf("prepare: async () =>");
   const iCaps = src.indexOf("unsupportedSettings(");
   const iSource = src.indexOf("resolveSource(user.id, body.source");
   const iEnd = src.indexOf('resolveSource(user.id, body.endFrame, "end")');

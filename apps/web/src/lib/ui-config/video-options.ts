@@ -9,7 +9,7 @@ import {
   type VideoCamera,
   type VideoDuration,
 } from "@/lib/video-schemas";
-import { ASPECT_LABEL, CAMERA_HINT, CAMERA_LABEL, STAGE_LABEL, VIDEO_STAGES } from "@/lib/video-types";
+import { ASPECT_LABEL, CAMERA_HINT, CAMERA_LABEL, STAGE_LABEL, stagesFor, type VideoKind } from "@/lib/video-types";
 
 export const DURATION_OPTIONS: Option<VideoDuration>[] = VIDEO_DURATIONS.map((d) => ({
   value: d,
@@ -28,7 +28,9 @@ export const CAMERA_OPTIONS: Option<VideoCamera>[] = VIDEO_CAMERAS.map((c) => ({
 
 export const ASPECT_OPTIONS: Option<VideoAspect>[] = VIDEO_ASPECTS.map((a) => ({ value: a, label: ASPECT_LABEL[a], testId: `animate-aspect-${a}` }));
 
-export const VIDEO_STEPS: Step[] = VIDEO_STAGES.map((s) => ({ id: s, label: STAGE_LABEL[s], testId: `video-step-${s}` }));
+/** The progress stepper of one kind of video (talking adds "Making the voice" after "Preparing"). */
+export const stepsFor = (kind: VideoKind): Step[] => stagesFor(kind).map((s) => ({ id: s, label: STAGE_LABEL[s], testId: `video-step-${s}` }));
+export const VIDEO_STEPS: Step[] = stepsFor("animate");
 
 /** The /videos status filter (pressed SegmentedControl): "all" plus each status. */
 export const VIDEO_FILTERS = [

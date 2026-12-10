@@ -1,10 +1,16 @@
 /** Video API types (docs/api/openapi.yaml: Video, VideoStage). Shared by the API serializer and the UI. */
 import type { GenerationStatus } from "@/lib/api-types";
 import type { VideoAspect, VideoCamera, VideoMotion } from "@/lib/video-schemas";
+import type { VoiceId } from "@/lib/voices";
 
 export type VideoStatus = GenerationStatus;
-export const VIDEO_STAGES = ["queued", "preparing", "loading_model", "rendering", "uploading", "done"] as const;
+/** Every stage, in order. `speaking` (V4) belongs to talking videos only; stagesFor(kind) gives one kind's list. */
+export const VIDEO_STAGES = ["queued", "preparing", "speaking", "loading_model", "rendering", "uploading", "done"] as const;
 export type VideoStage = (typeof VIDEO_STAGES)[number];
+export type VideoKind = "animate" | "talking";
+/** The stages one kind of video goes through (animate never speaks, so its stepper is V2's). */
+export const stagesFor = (kind: VideoKind): readonly VideoStage[] =>
+  kind === "talking" ? VIDEO_STAGES : VIDEO_STAGES.filter((s) => s !== "speaking");
 export type VideoSourceKind = "generation_image" | "character_photo";
 export type { VideoCamera };
 
@@ -32,6 +38,9 @@ export type Video = {
     /** null once the source image or photo was deleted. */
     thumbnailUrl: string | null;
   };
+  /** animate (V2: a still image animated from a prompt) or talking (V4: a still image speaking a script). */
+  kind: VideoKind;
+  /** The text the clip was made from: the animate prompt, or the talking script (exactly as typed). */
   prompt: string;
   durationS: number;
   /** The legacy column (V2 readers): the nearest of the five motions to `camera`. */
@@ -50,6 +59,8 @@ export type Video = {
   queuePosition: number | null;
   video: VideoFile | null;
   engine: string | null;
+  /** Talking videos only (null for animate). */
+  talking: { voice: VoiceId; voiceLabel: string; audioDurationMs: number | null; ttsEngine: string | null } | null;
   timings: { queueMs: number | null; runMs: number | null; totalMs: number | null };
   gpuType: string | null;
   error: { code: string; message: string; retryable: boolean } | null;
@@ -132,6 +143,7 @@ export const ASPECT_LABEL: Record<VideoAspect, string> = {
 export const STAGE_LABEL: Record<VideoStage, string> = {
   queued: "Queued",
   preparing: "Preparing",
+  speaking: "Making the voice",
   loading_model: "Loading model",
   rendering: "Rendering",
   uploading: "Uploading",

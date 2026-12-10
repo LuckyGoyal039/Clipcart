@@ -9,12 +9,37 @@ import { LinkButton } from "@/components/ds/link-button/link-button";
  * default: a screen outside the provider never offers Animate.
  */
 const VideosEnabled = createContext(false);
+/** Talking videos (V4): also needs TALKING_ENABLED (unset = off). Off outside the provider. */
+const TalkingEnabled = createContext(false);
 
-export function VideoFeatureProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <VideosEnabled.Provider value={enabled}>{children}</VideosEnabled.Provider>;
+export function VideoFeatureProvider({ enabled, talking = false, children }: { enabled: boolean; talking?: boolean; children: ReactNode }) {
+  return (
+    <VideosEnabled.Provider value={enabled}>
+      <TalkingEnabled.Provider value={enabled && talking}>{children}</TalkingEnabled.Provider>
+    </VideosEnabled.Provider>
+  );
 }
 
 export const useVideosEnabled = () => useContext(VideosEnabled);
+export const useTalkingEnabled = () => useContext(TalkingEnabled);
+
+/** Shown instead of the talking form while talking videos are off. */
+export function TalkingOffNotice() {
+  return (
+    <Alert
+      tone="warn"
+      title="Talking videos are turned off"
+      testId="talking-off"
+      actions={
+        <LinkButton href="/videos" variant="secondary" size="sm">
+          See your videos
+        </LinkButton>
+      }
+    >
+      Making photos talk is turned off right now. Your existing videos stay available.
+    </Alert>
+  );
+}
 
 /** Shown instead of the Animate form while videos are off, before anything is filled in. */
 export function VideosOffNotice() {

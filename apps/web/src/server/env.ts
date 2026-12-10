@@ -48,6 +48,8 @@ const schema = z.object({
   GENERATION_ENABLED: bool,
   // Image -> video (V2) kill switch; unset = off, the same semantics as GENERATION_ENABLED.
   VIDEO_ENABLED: bool,
+  // Talking videos (V4) kill switch; unset = off. Needs GENERATION_ENABLED and VIDEO_ENABLED as well.
+  TALKING_ENABLED: bool,
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
   // The cloud worker's monthly gate (same value as the Modal Secret's MONTHLY_BUDGET_USD): prod 16, dev 10.
   MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(10),

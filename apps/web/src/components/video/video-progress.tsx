@@ -7,10 +7,12 @@ import { Progress } from "@/components/ds/progress/progress";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { Stepper } from "@/components/ds/stepper/stepper";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
-import { VIDEO_STEPS } from "@/lib/ui-config/video-options";
-import { VIDEO_STAGES, type VideoStage, type VideoStatus } from "@/lib/video-types";
+import { stepsFor } from "@/lib/ui-config/video-options";
+import { stagesFor, type VideoKind, type VideoStage, type VideoStatus } from "@/lib/video-types";
 
 export type VideoProgressProps = {
+  /** talking adds the "Making the voice" step (default animate: V2's steps). */
+  kind?: VideoKind;
   status: VideoStatus;
   stage: VideoStage;
   progress: number;
@@ -27,6 +29,8 @@ export type VideoProgressProps = {
 
 export const QUEUED_HINT =
   "Videos are made on a cloud GPU that starts when needed. If none picks this up in 30 minutes it fails and does not count against your limit.";
+export const TALKING_QUEUED_HINT =
+  "A cloud worker makes the voice first, then the clip. If none picks this up in 30 minutes it fails and does not count against your limit.";
 
 function elapsed(fromIso: string, now: number): string {
   const s = Math.max(0, Math.floor((now - Date.parse(fromIso)) / 1000));
@@ -34,7 +38,7 @@ function elapsed(fromIso: string, now: number): string {
 }
 
 /** Live progress of a queued or running video: status, stage stepper, bar, queue position, timer, Cancel. */
-export function VideoProgress({ status, stage, progress, queuePosition, createdAt, onCancel, canceling, now: fixedNow, className }: VideoProgressProps) {
+export function VideoProgress({ kind = "animate", status, stage, progress, queuePosition, createdAt, onCancel, canceling, now: fixedNow, className }: VideoProgressProps) {
   const [tick, setTick] = useState(() => fixedNow ?? Date.now());
   useEffect(() => {
     if (fixedNow !== undefined) return;
@@ -42,7 +46,7 @@ export function VideoProgress({ status, stage, progress, queuePosition, createdA
     return () => clearInterval(t);
   }, [fixedNow]);
   const now = fixedNow ?? tick;
-  const current = Math.max(0, VIDEO_STAGES.indexOf(stage));
+  const current = Math.max(0, stagesFor(kind).indexOf(stage));
   const queued = status === "queued";
   const caption = queued
     ? `${queuePosition ? `Position ${queuePosition} in the queue · ` : ""}waiting ${elapsed(createdAt, now)}`
@@ -57,9 +61,9 @@ export function VideoProgress({ status, stage, progress, queuePosition, createdA
           </Button>
         )}
       </div>
-      <Stepper steps={VIDEO_STEPS} current={current} state={stage === "done" ? "done" : "active"} label="Video progress" testId="video-stepper" />
+      <Stepper steps={stepsFor(kind)} current={current} state={stage === "done" ? "done" : "active"} label="Video progress" testId="video-stepper" />
       <Progress label="Video progress" value={queued ? undefined : progress} caption={caption} testId="video-progress-bar" />
-      {queued && <p className="text-caption text-muted">{QUEUED_HINT}</p>}
+      {queued && <p className="text-caption text-muted">{kind === "talking" ? TALKING_QUEUED_HINT : QUEUED_HINT}</p>}
     </div>
   );
 }

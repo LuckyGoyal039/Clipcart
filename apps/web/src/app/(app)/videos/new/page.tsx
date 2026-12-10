@@ -68,6 +68,8 @@ function FromQuery() {
 
 function FromGeneration({ source }: { source: Extract<Source, { kind: "generation_image" }> }) {
   const { data, error, reload } = useApi<Generation>(`/api/v1/generations/${source.generationId}`);
+  // 404 = not yours or gone (the API never says which): a plain notice, not a retryable load error.
+  if (error instanceof ApiProblem && error.status === 404) return <Notice>This image does not exist (any more).</Notice>;
   if (error) return <LoadError error={error} onRetry={reload} />;
   const img = data?.images.find((x) => x.id === source.imageId);
   // The form appears once the source is known (never remounted later: that would wipe what the user chose).
@@ -85,6 +87,7 @@ function FromGeneration({ source }: { source: Extract<Source, { kind: "generatio
 
 function FromPhoto({ source }: { source: Extract<Source, { kind: "character_photo" }> }) {
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${source.characterId}/photos`);
+  if (error instanceof ApiProblem && error.status === 404) return <Notice>This photo does not exist (any more).</Notice>;
   if (error) return <LoadError error={error} onRetry={reload} />;
   const photo = data?.data.find((p) => p.id === source.photoId);
   if (!data) return <Skeleton className="h-96" testId="animate-loading" />;

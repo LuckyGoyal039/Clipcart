@@ -307,7 +307,8 @@ class QueueOps(PgRepo):
                                        if r.get("type") == "analyze_photos") if c})
             if cids:
                 self.conn.execute(RESET_PHOTOS_SQL, {"code": code, "ids": cids})
-            vids = [v for v in (video_id_of(r.get("payload")) for r in rows if r.get("type") == "generate_video") if v]
+            vids = [v for v in (video_id_of(r.get("payload")) for r in rows
+                                if r.get("type") in ("generate_video", "generate_talking")) if v]
             if vids:
                 self.conn.execute(FAIL_WAITING_VIDEOS_SQL, {"code": code, "msg": message, "ids": vids})
             lids = [x for x in (_uuid_of(r.get("payload"), "loraId") for r in rows if r.get("type") == "train_lora") if x]
