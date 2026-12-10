@@ -981,9 +981,10 @@ components:
         this month's on the 1st at 00:00 UTC; both carry `resetsAt` (ISO time) and match `Me.capacity`.
         `USER_DAILY_LORA_LIMIT` is 2 LoRA trainings per UTC day per user (every training started today counts,
         whatever happened to it, also after its character was deleted). For LoRA training `USER_QUEUE_LIMIT`
-        means the user already has one training queued or running. `GLOBAL_DAILY_BUDGET` on a training means
-        today's spend plus the worst-case reserve of every queued or running training plus this preset's
-        reserve would pass `DAILY_BUDGET_USD`.
+        means the user already has one training queued or running. `GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`
+        on a training means today's / this month's spend plus the worst-case reserve of every queued or running
+        training plus this preset's reserve would reach that budget. On a video: spend plus one video reserve per
+        video queued or running (plus this one) plus the trainings' reserves.
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
