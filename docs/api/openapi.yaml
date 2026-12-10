@@ -791,9 +791,14 @@ paths:
         `VIDEO_DISABLED`, then `TALKING_DISABLED`; `TALKING_ENABLED` unset means off), request body, then the same
         steps as `POST /api/v1/videos`: Idempotency-Key replay (one key space with animate: a replay returns the
         original video, whatever its kind), source owned (404) and ready (409 `SOURCE_NOT_READY`), lazy expiry, and
-        the caps, which animate and talking videos share (2 queued or running, 10 per UTC day). The video row has
-        `kind: talking`, the script in `prompt`, motion `auto` and an estimated `durationS` (code points / 14,
-        1-60); the worker records the real length when it is done.
+        the caps, which animate and talking videos share (2 queued or running, 10 per UTC day), then the cloud gate
+        with `TALKING_RESERVE_USD` (default 0.15) of headroom under today's and this month's budgets
+        (`GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`) and the owner's pause (503 `SERVICE_PAUSED`). The video
+        row has `kind: talking`, the script in `prompt`, motion `auto` and an estimated `durationS` (code points /
+        14, 1-60); the worker records the real length when it is done. The Modal media pool is woken after the
+        response (and again on a poll of a video still queued after 60 s); it speaks with the dev/prod Secret's
+        `CLIPCART_TTS_ENGINE` (tones or kokoro_modal) and animates with `CLIPCART_TALKING_ENGINE` (audiopulse or
+        ditto_modal). A talking job still waiting 30 minutes fails with `TIMEOUT`.
 
         Script rules (422, the same in the form and in the worker): 1-500 code points; no control characters (C0
         other than newline and tab, DEL, C1) or lone surrogates; not whitespace only; no bidi embedding, override
@@ -830,7 +835,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/LimitReached' }
         '503':
-          description: Switched off (`GENERATION_DISABLED`, `VIDEO_DISABLED` or `TALKING_DISABLED`).
+          description: Switched off (`GENERATION_DISABLED`, `VIDEO_DISABLED` or `TALKING_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
