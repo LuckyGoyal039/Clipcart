@@ -1,6 +1,8 @@
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { loadEnvFile } from "../../../src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "../../support/run-id";
 
 // Hostile tester 1 (privacy + data gate) for the public leaderboard. Server: http://localhost:3001
 // (production build, CLIPCART_BENCH_CACHE_SECONDS=0). Secrets: CLIPCART_ENV_FILE (DATABASE_URL only).

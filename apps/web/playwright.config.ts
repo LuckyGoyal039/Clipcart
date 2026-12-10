@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { loadEnvFile } from "./src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "./e2e/support/run-id";
 
 // Secrets come from CLIPCART_ENV_FILE or <repo root>/.env.local (used by the cleanup helpers).
 loadEnvFile();
