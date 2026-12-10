@@ -94,6 +94,7 @@ A Vercel production deploy (`VERCEL_ENV=production`) refuses to boot in modal mo
 `MODAL_WAKE_TOKEN` and the proxy pair `MODAL_PROXY_TOKEN_ID` / `MODAL_PROXY_TOKEN_SECRET` (the prod wake endpoint has
 proxy auth on, so without the pair every wake gets a 401, which the app logs as an error). Elsewhere the app boots
 without them and logs once; jobs then start only on the sweep.
+A production build now fails if these are missing (`next build` checks the same rules and lists the missing names, never values), so Vercel never promotes such a deploy and the previous one keeps serving.
 
 **Why dev deploys without proxy auth:** a Modal proxy auth token can only be created in the Modal dashboard (there
 is no CLI or SDK call for it), and every local dev server would need the pair. The dev wake endpoint still needs the

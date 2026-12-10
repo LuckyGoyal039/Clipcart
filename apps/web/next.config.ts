@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { loadEnvFile } from "./src/server/load-env";
 import { assertEnv, parseGoogleEnv } from "./src/server/env";
+import { parseModalEnv } from "./src/server/modal-env";
 
 const nextConfig: NextConfig = {
   // A separate build dir lets the modal-mode Playwright server run beside `pnpm dev` (e2e/modal).
@@ -53,6 +54,15 @@ export default function config(phase: string): NextConfig {
   if (phase === PHASE_PRODUCTION_BUILD) {
     const bad = parseGoogleEnv(process.env);
     if (bad.length) throw new Error(`Google sign-in env is half set or malformed: ${bad.join(", ")}. Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.`);
+    // The Modal worker values, with the runtime rules: a production build (VERCEL_ENV=production) in modal mode
+    // (the default) without them would build fine and then answer 500 everywhere. Failing here keeps Vercel from
+    // promoting it, so the previous deployment keeps serving. Names only, never values.
+    const badModal = parseModalEnv(process.env);
+    if (badModal.length) {
+      throw new Error(
+        `Modal worker env is missing or invalid: ${badModal.join(", ")}. A production build in WORKER_MODE=modal needs MODAL_WAKE_URL, MODAL_WAKE_TOKEN, MODAL_PROXY_TOKEN_ID and MODAL_PROXY_TOKEN_SECRET (docs/runbooks/modal-environments.md).`,
+      );
+    }
   }
   return nextConfig;
 }
