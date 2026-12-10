@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { loadEnvFile } from "./src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "./e2e/support/run-id";
 
 // Secrets come from CLIPCART_ENV_FILE or <repo root>/.env.local (used by the cleanup helpers).
 loadEnvFile();
@@ -22,7 +24,8 @@ export default defineConfig({
   },
   projects: [
     // The video hardening API specs (adopted from the hostile V2 round) run with the API suite.
-    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/] },
+    // V4: the hostile talking-video API round (hostile-v4/api-*) runs here too; it needs no worker.
+    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/, /hostile-v4[\/]api-.*\.spec\.ts$/] },
     // Public leaderboard (no login). Order: empty state -> seed throwaway runs -> parallel specs -> cleanup.
     // Needs a server with CLIPCART_BENCH_CACHE_SECONDS=0 (runs are seeded seconds before the checks):
     //   pnpm --filter web test:e2e:leaderboard (see the script) against a production build.
@@ -74,7 +77,10 @@ export default defineConfig({
     // Video (V2) with the REAL placeholder worker: each test runs `clipcart-local-worker --once --job-id` itself
     // (Ken Burns engine, CPU only, no GPU lock). Needs ffmpeg and %LOCALAPPDATA%/clipcart/venv-gpu-v2 (an editable
     // install of this checkout; override with CLIPCART_E2E_VENV). Not under e2e/api/, so test:e2e never needs ffmpeg.
-    { name: "videos-real", testMatch: /videos[\/]worker-real\.spec\.ts$/, timeout: 300_000 },
+    // V4: talking-real.spec.ts runs the talking worker with the CPU placeholders (tones + audiopulse) in venv-v4.
+    { name: "videos-real", testMatch: /videos[\/](worker|talking)-real\.spec\.ts$/, timeout: 300_000 },
+    // TEST ONLY, costs a few cents: LTX on Modal through the local worker. Skips unless CLIPCART_REAL_MODELS=1.
+    { name: "videos-real-modal", testMatch: /videos[\/]worker-real-modal\.spec\.ts$/, timeout: 900_000 },
     // Video UI with the same real worker, in branded Edge: Playwright's bundled Chromium cannot play H.264.
     {
       name: "videos-ui",
@@ -86,6 +92,20 @@ export default defineConfig({
     // The real worker under attack (adopted from the hostile V2 round): a slow-ffmpeg shim, kills mid-encode, odd sources,
     // ffmpeg missing, the deadline, cancel races. CPU only, about 20 min. Run with --workers=1.
     { name: "videos-hardening", testMatch: /videos-hardening[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
+    // Hostile V3 round (video controls), adopted: pure functions and the API (no worker; jobs are parked), and the UI
+    // in Chromium with mocked capabilities. Both run on GitHub Actions (e2e.yml). Precondition: no pre-V3 video worker
+    // online (its heartbeat narrows the capabilities).
+    { name: "hostile-v3", testMatch: /hostile-v3[\/](unit|api)-.*\.spec\.ts$/, timeout: 300_000 },
+    {
+      name: "hostile-v3-ui",
+      testMatch: /hostile-v3[\/]ui-.*\.spec\.ts$/,
+      timeout: 180_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+    },
+    // ...and its real-worker attacks (`clipcart-local-worker --once --job-id`, venv-gpu-v3 and the pre-V3 venv-gpu-v2):
+    // local only, never on CI.
+    { name: "hostile-v3-worker", testMatch: /hostile-v3[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
     // Videos switched off: needs a server started WITHOUT VIDEO_ENABLED (unset = off). Branded Edge.
     {
       name: "videos-off",
@@ -93,6 +113,19 @@ export default defineConfig({
       timeout: 180_000,
       use: { ...devices["Desktop Chrome"], channel: "msedge", viewport: { width: 1280, height: 800 } },
     },
+    // Talking videos (V4), adopted from the hostile round. talking-ui runs on CI (Chromium; needs TALKING_ENABLED=true and
+    // no worker: its one playback test skips unless CLIPCART_E2E_WORKER=1 in branded Edge on a laptop).
+    {
+      name: "talking-ui",
+      testMatch: /hostile-v4[\/]ui-.*\.spec\.ts$/,
+      timeout: 300_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+    },
+    // Laptop only: the real talking worker under attack (venv-v4, tones + audiopulse, idle priority). --workers=1.
+    { name: "talking-worker", testMatch: /hostile-v4[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
+    // Laptop only: a server started with TALKING_ENABLED unset (VIDEO_ENABLED and GENERATION_ENABLED on).
+    { name: "talking-off", testMatch: /hostile-v4[\/]off-.*\.spec\.ts$/, timeout: 180_000 },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

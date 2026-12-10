@@ -19,9 +19,13 @@ export function sampleVideo(over: Partial<Video> = {}): Video {
     characterId: "c0ffee00-1111-4222-8333-444455556666",
     characterName: "Ada",
     source: { kind: "generation_image", generationId: "9a9a9a9a-1111-4222-8333-444455556666", imageId: "8b8b8b8b-1111-4222-8333-444455556666", photoId: null, thumbnailUrl: posterUrl },
+    kind: "animate",
     prompt: "a slow cinematic push in on a smiling face",
     durationS: 3,
     motion: "zoom_in",
+    camera: "zoom_in",
+    intensity: 50,
+    endFrame: null,
     aspect: "landscape",
     seed: 42,
     status: "succeeded",
@@ -30,6 +34,7 @@ export function sampleVideo(over: Partial<Video> = {}): Video {
     queuePosition: null,
     video: { url: clipUrl, posterUrl, thumbnailUrl: posterUrl, width: 320, height: 180, fps: 24, durationMs: 3000, sizeBytes: 812_345, contentType: "video/mp4" },
     engine: "kenburns@1",
+    talking: null,
     timings: { queueMs: 1200, runMs: 1800, totalMs: 4200 },
     gpuType: "RTX 4050 (local)",
     error: null,
@@ -50,5 +55,31 @@ export const failedVideo = (over: Partial<Video> = {}) =>
     progress: 40,
     video: null,
     error: { code: "SOURCE_MISSING", message: "The source image was deleted before the video started.", retryable: false },
+    ...over,
+  });
+
+/** A finished talking video (V4): the script is the prompt, the clip is the same offline sample. */
+export const talkingVideo = (over: Partial<Video> = {}) =>
+  sampleVideo({
+    kind: "talking",
+    prompt: "Hi! I'm Ada. Thanks for stopping by.\nAsk me anything about the park.",
+    durationS: 4,
+    motion: "auto",
+    aspect: "square",
+    engine: "audiopulse@1",
+    talking: { voice: "en_us_female", voiceLabel: "Female", audioDurationMs: 3370, ttsEngine: "tones@1" },
+    ...over,
+  });
+
+/** A finished V3 video: dolly in at 70, ending on another generated image (or a deleted one). */
+export const endFrameVideo = (over: Partial<Video> = {}, deleted = false) =>
+  sampleVideo({
+    camera: "dolly_in",
+    motion: "zoom_in",
+    intensity: 70,
+    engine: "kenburns@2",
+    endFrame: deleted
+      ? { kind: "generation_image", generationId: null, imageId: null, photoId: null, thumbnailUrl: null }
+      : { kind: "generation_image", generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", photoId: null, thumbnailUrl: posterUrl },
     ...over,
   });

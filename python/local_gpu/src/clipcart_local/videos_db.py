@@ -17,7 +17,7 @@ from clipcart_local.policy import Failure
 
 LOAD_VIDEO_SQL = """
 SELECT id, user_id, character_id, source_kind, source_generation_id, source_image_id, source_photo_id,
-       source_storage_key, prompt, duration_s, motion, aspect, seed, settings, status
+       source_storage_key, prompt, duration_s, motion, aspect, seed, settings, status, kind, voice
   FROM videos WHERE id = %s
 """
 
@@ -48,6 +48,27 @@ UPDATE videos SET status = 'succeeded', stage = 'done', progress = 100,
 """
 
 
+# A talking video's finish: the V2 columns plus the audio length, the voice engine and the final duration.
+FINISH_TALKING_SQL = FINISH_VIDEO_SQL.replace(
+    "engine = %(engine)s, gpu_type = %(gpu_type)s,",
+    "engine = %(engine)s, gpu_type = %(gpu_type)s,\n"
+    "       audio_duration_ms = %(audio_duration_ms)s, tts_engine = %(tts_engine)s, duration_s = %(duration_s)s,",
+)
+if FINISH_TALKING_SQL == FINISH_VIDEO_SQL:  # a V2 edit to FINISH_VIDEO_SQL must not drop the talking columns silently
+    raise RuntimeError("videos_db: FINISH_TALKING_SQL replace found nothing")
+# V3 end frames: settings.end holds ids only. The live row gives the storage key, scoped to the video's owner and
+# character (a tampered settings.end can never point the worker at another user's or character's image).
+END_IMAGE_SQL = """
+SELECT gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
+ WHERE gi.id = %(id)s AND g.user_id = %(user)s AND g.character_id = %(char)s
+"""
+
+END_PHOTO_SQL = """
+SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
+ WHERE p.id = %(id)s AND c.user_id = %(user)s AND p.character_id = %(char)s
+"""
+
+
 class VideoRepo:
     def __init__(self, conn: Any, worker_id: str) -> None:
         self.conn = conn
@@ -55,6 +76,12 @@ class VideoRepo:
 
     def load_video(self, video_id: str) -> dict[str, Any] | None:
         return self.conn.execute(LOAD_VIDEO_SQL, (video_id,)).fetchone()
+
+    def load_end_source(self, video: dict[str, Any], ref: Any) -> str | None:
+        """The end frame's storage key, or None when its row is gone (or not this user's / character's)."""
+        sql, ident = (END_IMAGE_SQL, ref.image_id) if ref.kind == "generation_image" else (END_PHOTO_SQL, ref.photo_id)
+        row = self.conn.execute(sql, {"id": ident, "user": video["user_id"], "char": video["character_id"]}).fetchone()
+        return row["storage_key"] if row else None
 
     def mark_started(self, video_id: Any, stage: str, progress: int, engine: str, gpu_type: str) -> None:
         self.conn.execute(
@@ -79,9 +106,10 @@ class VideoRepo:
         if cur.rowcount != 1:
             raise LostLock(job["id"])
 
-    def finish_success(self, job: dict[str, Any], video_id: Any, stats: dict[str, Any]) -> None:
+    def finish_success(self, job: dict[str, Any], video_id: Any, stats: dict[str, Any],
+                       sql: str = FINISH_VIDEO_SQL) -> None:
         """One transaction: job -> done, video -> succeeded. Either update hitting 0 rows (or a foreign key
-        violation) raises LostLock, which rolls back both."""
+        violation) raises LostLock, which rolls back both. Talking videos pass FINISH_TALKING_SQL."""
         import psycopg
 
         try:
@@ -89,7 +117,7 @@ class VideoRepo:
                 cur = self.conn.execute(FINISH_JOB_SQL, (json.dumps(stats["jobResult"]), job["id"], self.worker_id))
                 if cur.rowcount != 1:
                     raise LostLock(job["id"])
-                cur = self.conn.execute(FINISH_VIDEO_SQL, {"vid": video_id, **stats["video"]})
+                cur = self.conn.execute(sql, {"vid": video_id, **stats["video"]})
                 if cur.rowcount != 1:
                     raise LostLock(job["id"])
         except psycopg.errors.ForeignKeyViolation:

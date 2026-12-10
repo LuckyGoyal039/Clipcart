@@ -138,7 +138,8 @@ jobs:
           ZIP="$(cygpath -u "$RUNNER_TEMP")/ffmpeg.zip"
           curl -fsSL --retry 3 -o "$ZIP" https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip
           echo "fa7d4d7e795db0e2503f49f105f46ed5852386f0cfdd819899be3b65ebde24fc  $ZIP" | sha256sum -c -
-          unzip -q "$ZIP" -d "$(cygpath -u "$RUNNER_TEMP")/ffmpeg"
+          # Python's zipfile, not `unzip`: the Windows runner image no longer ships unzip in Git Bash.
+          python -m zipfile -e "$(cygpath -w "$ZIP")" "$(cygpath -w "$(cygpath -u "$RUNNER_TEMP")/ffmpeg")"
           cygpath -w "$(cygpath -u "$RUNNER_TEMP")/ffmpeg/ffmpeg-7.1-essentials_build/bin" >> "$GITHUB_PATH"
           echo "CLIPCART_REQUIRE_FFMPEG=1" >> "$GITHUB_ENV"
       - name: Tests, workspace (offline tier T0 + T1)

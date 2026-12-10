@@ -98,3 +98,50 @@ types are `generate,analyze_photos,generate_video`.
 - **Rollout:** a worker started from a checkout without V2 code never claims `generate_video`; update the checkout the
   auto-start task runs from (`-VenvPath`), or videos time out after 30 minutes.
 - **Egress:** a clip is about 0.2-3 MB; grids load only the 256 px poster. Add videos to the weekly egress check.
+
+## 7. Video controls (V3): update the worker first
+
+V3 adds camera presets, intensity and an end frame (design §14.1). There is **no on/off switch**: the V3 options are live
+as soon as V3 web code serves the shared database. So, in this order:
+
+1. **Update the worker** checkout the auto-start task runs from (the `-VenvPath` venv's editable install) to V3 code and
+   restart it (`.\service\worker-control.ps1 pause`, update, `resume`). A V3 worker renders V2 videos exactly as before
+   (the engine label becomes `kenburns@2`).
+2. Check its heartbeat publishes the capabilities (`info.videoEngine.engine = "kenburns@2"`, 18 cameras, `endFrame:
+   true`):
+   ```sql
+   select worker_id, state, info->'videoEngine' from worker_heartbeats where 'generate_video' = any(job_types) order by last_seen_at desc limit 5;
+   ```
+   Signed in, `GET /api/v1/videos/capabilities` shows what the app offers (`source: "worker"`).
+3. **Then** merge / deploy the V3 web app.
+
+Rules after that:
+- Never start a pre-V3 worker (an old checkout, a V2 or V4 worktree cut before V3) against that database. While one is
+  online the app falls back to the five V2 motions (its heartbeat has no `videoEngine`); but a V3 video queued while NO
+  video worker was online would be rendered by it as the nearest legacy motion WITHOUT the end frame, reported as a
+  success. Spot those by `videos.engine = 'kenburns@1'` on a row whose `settings` has a `camera` or an `end`.
+- ffmpeg needs `zoompan`; `xfade` (end frames), `tmix` (crash zoom, whip pan) and `perspective` (orbits) widen what
+  the worker publishes. A narrower ffmpeg just publishes fewer options; the app follows.
+- A job the worker's engine cannot make fails `VALIDATION_FAILED / unsupported_setting` before any download; an end
+  frame deleted before the worker starts fails `SOURCE_MISSING` ("The end image was deleted before the video started.").
+- Test rounds: the V3 API and UI specs need the live worker stopped or on V3 code (a fresh V2 heartbeat narrows the
+  capabilities and the specs fail fast with "A V2 video worker is running: update or stop it").
+
+## 8. Talking videos (V4)
+
+Switched on in the web app by `TALKING_ENABLED=true` (unset = off: POST /api/v1/videos/talking answers 503
+`TALKING_DISABLED` and the app hides Make it talk). It needs `VIDEO_ENABLED` too. The worker's default types include
+`generate_talking`.
+
+1. **Migrate first.** Apply `0008_talking_videos` (`pnpm --filter web db:migrate`) before any V4 web build or V4
+   worker uses the DB. A V4 video worker on an older DB exits 3 with `schema_too_old` before it claims anything.
+2. **Engines.** `CLIPCART_TTS_ENGINE` (default `tones`) and `CLIPCART_TALKING_ENGINE` (default `audiopulse`), or
+   `--tts-engine` / `--talking-engine`. `sapi` (the Windows voices) is for dev only: never set it in a production env.
+   `kokoro_modal` / `ditto_modal` are the paid Modal engines and need `CLIPCART_REAL_MODELS=1`.
+3. **Troubleshooting.** `talking_disabled reason=...` at startup means the default worker dropped talking jobs and
+   kept the rest (`unknown_engine`, `ffmpeg_missing`, `tts_unavailable`, `no_voices`, `real_models_disabled`); queued
+   talking videos then fail after 30 minutes. With `sapi`, `tts_voice_missing` lists the voice slots whose Windows voice
+   is missing (Settings -> Time & language -> Speech; only SAPI5 "Desktop" voices count); jobs for those slots fail
+   `VOICE_UNAVAILABLE`.
+4. **Rollout.** A V2 worker never claims `generate_talking`; talking videos queued before the worker is updated time
+   out after 30 minutes, as expected.

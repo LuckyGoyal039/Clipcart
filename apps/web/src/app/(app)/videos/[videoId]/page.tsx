@@ -11,7 +11,11 @@ import { useLiveResource } from "@/hooks/use-live-resource";
 import { api, toastError } from "@/lib/api";
 import { isActiveVideo, type Video } from "@/lib/video-types";
 
-const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+/** The first n code points (never half an emoji: slicing UTF-16 units could leave a lone surrogate). */
+const short = (s: string, n: number) => {
+  const cps = [...s];
+  return cps.length > n ? `${cps.slice(0, n).join("")}…` : s;
+};
 
 export default function VideoPage() {
   const { videoId } = useParams<{ videoId: string }>();

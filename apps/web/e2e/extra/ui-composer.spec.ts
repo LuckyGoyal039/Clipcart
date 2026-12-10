@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Generation } from "../../src/lib/api-types";
 import { deleteTestUsers } from "../support/cleanup";
 import { seedGeneration } from "../support/seed";
-import { MAX_SEED, PAGE_LOAD, THEMES, YESTERDAY, card, css, newUser, openCharacter, themedContext } from "./ui-support";
+import { MAX_SEED, PAGE_LOAD, THEMES, YESTERDAY, card, css, newUser, openCharacter, themedContext, transitionsDone } from "./ui-support";
 
 test.describe.configure({ mode: "default" });
 
@@ -147,6 +147,9 @@ for (const theme of THEMES) {
       await page.getByTestId("num-images-3").click();
       const on = page.getByTestId("num-images-3");
       const off = page.getByTestId("num-images-2");
+      // The chips fade between colours (transition-colors): read them once selected and the fade is over.
+      await expect(on.and(page.locator('[aria-checked="true"], [aria-pressed="true"]'))).toHaveCount(1);
+      await Promise.all([transitionsDone(on), transitionsDone(off)]);
       const [onBg, onBorder, onColor, offBg, offBorder, offColor] = await Promise.all([
         css(on, "background-color"), css(on, "border-color"), css(on, "color"),
         css(off, "background-color"), css(off, "border-color"), css(off, "color"),

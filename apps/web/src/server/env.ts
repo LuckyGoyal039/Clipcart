@@ -48,6 +48,8 @@ const schema = z.object({
   GENERATION_ENABLED: bool,
   // Image -> video (V2) kill switch; unset = off, the same semantics as GENERATION_ENABLED.
   VIDEO_ENABLED: bool,
+  // Talking videos (V4) kill switch; unset = off. Needs GENERATION_ENABLED and VIDEO_ENABLED as well.
+  TALKING_ENABLED: bool,
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
   // Who drains the jobs queue: the laptop worker (local, polls) or the Modal worker (modal, woken over HTTP).
   WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("local")),

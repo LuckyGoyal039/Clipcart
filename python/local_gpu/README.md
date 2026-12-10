@@ -121,6 +121,44 @@ ffprobe (h264, yuv420p, size, duration, faststart, <= 50 MB), make the poster + 
 `u/{userId}/c/{characterId}/vid/{videoId}/` only while the job and the video row are still ours. Design:
 docs/02-system-design.md §14. The web app needs `VIDEO_ENABLED=true`.
 
+**V3 video controls** (camera presets, intensity, an optional end frame; design §14.1). The engine `kenburns@2` renders
+18 camera presets scaled by the intensity (50 = the V2 move) and blends into an end image with a fixed crossfade. Its
+capabilities depend on the ffmpeg filters: `zoompan` is required; `xfade` adds end frames; `tmix` adds crash zoom and
+whip pan; `perspective` adds the orbits (the gyan.dev "full" build has all of them). A video worker publishes them in
+its heartbeat as `info.videoEngine`; see what the app uses with `GET /api/v1/videos/capabilities` (signed in), or:
+
+```sql
+select worker_id, state, info->'videoEngine' from worker_heartbeats where 'generate_video' = any(job_types) order by last_seen_at desc limit 5;
+```
+
+**Update this worker BEFORE the V3 web app goes live** (there is no on/off switch): a pre-V3 worker publishes no
+capabilities, so while it is online the app greys out the V3 options; but if no video worker is online when a V3
+video is queued and a pre-V3 worker starts later, it renders the mapped legacy motion without the end frame (its
+`videos.engine` reads `kenburns@1`). The worker checks every job against its own engine first: an unsupported camera
+or end frame fails `VALIDATION_FAILED / unsupported_setting` before any download. Runbook §7.
+
+## Talking videos (`generate_talking`, V4)
+
+A still image speaks a script: the voice engine writes a wav, the talking engine renders the mp4 with that audio.
+Defaults are CPU placeholders: `CLIPCART_TTS_ENGINE=tones` (a tone per word) and `CLIPCART_TALKING_ENGINE=audiopulse`
+(ffmpeg: zoom + waveform). `sapi` (the Windows desktop voices Zira and David, through comtypes) is for dev and tests
+only and is never a default. `kokoro_modal` and `ditto_modal` are the paid cloud engines on Modal: opt-in, they need
+`CLIPCART_REAL_MODELS=1`.
+
+```powershell
+uv run --frozen --no-sync clipcart-local-worker --types generate_talking                     # talking only (no GPU, no GPU lock)
+uv run --frozen --no-sync clipcart-local-worker --types generate_talking --tts-engine sapi  # dev: the Windows voices
+uv run --frozen --no-sync clipcart-local-worker --types generate_talking --once --job-id <id> --user-email-like "e2e-v4-%@test.clipcart.local"
+```
+
+Startup logs `talking_engines_ready` (with `sapi`, also `tts_engine_ready` and the voices found, or
+`tts_voice_missing`). With the default types a failed check logs `talking_disabled` with the reason
+(`unknown_engine`, `ffmpeg_missing`, `tts_unavailable`, `no_voices`, `real_models_disabled`) and the other types keep
+running; an explicit `--types generate_talking` exits 3 (`talking_engine_unavailable`). A video worker on a DB
+without the `0008_talking_videos` migration exits 3 with `schema_too_old`: run `pnpm --filter web db:migrate` first.
+SAPI voices: Settings -> Time & language -> Speech; only SAPI5 "Desktop" voices count. Design:
+docs/02-system-design.md §15. The web app needs `TALKING_ENABLED=true` too.
+
 ## Auto-start on Windows, pause, status
 
 `service\install-worker-task.ps1` registers a scheduled task that starts the worker 60 s after you log on (below-normal
@@ -177,7 +215,8 @@ uv run --frozen pytest -m ffmpeg          # the video tests that run real ffmpeg
 
 `ffmpeg`-marked tests skip when ffmpeg is not on PATH; `CLIPCART_REQUIRE_FFMPEG=1` (set on CI) makes that a failure.
 The real placeholder worker end to end runs from the web app: `pnpm --filter web exec playwright test --project=videos-real`
-(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`). The hostile round's attacks on the
+(it uses `%LOCALAPPDATA%\clipcart\venv-gpu-v2`, override with `CLIPCART_E2E_VENV`, e.g. `venv-gpu-v3` for the V3
+worktree; the V3 specs make `e2e-v3-*` users and run the worker with `--user-email-like "e2e-v3-%@test.clipcart.local"`). The hostile round's attacks on the
 real worker run in `--project=videos-hardening --workers=1` (about 20 min, CPU only).
 
 The integration test inserts a tagged user (`worker-test-<ts>@test.clipcart.local`), character,

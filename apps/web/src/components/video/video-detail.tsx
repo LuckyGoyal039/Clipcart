@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Download, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Mic, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
@@ -11,7 +11,7 @@ import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
-import { ASPECT_LABEL, MOTION_LABEL, type Video } from "@/lib/video-types";
+import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video } from "@/lib/video-types";
 import { VideoPlayer } from "./video-player";
 import { VideoProgress } from "./video-progress";
 
@@ -30,6 +30,12 @@ export type VideoDetailProps = {
 export const sourceHref = (v: Pick<Video, "source" | "characterId">): string | null =>
   v.source.generationId ? `/generations/${v.source.generationId}` : v.source.kind === "character_photo" ? `/characters/${v.characterId}` : null;
 
+/** Where the end frame came from (its generation, or the character's photos); null when it was deleted. */
+export const endFrameHref = (v: Pick<Video, "endFrame" | "characterId">): string | null =>
+  !v.endFrame ? null : v.endFrame.generationId ? `/generations/${v.endFrame.generationId}` : v.endFrame.photoId ? `/characters/${v.characterId}` : null;
+
+const endFrameGone = (v: Pick<Video, "endFrame">) => !!v.endFrame && !v.endFrame.imageId && !v.endFrame.photoId;
+
 const fmtBytes = (n: number | null) => (n == null ? "-" : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const fmtMs = (n: number | null) => (n == null ? "-" : n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 
@@ -42,14 +48,28 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
   const src = sourceHref(v);
   const file = v.video;
   const ratio = file?.width && file.height ? { width: file.width, height: file.height } : undefined;
+  const talk = v.kind === "talking" ? v.talking : null;
+  // A talking clip's accessible name is short; its script is the description (a 500-character name helps nobody).
+  const label = talk ? "Talking video" : v.prompt;
+  const transcriptId = `video-transcript-${v.id}`;
   const meta: [string, string][] = [
-    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${v.durationS} s`],
+    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${talk ? "~" : ""}${v.durationS} s`],
     ["Size", file?.width && file.height ? `${file.width}×${file.height}` : "-"],
     ["File", fmtBytes(file?.sizeBytes ?? null)],
     ["FPS", file?.fps != null ? String(file.fps) : "-"],
-    ["Motion", MOTION_LABEL[v.motion]],
+    ...(talk
+      ? ([
+          ["Voice", talk.voiceLabel],
+          ["Audio length", fmtMs(talk.audioDurationMs)],
+        ] as [string, string][])
+      : ([
+          ["Camera", CAMERA_LABEL[v.camera]],
+          ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
+          ["End frame", !v.endFrame ? "None" : endFrameGone(v) ? "Deleted" : v.endFrame.kind === "generation_image" ? "Generated image" : "Photo"],
+        ] as [string, string][])),
     ["Aspect", ASPECT_LABEL[v.aspect]],
     ["Engine", v.engine ?? "-"],
+    ...(talk ? ([["Voice engine", talk.ttsEngine ?? "-"]] as [string, string][]) : []),
     ["Render time", fmtMs(v.timings.runMs)],
     ["Created", new Date(v.createdAt).toLocaleString()],
   ];
@@ -62,14 +82,15 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             poster={file.posterUrl}
             width={file.width}
             height={file.height}
-            label={v.prompt}
+            label={label}
+            describedBy={talk ? transcriptId : undefined}
             onExpired={onExpired}
             className="mx-auto w-full max-w-3xl"
           />
         ) : (
           <ImageFrame
             src={v.source.thumbnailUrl}
-            alt={v.prompt}
+            alt={label}
             ratio={ratio}
             aspect="square"
             state={active ? "loading" : v.status === "failed" ? "error" : v.source.thumbnailUrl ? "ready" : "empty"}
@@ -80,7 +101,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
         )}
       </div>
 
-      <aside className="min-w-0 space-y-4">
+      <aside aria-label="Video details" className="min-w-0 space-y-4">
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center gap-1.5">
             {!active && <StatusBadge status={v.status} config={GENERATION_STATUS} size="md" testId="video-status" />}
@@ -89,13 +110,39 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
                 <Badge className="hover:text-fg">{v.characterName}</Badge>
               </Link>
             )}
-            <Badge>{v.durationS} s · {MOTION_LABEL[v.motion]}</Badge>
+            {talk ? (
+              <>
+                <Badge icon={Mic} testId="video-kind-badge">
+                  Talking
+                </Badge>
+                <Badge>{v.durationS} s</Badge>
+              </>
+            ) : (
+              <Badge testId="video-camera">
+                {v.durationS} s · {CAMERA_LABEL[v.camera]}
+              </Badge>
+            )}
           </div>
-          <p className="text-base leading-relaxed text-fg wrap-anywhere" data-testid="video-prompt-text">
-            {v.prompt}
-          </p>
+          {talk ? (
+            <div>
+              <h2 className="mb-1 text-label uppercase text-muted">Script</h2>
+              <p
+                id={transcriptId}
+                dir="auto"
+                className="whitespace-pre-wrap break-words text-base leading-relaxed text-fg wrap-anywhere"
+                data-testid="video-transcript"
+              >
+                {v.prompt}
+              </p>
+            </div>
+          ) : (
+            <p className="text-base leading-relaxed text-fg wrap-anywhere" data-testid="video-prompt-text">
+              {v.prompt}
+            </p>
+          )}
           {active && (
             <VideoProgress
+              kind={v.kind}
               status={v.status}
               stage={v.stage}
               progress={v.progress}
@@ -120,6 +167,8 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             </Alert>
           )}
         </Card>
+
+        {v.endFrame && <EndFrameCard video={v} />}
 
         <Card>
           <h2 className="mb-3 text-label uppercase text-muted">Details</h2>
@@ -166,5 +215,36 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
         </div>
       </aside>
     </div>
+  );
+}
+
+/** The image the clip ends on (V3): a small frame linking to where it came from, or "End frame deleted". */
+function EndFrameCard({ video: v }: { video: Video }) {
+  const gone = endFrameGone(v);
+  const href = endFrameHref(v);
+  const frame = (
+    <ImageFrame
+      src={v.endFrame?.thumbnailUrl}
+      alt={gone ? "" : "End frame"}
+      state={gone || !v.endFrame?.thumbnailUrl ? "empty" : "ready"}
+      aspect="square"
+      radius="md"
+      className="w-20 shrink-0"
+    />
+  );
+  return (
+    <Card padding="sm" className="flex items-center gap-3" testId="video-end-frame" data-state={gone ? "deleted" : "ready"}>
+      {href ? (
+        <Link href={href} className="rounded-xl focus-ring" aria-label="Open the end frame's source">
+          {frame}
+        </Link>
+      ) : (
+        frame
+      )}
+      <div className="min-w-0">
+        <p className="text-label uppercase text-muted">End frame</p>
+        <p className="text-sm text-fg">{gone ? "End frame deleted" : "The clip blends into this image."}</p>
+      </div>
+    </Card>
   );
 }

@@ -9,7 +9,7 @@ import { getSession } from "@/server/auth";
 import { env } from "@/server/env";
 import { isGoogleEnabled } from "@/server/google-auth";
 
-export const metadata = { title: "Account · ClipCart" };
+export const metadata = { title: "Account" };
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await getSession();

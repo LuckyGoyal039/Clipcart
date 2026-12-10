@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { loadEnvFile } from "../../../src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "../../support/run-id";
 
 // Hostile tester 3 (UI + accessibility of /leaderboard). Shared prod server on :3001, cache off.
 // Run in two steps (the empty state must be checked before our seed exists):

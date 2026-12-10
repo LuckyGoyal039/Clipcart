@@ -283,7 +283,7 @@ CREATE TABLE worker_heartbeats (
   job_types      text[] NOT NULL DEFAULT '{}',     -- what this process claims
   state          text NOT NULL CHECK (state IN ('starting','idle','busy','paused','stopped')),
   current_job_id uuid,                             -- no FK: account deletion removes jobs
-  info           jsonb NOT NULL DEFAULT '{}',      -- only offload, version, pausedReason
+  info           jsonb NOT NULL DEFAULT '{}',      -- only offload, version, pausedReason, videoEngine (V3)
   started_at     timestamptz NOT NULL DEFAULT now(),
   last_seen_at   timestamptz NOT NULL DEFAULT now()
 );
@@ -341,11 +341,10 @@ claim never takes a second analyze job for a character while one runs. Code:
   (`CREATE ... IF NOT EXISTS`, constraints / FKs / triggers added inside `DO` blocks that check `pg_constraint` /
   `pg_trigger` first) when any DB may already have the old version.
 - Example: the LoRA migration was `0006_loras` (when 1796729808587) and the dev DB applied it. `0007_videos`
-  (1796796472859, in `dev`, also on the dev DB) came after it and V4 brings `0008_talking_videos` (1796810000000), so
-  it is now `0009_loras` (when 1796840000000, idempotent, snapshot chained on 0007). On the dev DB it runs once more
-  and changes nothing; on a fresh or prod DB it creates everything. Cloud-first's `0010_*` (1796850000000) sorts
-  after it. When V4 merges after loras, 0008 keeps its number and `when` (below 0009 is fine on a fresh DB, but a DB
-  that already applied 0009 would skip it: V4 then renumbers after the newest `when` in `dev`, per the rule). `src/db/migrations-journal.test.ts` checks the order and the guards;
+  (1796796472859, on the dev DB) and V4's `0008_talking_videos` (1796810000000) came after it in `dev`, so it is now
+  `0009_loras` (when 1796840000000, idempotent, snapshot chained on 0008). On the dev DB it runs once more and
+  changes nothing; on a fresh or prod DB it creates everything. Cloud-first's `0010_*` (1796850000000) sorts after
+  it and only needs its snapshot chained on 0009. `src/db/migrations-journal.test.ts` checks the order and the guards;
   `src/db/migration-0009-loras.test.ts` (opt-in, a throwaway local Postgres) proves both paths with the real migrator.
 
 ## 4. API
@@ -552,9 +551,9 @@ Approach to be provided by the user before building starts.
 |---|---|---|
 | `modal:` jobs stuck in `running` | Modal `sweep` (every 30 min) | `locked_at` older than 900 s |
 | this host's stuck jobs | laptop worker at startup (`PgRepo.reset_stale`) | `locked_by LIKE '<host>:%'`, older than 10 min |
-| a `generate_video` job stuck on this host | laptop worker at startup (`PgRepo.reset_stale`) | the same rule; the video goes back to `queued` (or `failed` / `WORKER_CRASHED` when out of attempts) |
-| a `generate_video` job stuck on another dead local worker | laptop sweeper `stuck_videos` | the `stuck` rule with `videos.updated_at` as progress (a crash plus a restart within 10 min is caught here, not by `reset_stale`) |
-| `generate_video` jobs waiting 30 min | the web only (lazy expiry, `expireOverdueVideosForUser`) | code `TIMEOUT`, reason `queue_timeout`, "No video worker picked this up within 30 minutes. Try again." |
+| a `generate_video` or `generate_talking` job stuck on this host | laptop worker at startup (`PgRepo.reset_stale`) | the same rule; the video goes back to `queued` (or `failed` / `WORKER_CRASHED` when out of attempts) |
+| a `generate_video` or `generate_talking` job stuck on another dead local worker | laptop sweeper `stuck_videos` | the `stuck` rule with `videos.updated_at` as progress (a crash plus a restart within 10 min is caught here, not by `reset_stale`) |
+| `generate_video` / `generate_talking` jobs waiting 30 min | the web only (lazy expiry, `expireOverdueVideosForUser`) | code `TIMEOUT`, reason `queue_timeout`, "No video worker picked this up within 30 minutes. Try again." |
 | video jobs on Modal | never: Modal claims only `generate` | – |
 | any other non-Modal stuck `generate` job | laptop sweeper `stuck` | running 10+ min, no progress (`generations.updated_at`) for 10+ min, and its worker is gone (no fresh heartbeat for that exact `locked_by`) or it hit the 90-min ceiling; never `modal:%`, never its own id |
 | `generate` jobs waiting 30 min past `run_after` | Modal `sweep`, laptop sweeper `overdue`, and the web (lazy expiry, per user) | the same SQL text, code `TIMEOUT`, reason `queue_timeout`, message "No GPU worker picked this up within 30 minutes. Try again." (idempotent, so running more than one is harmless) |
@@ -579,7 +578,8 @@ Generations without a job are never touched. Failed images do not count against 
 
 **Worker heartbeat and badge.** The local worker writes its row every 30 s on its own thread and connection
 (`starting`, `idle`, `busy` + `current_job_id`, `paused` with `pausedReason=gpu_in_use` while the bench holds the GPU
-lock, `stopped` on exit). It never raises; a missing table turns it off. `GET /api/v1/worker-status` reads rows seen in
+lock, `stopped` on exit). Its `info` holds only allow-listed keys: `offload`, `version`, `pausedReason` and (V3) a
+video worker's `videoEngine` capabilities (§14.1). It never raises; a missing table turns it off. `GET /api/v1/worker-status` reads rows seen in
 the last 10 minutes by DB time (memoized 15 s) and `computeWorkerStatus` keeps only `kind='local'` rows whose
 `job_types` include `generate`, younger than 120 s and not `stopped`, and the freshest of those rows decides (after a crash the restarted
 process's newer `starting` row beats the dead one's last `idle`): an analyzer-only process or a bench run never
@@ -636,8 +636,8 @@ filter and account erasure (jobs by `characterId`) cover video jobs with no SQL 
 (`QueueOps(types=("generate",))`).
 
 **The plug-in interface** (`python/core/src/clipcart_core/video/`). `api.py`: a `VideoEngine` has `name`, `version`,
-`needs_gpu`, `check()` (startup; raises `EngineUnavailable`), `load()` / `unload()`, `plan(src_w, src_h, aspect,
-duration_s, motion, seed) -> VideoSettings` (model-specific size and frame rules stay in the plug-in) and
+`needs_gpu`, `capabilities` (V3, §14.1), `check()` (startup; raises `EngineUnavailable`), `load()` / `unload()`,
+`plan(src_w, src_h, request: VideoRequest) -> VideoSettings` (V3; model-specific size and frame rules stay in the plug-in) and
 `make_video(image, prompt, settings, out_path, ctx) -> VideoFile`. The plug-in only writes the mp4; the worker does
 the source load (`prepare.py`: header size checked before decode, EXIF, any mode to RGB), the ffprobe validation (h264,
 yuv420p, planned size, duration, moov before mdat, <= 50 MB), the poster and its thumbnail, the upload and the DB.
@@ -685,3 +685,156 @@ any DB that applied 0007 without 0006 (prod, CI, a fresh branch) will **silently
 renumber loras to `0008_loras` with a new `when` and idempotent SQL (`CREATE TABLE IF NOT EXISTS`, constraints inside
 `DO $$ ... IF NOT EXISTS ...`), because dev already has the table, or mark it applied by hand.
 `apps/web/src/db/migrations-journal.test.ts` guards the order. The next `db:generate` comes out as `0008_*` by itself.
+
+### 14.1 Video controls (V3: camera presets, intensity, start + end frame)
+
+**What the user picks.** On `/videos/new`: a camera preset (18 tiles, each a CSS loop over the user's own thumbnail),
+an intensity (0-100, step 5, "Subtle" 0-24 / "Medium" 25-74 / "Strong" 75-100) and, optionally, an END frame: another
+accepted photo or generated image of the SAME character (a picker dialog with Photos | Generated tabs, loaded on the
+first open). The clip moves on the start frame, then blends into the end frame.
+
+**Cameras** (`VIDEO_CAMERAS` in `apps/web/src/db/schema.ts` == `clipcart_core.video.api.CAMERAS` == openapi
+`VideoCamera`, contract-tested): `auto, zoom_in, zoom_out, pan_left, pan_right` (the V2 motions, first and in the same
+order), `static, slow_push, dolly_in, dolly_out, crash_zoom, whip_pan, tilt_up, tilt_down, crane_up, crane_down,
+orbit_left, orbit_right, handheld`. `videos.motion` keeps the nearest legacy motion (`VIDEO_CAMERA_MOTION` ==
+`CAMERA_TO_MOTION`): static, tilt_up, tilt_down, handheld -> auto; slow_push, dolly_in, crash_zoom, crane_down ->
+zoom_in; dolly_out, crane_up -> zoom_out; orbit_left -> pan_left; whip_pan, orbit_right -> pan_right. So the 0007
+CHECK is unchanged and V2 readers still see a valid motion.
+
+**Intensity.** `k = intensity / 50` scales every amplitude: 50 gives exactly the V2 filter strings (a golden test pins
+them), 0 is a still frame for every preset, 100 doubles the move (largest zoom 1.9, crash zoom). `static` ignores it.
+
+**`videos.settings` v1** (written only by the server; no migration, the column is jsonb with no CHECK):
+`{"v":1, "camera":"dolly_in", "intensity":70, "end":{"kind":"generation_image","imageId":…,"generationId":…}}` or
+`"end":{"kind":"character_photo","photoId":…}`; no `end` = no end frame. Ids only, never a storage key. A V2 row holds
+`{}` and reads as camera = motion, intensity 50, no end frame. The API serializer reads it field by field (junk falls
+back, never a 500) and reports `camera`, `intensity` and `endFrame` (`{kind, generationId, imageId, photoId,
+thumbnailUrl}`; all null once that image or photo is deleted, or when the id is not this user's and character's).
+
+**API.** `POST /api/v1/videos` takes `camera` (or V2's `motion`, not both: 422 on `motion`), `intensity` (default 50)
+and `endFrame` (the `source` union, nullable). Order: body (422; an end frame equal to the source is 422 `endFrame`),
+replay, the capabilities check below (422 per unsupported field), source (404/409), end frame (404 for another user's
+or a missing image or photo, whatever the reason; 409 `SOURCE_NOT_READY` for a photo that did not pass the face check;
+then 422 `endFrame` "The end frame must show the same character." — the ownership 404 always comes first, so another
+user's image never reveals its character), then V2's lock, caps and insert. An end-frame video counts as one video.
+
+**End frame rendering** (`kenburns.build_graph`, 24 fps, D seconds, N = 24·D frames): the start segment runs the
+camera for N1 = N − 12 frames; a fixed crossfade (`xfade=transition=fade`) of NX = 6·D + 6 frames (1.0 / 1.25 / 1.5 s
+for 3 / 4 / 5 s) starts at O = 18·(D − 1) frames (1.5 / 2.25 / 3.0 s); the end image holds for the last 12 frames
+(0.5 s). O + NX = N1 and O + N2 = N exactly, so every time is an exact decimal and the output has exactly N frames.
+The end image is fitted like the source (center crop, 2x supersample); too small a crop is `end_source_too_small`.
+One `-filter_complex` argv element refers to the inputs only as `[0:v]`/`[1:v]`; the paths are separate argv
+elements. The poster is still the first frame (the start image).
+
+**Source checks (both frames, once, before any download; V2's rule).** The start by its null FK (V2, unchanged); the end
+by `VideoRepo.load_end_source`, a lookup scoped to the video's `user_id` AND `character_id` (so a tampered
+`settings.end` can never point the worker at another user's or character's image). Row gone → final
+`SOURCE_MISSING / end_source_deleted` ("The end image was deleted before the video started."), nothing downloaded;
+row there but file gone → the same; storage error → retryable `STORAGE_ERROR / end_source_download_failed`; an
+unreadable, too large or too small end image → final `VALIDATION_FAILED / end_source_*`. A frame deleted DURING the
+~1 s render does not stop the video (the same as a delete right after success; its ids then read null). A tampered
+`settings` (bad camera, intensity not an int in 0..100, a bad `end`) is a final `invalid_payload` before any download.
+
+**Capabilities: engine → heartbeat → intersection → UI, API and worker.**
+- The engine declares `capabilities: VideoCapabilities {cameras, intensity, end_frame, durations, aspects}`. Ken Burns
+  computes it in `check()` from `ffmpeg -filters` (name column only): `zoompan` is required; no `xfade` → no end
+  frames; no `tmix` → no crash_zoom / whip_pan; no `perspective` → no orbits. An engine without the attribute counts
+  as LEGACY (the five motions, no intensity, no end frame).
+- The worker publishes `info.videoEngine = {engine:"kenburns@2", cameras, intensity, endFrame, durations, aspects}`
+  in its heartbeat (`videoEngine` is now on the `INFO_KEYS` allow-list; test runs write no heartbeat).
+- `GET /api/v1/videos/capabilities` (memoized 15 s, `no-store`, never exposes host or worker ids) takes the
+  INTERSECTION over fresh (< 120 s), not stopped, `kind='local'` rows that claim `generate_video` (`test:` ids
+  ignored). A row without a valid `videoEngine` (a pre-V3 worker) counts as LEGACY, so while an outdated worker is
+  online the UI hides the V3 options and the API refuses them. `auto` is always offered. No such row → the full
+  placeholder set (`source: "default"`).
+- The UI greys out unsupported cameras, durations and aspects, hides the end frame field and disables intensity; a
+  422 on `camera`/`endFrame` reloads the capabilities once. The API answers 422 per unsupported field (intensity is
+  never refused). The worker is the last word: an unsupported camera, end frame, duration or aspect is a final
+  `VALIDATION_FAILED / unsupported_setting` before any download; unsupported intensity is logged
+  (`intensity_ignored`) and rendered at 50.
+- A real engine plugs in by declaring `capabilities` and reading `VideoSettings.camera / intensity / end_image` in
+  `plan()`/`make_video()`; the worker, the web app and the UI follow its declaration with no change. The test-only
+  `ltx_modal` engine does exactly this: every camera becomes a prompt phrase, `intensity=False` (a phrase cannot scale;
+  such jobs render at 50 with `intensity_ignored`), `end_frame=True` (make_video sends `end_image_png`, the same call
+  as `make_keyframe_video`).
+
+**Why no migration** (ids in `settings` instead of FK columns):
+
+| | FK columns (`end_kind`, `end_image_id`, `end_generation_id`, `end_photo_id`, `end_storage_key`) | Ids in `settings.end` + checks (chosen) |
+|---|---|---|
+| Migration | Yes: `0008`, 5 columns, 3 FKs ON DELETE SET NULL, 3 indexes, a CHECK; ordering risk with later migrations | None |
+| Deleted end detected by | the FK going null | the worker's lookup by id, scoped to user and character (missing → `SOURCE_MISSING`) |
+| Ownership | create time only | create time AND the worker's scoped lookup |
+| Stale data | none | ids stay in the jsonb after a delete; the serializer reports null; no key is ever stored |
+
+**Migration ordering warning.** V3 adds no migration. `0008` is now V4's `0008_talking_videos` (journal `when`
+1796810000000, section 15). A later migration takes the next free number with a `when` above 1796810000000: the
+drizzle migrator applies an entry only when its `when` is newer than the newest applied one, so it would be silently
+skipped otherwise (the `0006_loras` trap above).
+
+**Rollout (no on/off switch).** V3 options are live as soon as V3 web code serves the shared DB, so the order is
+**worker first, then web** (a V3 worker renders V2 rows exactly as before, except that `engine` reads `kenburns@2`).
+Residual hole, not closable without a migration (a new job type would need the `jobs_type_check` CHECK changed): with
+no video worker online the capabilities are the default set, so a V3 job is queued; if a PRE-V3 worker (an old live
+checkout, a V2 or V4 worktree cut before V3) starts later, it claims it and renders the mapped legacy motion WITHOUT
+the end frame, reporting success; its `videos.engine` reads `kenburns@1`, which is how to spot it. A job queued under
+full capabilities but claimed by a narrower V3 worker fails `unsupported_setting` (correct, just a failure). Rule:
+after V3 web is merged, never start a pre-V3 worker against that DB; any later branch must merge V3's worker changes
+before its worker claims `generate_video`. Runbook: [runbooks/local-worker-ops.md](runbooks/local-worker-ops.md).
+
+**Costs.** An end-frame render decodes two 2x PNGs and makes one x264 pass (~1-2 s on the laptop). `run_ffmpeg`'s
+120 s cap, the 600 s deadline and the per-user caps are unchanged. A real engine that costs more per end-frame video
+must add weighting or a budget check before it ships.
+
+renumber loras (done: it is `0009_loras`, see section 3 "Migration order") to the next free number (0008 is taken by `0008_talking_videos`, section 15) with a `when` after the
+newest applied one and idempotent SQL (`CREATE TABLE IF NOT EXISTS`, constraints inside `DO $$ ... IF NOT EXISTS ...`),
+because dev already has the table, or mark it applied by hand. `apps/web/src/db/migrations-journal.test.ts` guards the
+order.
+
+## 15. Talking video (V4: a still image speaks a script)
+
+**Kind, not a new table.** A talking video is a `videos` row with `kind = 'talking'`; V2 rows are `animate`. So the
+list, detail, player, delete, download, cancel, caps, sweeper and account erasure cover talking videos with no new
+path; the type checks became `IN ('generate_video','generate_talking')` (web: cancel, lazy expiry, queue position,
+character delete; worker: `_reset_subject`, `release`, `stuck_videos`). The script is stored in `prompt` (the same
+1-500 code point CHECK), motion is `'auto'`, and the new columns are `voice` (a format check only; the catalogue is
+`src/lib/voices.ts` = `clipcart_core.talking.voices`), `audio_duration_ms` (1-60 000) and `tts_engine` (`engine`
+keeps the animator). `duration_s` is per kind: animate 1-10 s, talking 1-60 s (an estimate, code points / 14, until
+the worker records the audio length rounded up). `videos_kind_fields_check` keeps animate rows free of talking fields.
+No new storage key: the wav is not stored (the mp4 carries the audio and the script can be spoken again), so the
+three V2 keys and the sweeper are unchanged.
+
+**API.** `POST /api/v1/videos/talking` {source, script, voice, aspect?, seed?}. Kill switches GENERATION, VIDEO and
+`TALKING_ENABLED` (unset = off, 503 `TALKING_DISABLED`). The create steps are shared with animate in
+`server/queue-video.ts`: one Idempotency-Key space (a replay returns the original video of either kind) and shared
+caps (2 active, 10 per UTC day across both kinds). Script rules, the same in the form, the API and the worker (one
+corpus, `src/lib/__fixtures__/script-cases.json`, read by vitest and pytest): 1-500 code points, no C0 (except
+newline and tab), DEL, C1, lone surrogates or bidi controls, not whitespace only, at least one letter or digit, and
+English only for now ("English only for now with this voice": a letter or digit outside U+0000-024F and
+U+1E00-1EFF is refused). Markup is data and is never interpreted.
+
+**Plug-ins** (`clipcart_core.talking`): `TtsEngine.speak(text, voice, settings, out_path, ctx) -> AudioFile` and
+`TalkingEngine.animate_talking(image, wav, settings, out_path, ctx) -> VideoFile`, with lazy registries:
+- TTS (`CLIPCART_TTS_ENGINE` / `--tts-engine`): `tones` (the default; a deterministic tone per word, CPU, tests and
+  CI), `sapi` (the Windows desktop voices through a comtypes child process with SVSFIsNotXML; DEV/TEST ONLY, never a
+  default, because it needs the owner's laptop), `kokoro_modal` (Kokoro-82M on Modal; opt-in, needs
+  `CLIPCART_REAL_MODELS=1`; the cloud-first work makes it the production voice).
+- Talking (`CLIPCART_TALKING_ENGINE` / `--talking-engine`): `audiopulse` (the default; ffmpeg only: a slow zoom, a
+  waveform strip that moves with the voice, AAC mono 48 kHz, 25 fps), `ditto_modal` (Ditto on Modal; opt-in, as above).
+
+The engine contract: `text` is plain text (every markup, phoneme and filename mode is off); argv holds only numbers,
+enum strings and tmp paths; the script never reaches argv or logs. The worker checks every wav (`check_wav`: size
+before parsing, a 0-frame wav is NO_SPEECH, over 60 s is SCRIPT_TOO_LONG), every mp4 (the V2 rules plus an AAC mono
+48 kHz track within 0.1 s of the video), and re-checks the script. NO_SPEECH, SCRIPT_TOO_LONG, VOICE_UNAVAILABLE and
+an invalid script are final; a TTS timeout or an unavailable engine is retried.
+
+**Worker.** `generate_talking` is in the default types. Both engines are checked before the GPU rule; with the
+default types a failed check drops only `generate_talking` (`talking_disabled`), an explicit `--types
+generate_talking` exits 3. The CPU placeholders need no GPU, so a talking-only worker imports no torch and takes no
+GPU lock. Cleanup ownership is the V2 video table in section 13 (both video job types).
+
+**Migration note.** `0008_talking_videos` has the hand-set journal `when` 1796810000000 (after 0007 and after V3's
+reserved slot; V3 added no migration, so this is 0008 with `prevId` = 0007's snapshot). Apply it **before** any V4
+web build or V4 worker uses the DB: V4 reads `kind`/`voice` on every video, and a V4 video worker refuses to start
+without them (`schema_too_old`, exit 3). A branch that adds a migration before it needs a `when` above 1796810000000,
+otherwise a DB that ran this one skips it silently. The next free number is 0009.

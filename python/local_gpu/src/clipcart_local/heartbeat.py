@@ -25,7 +25,7 @@ log = get_logger(component="clipcart-local-heartbeat")
 
 STATES = ("starting", "idle", "busy", "paused", "stopped")
 KINDS = ("local", "modal", "bench")
-INFO_KEYS = ("offload", "version", "pausedReason")  # nothing else is ever written to info
+INFO_KEYS = ("offload", "version", "pausedReason", "videoEngine")  # nothing else is ever written to info
 # How long the job loop may stay silent (no touch/set) before the thread stops vouching for it. Idle polls every
 # 2 s; model loading and one job can take many minutes (a job also touches on every progress write).
 STALL_S = {"starting": 1800.0, "busy": 1800.0, "idle": 180.0, "paused": 180.0}

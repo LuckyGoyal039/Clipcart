@@ -6,7 +6,7 @@ Ownership of each cleanup (who does what, so two cleaners never fight):
 - This sweeper: stuck `generate` jobs of any dead non-Modal worker, the same overdue rule (the text is a
   verbatim copy of Modal's, so running both is harmless), old pending uploads, old heartbeat rows, and
   stored files whose rows are gone.
-- Stuck `generate_video` jobs of any dead non-Modal worker (stuck_videos, the same rule as `stuck`). reset_stale
+- Stuck video jobs (`generate_video`, `generate_talking`) of any dead non-Modal worker (stuck_videos, the same rule as `stuck`). reset_stale
   runs only at startup and only on jobs locked over 10 minutes ago, so a crash plus a quick restart would
   otherwise leave the video `running` forever. Overdue video jobs are NOT failed here: the web app's lazy
   expiry (expireOverdueVideosForUser) does that on every video list, detail and create.
@@ -107,16 +107,27 @@ UPDATE jobs j SET {_RESET_SET}
 RETURNING j.id, j.status, j.payload
 """
 
-# The same rule for generate_video jobs: progress is videos.updated_at. On a DB without the videos table this
-# step fails inside its own try (sweep_step_failed) and the other steps still run.
-STUCK_VIDEO_SQL = STUCK_SQL.replace(
-    "LEFT JOIN generations g ON g.id::text = j.payload->>'generationId'",
-    "LEFT JOIN videos v ON v.id::text = j.payload->>'videoId'",
-).replace("j.type = 'generate'", "j.type = 'generate_video'").replace("COALESCE(g.updated_at", "COALESCE(v.updated_at")
-STUCK_VIDEO_SQL_NO_HB = STUCK_SQL_NO_HB.replace(
-    "LEFT JOIN generations g ON g.id::text = j.payload->>'generationId'",
-    "LEFT JOIN videos v ON v.id::text = j.payload->>'videoId'",
-).replace("j.type = 'generate'", "j.type = 'generate_video'").replace("COALESCE(g.updated_at", "COALESCE(v.updated_at")
+# The same rule for video jobs (generate_video and V4's generate_talking): progress is videos.updated_at. On a DB
+# without the videos table this step fails inside its own try (sweep_step_failed) and the other steps still run.
+_VIDEO_JOB_TYPES_SQL = "('generate_video','generate_talking')"  # == clipcart_local.db.VIDEO_JOB_TYPES
+
+
+def _video_variant(image_sql: str) -> str:
+    out = image_sql
+    for old, new in (("LEFT JOIN generations g ON g.id::text = j.payload->>'generationId'",
+                      "LEFT JOIN videos v ON v.id::text = j.payload->>'videoId'"),
+                     ("j.type = 'generate'", f"j.type IN {_VIDEO_JOB_TYPES_SQL}"),
+                     ("COALESCE(g.updated_at", "COALESCE(v.updated_at")):
+        # A V2 edit to STUCK_SQL must not make a replace silently do nothing (the video sweep would then
+        # reset generate jobs or never match): fail at import instead (a raise, so `python -O` keeps it).
+        if out.count(old) != 1:
+            raise RuntimeError(f"sweeper_sql: {old!r} not found exactly once in the image SQL")
+        out = out.replace(old, new)
+    return out
+
+
+STUCK_VIDEO_SQL = _video_variant(STUCK_SQL)
+STUCK_VIDEO_SQL_NO_HB = _video_variant(STUCK_SQL_NO_HB)
 
 # The generation writes of PgRepo.reset_stale, unchanged.
 REQUEUE_GENERATION_SQL = (

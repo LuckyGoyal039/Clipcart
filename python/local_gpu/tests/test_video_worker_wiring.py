@@ -57,8 +57,10 @@ def test_default_types_drop_video_when_the_engine_check_fails(faked, monkeypatch
     monkeypatch.setattr(W, "load_video_engine", REAL_LOAD_VIDEO_ENGINE)
     monkeypatch.setenv("CLIPCART_FFMPEG", str(Path(os.environ["LOCALAPPDATA"]) / "no-ffmpeg.exe"))
     assert W.main([]) == 0
-    assert faked.job_types == ("generate", "analyze_photos")  # images keep running
-    assert faked.repo_kw["types"] == ("generate", "analyze_photos")
+    # images keep running (talking stays: its engines are faked as ready here; test_talking_worker_wiring checks
+    # that a missing ffmpeg drops it too)
+    assert faked.job_types == ("generate", "analyze_photos", "generate_talking")
+    assert faked.repo_kw["types"] == ("generate", "analyze_photos", "generate_talking")
     err = capsys.readouterr().err
     assert "video_disabled" in err and "ffmpeg_missing" in err
 
@@ -74,7 +76,7 @@ def test_unknown_engine_name(faked, monkeypatch):  # noqa: F811
     monkeypatch.setattr(W, "load_video_engine", REAL_LOAD_VIDEO_ENGINE)
     assert W.main(["--types", "generate_video", "--video-engine", "nope"]) == W.EXIT_CONFIG
     assert W.main(["--video-engine", "nope"]) == 0
-    assert faked.job_types == ("generate", "analyze_photos")
+    assert faked.job_types == ("generate", "analyze_photos", "generate_talking")
 
 
 def test_load_video_engine_reads_the_settings_value(monkeypatch):
@@ -87,6 +89,38 @@ def test_load_video_engine_reads_the_settings_value(monkeypatch):
     assert engine is None and reason.startswith("unknown_engine")
     engine, reason = W.load_video_engine("nope", None)
     assert engine is None
+
+
+@pytest.mark.ffmpeg
+def test_video_worker_publishes_its_engine_capabilities(faked, monkeypatch):  # noqa: F811
+    from clipcart_core.video import api
+
+    monkeypatch.setattr(W, "load_video_engine", REAL_LOAD_VIDEO_ENGINE)
+    monkeypatch.delenv("CLIPCART_VIDEO_ENGINE", raising=False)
+    assert W.main(["--types", "generate_video"]) == 0
+    ve = faked.hb_info["videoEngine"]
+    assert ve == {"engine": "kenburns@2", **api.FULL_CAPABILITIES.to_json()}  # this laptop's ffmpeg has every filter
+    assert "offload" not in faked.hb_info  # a CPU-only video worker has no offload mode
+
+
+def test_heartbeat_info_shapes():
+    from clipcart_core.video import api
+
+    class Args:
+        offload = "group"
+
+    class Legacy(CpuEngine):  # a pre-V3 engine: no capabilities attribute
+        pass
+
+    assert W.heartbeat_info(Args(), True, None) == {"offload": "group"}  # --types generate: no videoEngine
+    info = W.heartbeat_info(Args(), False, Legacy())
+    assert info == {"videoEngine": {"engine": "fake@1", **api.LEGACY_CAPABILITIES.to_json()}}
+    assert info["videoEngine"]["cameras"] == list(api.MOTIONS) and info["videoEngine"]["endFrame"] is False
+
+
+def test_image_only_worker_publishes_no_video_engine(faked):  # noqa: F811
+    assert W.main(["--types", "generate"]) == 0
+    assert "videoEngine" not in faked.hb_info and faked.hb_info.get("offload")
 
 
 def test_startup_purges_old_video_tmp(faked):  # noqa: F811

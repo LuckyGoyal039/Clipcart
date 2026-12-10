@@ -29,10 +29,22 @@ CI settings that differ from a bare local run:
 | T2 `-m localmodels` | ~10 GB of weights + GPU | `cd python; uv run --frozen pytest -m localmodels` |
 | T3 `-m smoke_report` | needs a smoke report; Modal is locked | `uv run --frozen pytest -m smoke_report --smoke-report PATH` |
 | local_gpu `-m gpu` / `-m integration` / `-m db` | CUDA, Neon, object storage. The local_gpu socket guard switches itself off when a run selects any of these. | `cd python/local_gpu; uv run --frozen pytest -m db` |
-| Playwright api / e2e / e2e-extra / full / modal / demo | Neon + storage + dev server; slow from India | `pnpm --filter web test:e2e` |
+| Playwright analysis / analysis-once / full / demo, and the modal / google / qa-auth configs | a real worker, GPU, Modal or Google keys | see `apps/web/playwright.config.ts` |
 | Storybook interaction tests | need Chromium; add later as one step | (with the design system) |
 | Bench real runs, LoRA training | GPU, hours | local |
 | Modal deploy | paid gate, no card | never in `ci.yml` |
+
+## Browser tests on GitHub (`e2e.yml`)
+
+The Playwright suites that need no GPU and no real worker run on GitHub, not on the laptop: `.github/workflows/e2e.yml`, on every PR into `dev` or `main` and every push to `dev` (fork PRs are skipped: they get no secrets).
+
+- **Jobs.** `playwright (shard 1..4/4)` runs the `contract`, `api`, `e2e`, `photos-contract`, `photos-ui`, `e2e-extra`, `google-off`, `hostile-v3` and `hostile-v3-ui` projects split four ways (the V3 video-control specs need no worker: jobs are parked, capabilities are mocked in the UI ones). `playwright (leaderboard)` runs the leaderboard suite in one global concurrency group (`e2e-leaderboard`), because it seeds and deletes every `e2e-lb-*` bench run. `e2e-ok` sweeps stale test users and is red unless every test job succeeded.
+- **Server.** Each job builds the app (no secrets) and runs `next start`, the mode the suites are written for (`next dev` runs React's double effects, which break the polling tests). Google sign-in is off; `VIDEO_ENABLED=true`. In production mode Better Auth rate-limits sign-up and sign-in per client IP (3 per 10 s). On the laptop the far-away database spaces sign-ups out; a GitHub runner is fast and is one machine, so the tests got 429s. So `next start` listens on :3001 and `scripts/ci/client-ip-proxy.mjs` serves `localhost:3000` (allowed by the storage CORS rule), giving each request that has no `x-forwarded-for` its own fake 10.x client IP, the same trick the Google suites use per context. A header a test sets itself passes through, so rate-limit tests still work.
+- **Secrets.** DEV values only, in the GitHub Environment **`e2e-dev`** (Settings > Environments): secrets `DATABASE_URL`, `BETTER_AUTH_SECRET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` and the variable `S3_REGION`. Only `e2e.yml` names that environment, and only the server and test steps see the values. Prod values never go to GitHub. `ci.yml` stays secret-free (`test_ci_workflow.py` checks both files). If a DEV key rotates, update it there too.
+- **Test data.** Several runs share the DEV database (these jobs and laptop sessions), so every test-user email carries the run's id: `e2e-<suite>-<runId>-…@test.clipcart.local` (`apps/web/e2e/support/run-id.ts`; CI sets `E2E_RUN_ID` per job, locally it is random per run). Suites delete their own users by exact email, and `deleteTestUsers()` without emails deletes only the current run's users. Other runs' leftovers go only through the age sweep: `e2e-ok` runs `e2e/cleanup.ts --older-than-hours 6`, which never touches a run in progress. `e2e/cleanup.ts --run <id>` removes one run's users. There is no "delete every test user" any more.
+- **Migrations.** CI never migrates. A PR that adds a migration fails these tests until the DEV branch is migrated (`pnpm --filter web db:migrate` with the DEV env).
+- **A red run.** Open the failed shard; the list reporter names each failed test. On failure the job uploads `playwright-report-<shard>` (HTML report with screenshots; no traces or videos, because the repo is public; kept 2 days). Download it, unzip, and run `pnpm --filter web exec playwright show-report <folder>`.
+- **Run one locally** (only when needed; it loads the laptop): start the app with `pnpm dev`, then from `apps/web` run e.g. `pnpm exec playwright test --project=api e2e/api/api.spec.ts`. The env comes from `.env.local` as before.
 
 ## How to read a failed check
 
