@@ -28,7 +28,8 @@ from clipcart_worker.cloud.constants import GPU_POOL, PIPELINE, Pool
 from clipcart_worker.cloud.logs import emit
 from clipcart_worker.cloud.queue_sql import QueueOps, character_id_of, generation_id_of, video_id_of
 
-# The user is the owner of the generation (generate), the character (analyze_photos) or the video (generate_video).
+# The user is the owner of the generation (generate), the character (analyze_photos) or the video (generate_video,
+# generate_talking).
 INSERT_USAGE_SQL = """
 INSERT INTO usage_events (user_id, job_id, kind, gpu_type, gpu_seconds, cost_usd)
 VALUES (coalesce((SELECT user_id FROM generations WHERE id = %(gid)s::uuid),
@@ -178,17 +179,18 @@ class CloudRepo(QueueOps):
             return None
         secs = self._attempt_seconds(job)
         payload = job.get("payload")
+        kind = self.pool.ledger_kind_of(job.get("type"))  # a talking job's rows are generate_talking
         for rsecs, spec in self.pending_remote:
             self.conn.execute(
                 INSERT_USAGE_SQL,
                 {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
-                 "job": job["id"], "kind": self.pool.ledger_kind, "gpu": str(spec["gpu"]),
+                 "job": job["id"], "kind": kind, "gpu": costs.remote_label(spec),
                  "secs": costs.seconds_3dp(rsecs), "cost": costs.remote_cost_of(rsecs, spec)},
             )
         self.conn.execute(
             INSERT_USAGE_SQL,
             {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
-             "job": job["id"], "kind": self.pool.ledger_kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(secs),
+             "job": job["id"], "kind": kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(secs),
              "cost": costs.cost_of(secs, self.pool)},
         )
         return secs

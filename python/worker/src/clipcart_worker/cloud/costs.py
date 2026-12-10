@@ -52,8 +52,14 @@ def cost_of(seconds: float | Decimal, pool: c.Pool = c.GPU_POOL) -> Decimal:
 
 
 def remote_rate(spec: dict) -> Decimal:
-    """USD/s of a real-model container (constants.REMOTE_ENGINES entry)."""
-    return pricing.expected_rate(str(spec["gpu"]), float(spec["cpu"]), Decimal(int(spec["memory_mib"])) / Decimal(1024))
+    """USD/s of a real-model container (constants.REMOTE_ENGINES entry; "gpu" None = CPU only)."""
+    gpu = spec.get("gpu")
+    return pricing.expected_rate(str(gpu) if gpu else None, float(spec["cpu"]), Decimal(int(spec["memory_mib"])) / Decimal(1024))
+
+
+def remote_label(spec: dict) -> str:
+    """usage_events.gpu_type of a real-model row: "L4" for a GPU container, "cpu" for Kokoro."""
+    return str(spec.get("label") or spec.get("gpu") or c.CPU_LABEL)
 
 
 def remote_cost_of(seconds: float | Decimal, spec: dict) -> Decimal:

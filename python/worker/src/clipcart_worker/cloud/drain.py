@@ -1,5 +1,5 @@
-"""The body of the Modal drain functions (`run_gpu` on an L4, `run_analyze` on CPU): drain one pool of the
-Postgres `jobs` queue.
+"""The body of the Modal drain functions (`run_gpu` on an L4, `run_analyze` and `run_media` on CPU): drain one
+pool of the Postgres `jobs` queue.
 
 DrainDeps.pool picks the job types, lock prefix, ledger kind, price and model load (SDXL + InstantID + faces for
 the GPU pool; the face models only for the analyze pool). It reuses the shared worker code as is: `clipcart_local.worker.run_loop` / `process_job` / `load_models` run every
@@ -55,6 +55,8 @@ class Loaded:
     engine: Any
     faces: Any
     ms: int
+    tts: Any = None  # media pool: the TTS engine of generate_talking
+    talker: Any = None  # media pool: the talking engine of generate_talking
 
 
 @dataclass(frozen=True)
@@ -102,13 +104,20 @@ def safe_load_faces() -> Loaded | LoadError:
         return LoadError("load_failed", type(exc).__name__)
 
 
-class MeteredEngine:
-    """A video engine whose make_video / make_keyframe_video wall time is reported to `sink.add_remote(...)`:
-    for a real-model engine that time is a GPU container on Modal, charged to the job as its own ledger row."""
+VIDEO_METHODS: tuple[str, ...] = ("make_video", "make_keyframe_video")
+TTS_METHODS: tuple[str, ...] = ("speak",)
+TALKING_METHODS: tuple[str, ...] = ("animate_talking",)
 
-    def __init__(self, inner: Any, spec: dict[str, Any]) -> None:
+
+class MeteredEngine:
+    """An engine whose remote calls (`methods`: make_video / make_keyframe_video for a video engine, speak for a
+    TTS engine, animate_talking for a talking engine) report their wall time to `sink.add_remote(...)`: for a
+    real-model engine that time is a container on Modal, charged to the job as its own ledger row."""
+
+    def __init__(self, inner: Any, spec: dict[str, Any], methods: tuple[str, ...] = VIDEO_METHODS) -> None:
         self.inner = inner
         self.spec = dict(spec)
+        self.methods = tuple(methods)
         self.sink: Any = None
 
     def _timed(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -124,39 +133,75 @@ class MeteredEngine:
                 except Exception as exc:  # noqa: BLE001 - metering never fails a job
                     emit("remote_meter_failed", level="warning", error=type(exc).__name__)
 
-    def make_video(self, *args: Any, **kwargs: Any) -> Any:
-        return self._timed(self.inner.make_video, *args, **kwargs)
-
-    def make_keyframe_video(self, *args: Any, **kwargs: Any) -> Any:
-        return self._timed(self.inner.make_keyframe_video, *args, **kwargs)
-
-    def __getattr__(self, name: str) -> Any:  # name, version, needs_gpu, plan, check, ...
-        if name.startswith("_") or name in ("inner", "spec", "sink"):
+    def __getattr__(self, name: str) -> Any:  # the metered methods, then name, version, needs_gpu, plan, check, ...
+        if name.startswith("_") or name in ("inner", "spec", "sink", "methods"):
             raise AttributeError(name)
-        return getattr(self.inner, name)
+        target = getattr(self.inner, name)
+        if name in self.methods:
+            return lambda *args, **kwargs: self._timed(target, *args, **kwargs)
+        return target
+
+
+def _metered(engine: Any, name: str, methods: tuple[str, ...]) -> Any:
+    from clipcart_worker.cloud.constants import REMOTE_ENGINES
+
+    return MeteredEngine(engine, REMOTE_ENGINES[name], methods) if name in REMOTE_ENGINES else engine
 
 
 def safe_load_media(environ: Any = None) -> Loaded | LoadError:
-    """The media pool: the configured video engine (CLIPCART_VIDEO_ENGINE in the Secret, default kenburns),
-    checked (ffmpeg present; for ltx_modal the real-models app reachable) and loaded. Never raises."""
+    """The media pool's three engines, from the Secret, each checked (ffmpeg present; a *_modal engine's
+    real-models app reachable) and loaded. Never raises; any failure is one LoadError (the pool's breaker):
+    - video   CLIPCART_VIDEO_ENGINE   kenburns (default) | ltx_modal
+    - voice   CLIPCART_TTS_ENGINE     tones (default) | kokoro_modal   (never sapi: Windows-only, not on Modal)
+    - talking CLIPCART_TALKING_ENGINE audiopulse (default) | ditto_modal"""
     import os
 
-    from clipcart_worker.cloud.constants import REMOTE_ENGINES, VIDEO_ENGINE_DEFAULT
+    from clipcart_worker.cloud.constants import (
+        CLOUD_TALKING_ENGINES,
+        CLOUD_TTS_ENGINES,
+        TALKING_ENGINE_DEFAULT,
+        TTS_ENGINE_DEFAULT,
+        VIDEO_ENGINE_DEFAULT,
+    )
 
     env = os.environ if environ is None else environ
     name = (env.get("CLIPCART_VIDEO_ENGINE") or VIDEO_ENGINE_DEFAULT).strip()
+    tts_name = (env.get("CLIPCART_TTS_ENGINE") or TTS_ENGINE_DEFAULT).strip()
+    talk_name = (env.get("CLIPCART_TALKING_ENGINE") or TALKING_ENGINE_DEFAULT).strip()
+    if tts_name not in CLOUD_TTS_ENGINES:  # sapi (or a typo) never loads on Modal
+        return LoadError("load_failed", f"{tts_name}: not a cloud voice engine (allowed: {list(CLOUD_TTS_ENGINES)})")
+    if talk_name not in CLOUD_TALKING_ENGINES:
+        return LoadError("load_failed",
+                         f"{talk_name}: not a cloud talking engine (allowed: {list(CLOUD_TALKING_ENGINES)})")
     t0 = time.perf_counter()
+    current = name
     try:
+        from clipcart_core.talking import animate_registry, tts_registry
         from clipcart_core.video import registry
 
         engine = registry.load_engine(name)
         engine.check()
         engine.load()
+        current = tts_name
+        tts = tts_registry.load_engine(tts_name)
+        tts.check()
+        current = talk_name
+        talker = animate_registry.load_engine(talk_name)
+        talker.check()
+        talker.load()
     except Exception as exc:  # noqa: BLE001 - EngineUnavailable, ValueError (unknown name), missing ffmpeg, ...
-        return LoadError("load_failed", f"{name}: {type(exc).__name__}: {getattr(exc, 'reason', '')}"[:300])
-    if name in REMOTE_ENGINES:
-        engine = MeteredEngine(engine, REMOTE_ENGINES[name])
-    return Loaded(engine, None, int((time.perf_counter() - t0) * 1000))
+        return LoadError("load_failed", f"{current}: {type(exc).__name__}: {getattr(exc, 'reason', '')}"[:300])
+    return Loaded(_metered(engine, name, VIDEO_METHODS), None, int((time.perf_counter() - t0) * 1000),
+                  tts=_metered(tts, tts_name, TTS_METHODS), talker=_metered(talker, talk_name, TALKING_METHODS))
+
+
+def engine_label(engine: Any, default: str) -> str:
+    """videos.gpu_type for jobs run by `engine`: the remote container's label (L4 / cpu), else the pool's."""
+    if isinstance(engine, MeteredEngine):
+        from clipcart_worker.cloud import costs
+
+        return costs.remote_label(engine.spec)
+    return default
 
 
 # ---------------------------------------------------------------------------- container state
@@ -165,6 +210,8 @@ class Warm:
     engine: Any
     faces: Any
     storage: Any
+    tts: Any = None
+    talker: Any = None
 
 
 _WARM: Warm | None = None  # models + storage of THIS container (module state survives between inputs)
@@ -370,7 +417,8 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
                         pass
                 out.update(status="load_failed", reason=res.kind)
                 return out
-            _WARM = Warm(res.engine, res.faces, CachingStorage(deps.make_storage(settings), REFERENCE_CACHE))
+            _WARM = Warm(res.engine, res.faces, CachingStorage(deps.make_storage(settings), REFERENCE_CACHE),
+                         tts=res.tts, talker=res.talker)
             repo.pending_load_s = load_s
             cold_start_ms = res.ms
             out["loaded"] = True
@@ -379,13 +427,14 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
             hb.set("idle")
 
         if pool.name == "media":
-            engine = _WARM.engine
-            if isinstance(engine, MeteredEngine):
-                engine.sink = repo  # this call's ledger gets the remote GPU rows
-            gpu_label = str(engine.spec["gpu"]) if isinstance(engine, MeteredEngine) else pool.label
+            engine, tts, talker = _WARM.engine, _WARM.tts, _WARM.talker
+            for eng in (engine, tts, talker):
+                if isinstance(eng, MeteredEngine):
+                    eng.sink = repo  # this call's ledger gets the remote GPU / CPU rows
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=None, faces=None, cold_start_ms=cold_start_ms,
-                         gpu_type=gpu_label, clock=deps.clock, alive=getattr(hb, "touch", None), video_engine=engine,
-                         video_repo=lambda _rt: repo.video_repo())
+                         gpu_type=engine_label(engine, pool.label), clock=deps.clock, alive=getattr(hb, "touch", None),
+                         video_engine=engine, video_repo=lambda _rt: repo.video_repo(), tts_engine=tts,
+                         talking_engine=talker, talking_gpu_type=engine_label(talker, pool.label))
         else:
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
                          cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,
