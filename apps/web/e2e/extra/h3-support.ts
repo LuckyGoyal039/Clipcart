@@ -4,13 +4,14 @@ import { expect, type Browser, type BrowserContext, type Page } from "@playwrigh
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "../support/cleanup";
+import { RUN_ID } from "../support/run-id";
 
 export const PASSWORD = "password123";
 export const PAGE_LOAD = 60_000;
 export type Theme = "light" | "dark";
 export const THEMES: Theme[] = ["light", "dark"];
 
-export const h3Email = (tag: string) => `e2e-h3i-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`;
+export const h3Email = (tag: string) => `e2e-h3i-${RUN_ID}-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`;
 const created: string[] = [];
 
 type Sql = ReturnType<typeof postgres>;

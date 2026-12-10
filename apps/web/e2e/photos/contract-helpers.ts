@@ -10,14 +10,15 @@ import { expect, type APIRequestContext, type APIResponse } from "@playwright/te
 import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { postCharacter } from "../support/seed";
+import { RUN_ID } from "../support/run-id";
 
 loadEnvFile();
 export const sql = postgres(process.env.DATABASE_URL!, { prepare: false, max: 4, onnotice: () => {} });
 
 const DOMAIN = "test.clipcart.local";
 let seq = 0;
-export const fakeEmail = (tag: string) => `e2e-h1x-${tag}-${Date.now()}-${seq++}@${DOMAIN}`;
-export const realEmail = (tag: string) => `e2e-h1-${tag}-${Date.now()}-${seq++}@${DOMAIN}`;
+export const fakeEmail = (tag: string) => `e2e-h1x-${RUN_ID}-${tag}-${Date.now()}-${seq++}@${DOMAIN}`;
+export const realEmail = (tag: string) => `e2e-h1-${RUN_ID}-${tag}-${Date.now()}-${seq++}@${DOMAIN}`;
 
 export const IMAGES = path.resolve(__dirname, "images", "contract");
 export const FIXTURE_A = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");

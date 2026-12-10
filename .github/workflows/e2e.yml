@@ -1,0 +1,171 @@
+name: E2E
+
+# Playwright browser tests against the DEV Neon branch and DEV storage, so they no longer run on the laptop.
+# Secrets live in the GitHub Environment `e2e-dev` (DEV values only, never prod); ci.yml stays secret-free.
+# Only suites that need no GPU and no real worker run here. How to read a red run: docs/runbooks/ci.md
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read          # `pull_request` (never _target): fork PRs get no secrets, and every job skips them anyway
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  CLIPCART_ENV_FILE: ${{ github.workspace }}/.ci-no-such.env   # never exists: every value comes from the step env
+
+jobs:
+  playwright:
+    name: playwright (shard ${{ matrix.shard }}/4)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    environment: e2e-dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      # In every test email; a cleanup without exact emails deletes only this job's users (e2e/support/run-id.ts).
+      E2E_RUN_ID: c${{ github.run_id }}a${{ github.run_attempt }}s${{ matrix.shard }}
+    steps: &test-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (reads pnpm@10.27.0 from packageManager)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - id: pw
+        name: Playwright version
+        run: echo "version=$(pnpm --filter web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        name: Restore Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Install Chromium system packages
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter web exec playwright install-deps chromium
+      - name: Restore Next.js build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/web/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/web/next.config.ts') }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Build (no secrets)
+        run: pnpm --filter web build
+      # A production server, as the suites expect (dev mode's double effects break the polling tests). Better Auth
+      # rate-limits sign-up per client IP there, and every request here comes from one fast machine, so a small
+      # proxy on :3000 gives each request without x-forwarded-for its own fake client IP (scripts/ci/client-ip-proxy.mjs).
+      - name: Start the production server behind the client-IP proxy
+        # The DEV secrets reach only the steps that start the server or run tests (never install or build).
+        env: &dev-env
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          BETTER_AUTH_URL: http://localhost:3000
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_REGION: ${{ vars.S3_REGION }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          GENERATION_ENABLED: "true"
+          VIDEO_ENABLED: "true"
+          DAILY_BUDGET_USD: "1.00"
+          # No Google keys: the app runs with Google sign-in off (the google-off project checks exactly that).
+        run: |
+          nohup pnpm --filter web exec next start -p 3001 -H 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          nohup node scripts/ci/client-ip-proxy.mjs 3000 3001 > "$RUNNER_TEMP/proxy.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000/api/health > /dev/null 2>&1; then echo "server is up"; exit 0; fi
+            sleep 2
+          done
+          echo "::error::the server did not answer /api/health within 180 s (proxy log follows the server log)"
+          tail -n 50 "$RUNNER_TEMP/server.log"; tail -n 20 "$RUNNER_TEMP/proxy.log"
+          exit 1
+      - name: Playwright tests (no traces, no videos)
+        env: *dev-env
+        working-directory: apps/web
+        run: |
+          if [ "${{ matrix.shard }}" = "leaderboard" ]; then
+            pnpm exec playwright test --project=leaderboard --workers=4 --trace=off
+          else
+            pnpm exec playwright test --trace=off --shard=${{ matrix.shard }}/4 \
+              --project=contract --project=api --project=e2e --project=photos-contract \
+              --project=photos-ui --project=e2e-extra --project=google-off
+          fi
+      - name: Server log (last lines)
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/server.log" || true
+      - name: Upload HTML report (screenshots only)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: apps/web/playwright-report/
+          retention-days: 2
+          if-no-files-found: ignore
+
+  # The leaderboard suite seeds and then deletes every `e2e-lb-*` bench run, so only one may run at a time
+  # anywhere (one global group, never cancelled mid-run).
+  leaderboard:
+    name: playwright (leaderboard)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    environment: e2e-dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: e2e-leaderboard
+      cancel-in-progress: false
+    env:
+      CLIPCART_BENCH_CACHE_SECONDS: "0"   # runs are seeded seconds before the checks
+      E2E_RUN_ID: c${{ github.run_id }}a${{ github.run_attempt }}lb
+    strategy:
+      matrix:
+        shard: [leaderboard]
+    steps: *test-steps
+
+  e2e-ok:
+    name: e2e-ok
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: [playwright, leaderboard]
+    environment: e2e-dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      # The suites delete their own users. This sweep only removes e2e-* users at least 6 hours old
+      # (leftovers of a crashed run), so it can never touch a run still in progress here or on a laptop.
+      - name: Safety sweep of stale e2e users
+        env: *dev-env
+        run: pnpm --filter web exec tsx e2e/cleanup.ts --older-than-hours 6
+      - name: Every test job must have succeeded
+        if: always()
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "::error::a test job ended as '$r' (failure, cancelled and skipped all count as red)"
+              exit 1
+            fi
+          done
+          echo "all test jobs succeeded"

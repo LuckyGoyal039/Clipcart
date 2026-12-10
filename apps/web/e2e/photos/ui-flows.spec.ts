@@ -12,6 +12,7 @@ import {
   expect,
   expectTheme,
   FIXTURE_A,
+  h2Email,
   photoLi,
   seedCheckFailed,
   settle,
@@ -19,6 +20,7 @@ import {
   test,
   webpA,
 } from "./ui-helpers";
+import { deleteTestUsers } from "../support/cleanup";
 import { noFacePng } from "../support/fake-analyzer";
 
 const analyzePost = (url: string, method: string) => url.endsWith("/photos/analyze") && method === "POST";
@@ -231,24 +233,35 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     test(`F10 ${theme}: create a character in the UI -> both photos checked -> OK + Ref and "No face found"`, async ({ page, fake }) => {
-      await page.goto("/characters/new");
-      await expect(page.getByText(/Photos are checked automatically/).first()).toBeVisible();
-      await page.getByTestId("character-name-input").fill(`F10 ${theme}`);
-      await page.getByTestId("consent-checkbox").check({ force: true });
-      await page.getByTestId("photo-input").setInputFiles([FIXTURE_A, noFacePng()]);
-      await expect(page.locator('[data-testid="upload-grid"] li[data-status="ready"]')).toHaveCount(2);
-      await page.getByTestId("create-character").click();
-      await page.waitForURL(/\/characters\/[0-9a-f-]{36}$/, { timeout: 60_000 });
-      await expect(page.getByText("Checking the faces now.")).toBeVisible();
-      const id = page.url().split("/").pop()!;
-      await expect(page.getByTestId("photo-status")).toHaveCount(2);
-      for (const s of await page.getByTestId("photo-status").all()) await expect(s).toHaveText(/Queued|Checking/);
-      const claim = await fake.claim(id);
-      await fake.release(claim);
-      await expect(page.locator('[data-testid="photo-status"][data-status="accepted"]')).toHaveText("OK");
-      await expect(page.locator('[data-testid="photo-status"][data-reason="no_face"]')).toHaveText("No face found");
-      await expect(page.getByTestId("photo-ref")).toHaveCount(1);
-      await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "ready");
+      // The worker's shared user is already past the 5-character cap (the suite seeds its extra characters over
+      // SQL), and the UI create answers 429 CHARACTER_LIMIT there. This test creates through the UI, so it signs up
+      // a fresh user of its own in the same browser context.
+      const email = h2Email(`f10${theme}`);
+      await page.context().clearCookies();
+      const signUp = await page.request.post("/api/auth/sign-up/email", { data: { email, password: "password123", name: "H2 F10" } });
+      expect(signUp.status(), await signUp.text()).toBe(200);
+      try {
+        await page.goto("/characters/new");
+        await expect(page.getByText(/Photos are checked automatically/).first()).toBeVisible();
+        await page.getByTestId("character-name-input").fill(`F10 ${theme}`);
+        await page.getByTestId("consent-checkbox").check({ force: true });
+        await page.getByTestId("photo-input").setInputFiles([FIXTURE_A, noFacePng()]);
+        await expect(page.locator('[data-testid="upload-grid"] li[data-status="ready"]')).toHaveCount(2);
+        await page.getByTestId("create-character").click();
+        await page.waitForURL(/\/characters\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+        await expect(page.getByText("Checking the faces now.")).toBeVisible();
+        const id = page.url().split("/").pop()!;
+        await expect(page.getByTestId("photo-status")).toHaveCount(2);
+        for (const s of await page.getByTestId("photo-status").all()) await expect(s).toHaveText(/Queued|Checking/);
+        const claim = await fake.claim(id);
+        await fake.release(claim);
+        await expect(page.locator('[data-testid="photo-status"][data-status="accepted"]')).toHaveText("OK");
+        await expect(page.locator('[data-testid="photo-status"][data-reason="no_face"]')).toHaveText("No face found");
+        await expect(page.getByTestId("photo-ref")).toHaveCount(1);
+        await expect(page.getByTestId("readiness-state")).toHaveAttribute("data-state", "ready");
+      } finally {
+        await deleteTestUsers([email]);
+      }
       void path;
     });
 

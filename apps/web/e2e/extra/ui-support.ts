@@ -8,13 +8,14 @@ import { presignPut } from "../../src/server/storage";
 import { FIXTURE, signUp } from "../support/flow";
 import { TEST_EMAIL_DOMAIN } from "../support/cleanup";
 import { addReferencePhoto, userIdByEmail } from "../support/seed";
+import { RUN_ID } from "../support/run-id";
 
 export const PAGE_LOAD = 60_000;
 export const MAX_SEED = Number.MAX_SAFE_INTEGER;
 export type Theme = "light" | "dark";
 export const THEMES: Theme[] = ["light", "dark"];
 
-export const h2Email = (tag: string) => `e2e-h2-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`;
+export const h2Email = (tag: string) => `e2e-h2-${RUN_ID}-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`;
 
 type Sql = ReturnType<typeof postgres>;
 export async function withSql<T>(fn: (sql: Sql) => Promise<T>): Promise<T> {
@@ -75,6 +76,10 @@ export async function openCharacter(page: Page, charId: string, theme?: Theme) {
 
 export const card = (page: Page, id: string) => page.locator(`[data-testid="generation-card"][data-generation-id="${id}"]`);
 export const css = (l: Locator, prop: string) => l.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
+
+/** Resolves once the element's running CSS transitions and animations have finished (computed colours are final). */
+export const transitionsDone = (l: Locator) =>
+  l.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined));
 
 /** One day before the current UTC day start: shown in feeds but outside today's cap. */
 export const YESTERDAY = () => new Date(Date.now() - 36 * 3600_000);

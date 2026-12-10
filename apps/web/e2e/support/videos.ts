@@ -14,15 +14,16 @@ import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "./cleanup";
 import { addReferencePhoto, putSeedObject, seedGeneration, userIdByEmail } from "./seed";
+import { RUN_ID } from "./run-id";
 
 export type VidUser = { email: string; ctx: APIRequestContext; userId: string; charId: string; photoId: string };
 
 export const VID_EMAIL_LIKE = `e2e-vid-%@${TEST_EMAIL_DOMAIN}`;
 /** V3 specs use their own prefix (e2e-v3-*), and run the worker for exactly those users. */
-export const V3_EMAIL_LIKE = `e2e-v3-%@${TEST_EMAIL_DOMAIN}`;
+export const V3_EMAIL_LIKE = `e2e-v3-${RUN_ID}-%@${TEST_EMAIL_DOMAIN}`;
 let n = 0;
 export const vidEmail = (tag: string, prefix = "e2e-vid") =>
-  `${prefix}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+  `${prefix}-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
 
 let sqlHandle: ReturnType<typeof postgres> | null = null;
 export function vdb() {

@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import { loadEnvFile } from "../../../src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "../../support/run-id";
 
 // Hostile tester 2: public leaderboard API contract + caching. Runs against the shared prod server on :3001
 // (CLIPCART_BENCH_CACHE_SECONDS=0). No webServer: the server is never started or restarted from here.

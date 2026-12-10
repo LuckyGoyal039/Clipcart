@@ -1,6 +1,8 @@
 import { defineConfig } from "@playwright/test";
 import { MODAL_BASE as BASE, MODAL_PORT as PORT, WAKE_TOKEN, WAKE_URL } from "./e2e/support/modal-env";
 import { loadEnvFile } from "./src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "./e2e/support/run-id";
 
 /**
  * Modal-mode API tests (e2e/modal): the web app runs with WORKER_MODE=modal against a FAKE wake server on

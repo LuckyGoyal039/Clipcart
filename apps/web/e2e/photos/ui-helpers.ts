@@ -11,6 +11,7 @@ import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers } from "../support/cleanup";
 import { FakeAnalyzer, type Claim, type Outcome, type PhotoRow } from "../support/fake-analyzer";
 import { postCharacter } from "../support/seed";
+import { RUN_ID } from "../support/run-id";
 
 export { expect };
 export const FIXTURE_A = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
@@ -38,7 +39,7 @@ const consoleAllow = new WeakMap<Page, RegExp[]>();
 /** Lets a test that provokes errors on purpose (e.g. a mocked 500) ignore the matching console lines. */
 export const allowConsole = (page: Page, re: RegExp) => consoleAllow.set(page, [...(consoleAllow.get(page) ?? []), re]);
 
-export const h2Email = (tag: string) => `e2e-h2-${Date.now()}-${tag}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`;
+export const h2Email = (tag: string) => `e2e-h2-${RUN_ID}-${Date.now()}-${tag}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`;
 
 type Account = { email: string; state: Awaited<ReturnType<APIRequestContext["storageState"]>> };
 
