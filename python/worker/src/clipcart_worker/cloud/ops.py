@@ -111,6 +111,11 @@ def build_parser() -> argparse.ArgumentParser:
     sec.add_argument("--new-token", action="store_true", help="make a new wake token even if one exists")
     sec.add_argument("--video-engine", default=None,
                      help="CLIPCART_VIDEO_ENGINE for the media pool (kenburns | ltx_modal); default kenburns")
+    sec.add_argument("--tts-engine", default=None, choices=c.CLOUD_TTS_ENGINES,
+                     help="CLIPCART_TTS_ENGINE for talking videos (tones | kokoro_modal); default tones. "
+                          "sapi is never allowed on Modal")
+    sec.add_argument("--talking-engine", default=None, choices=c.CLOUD_TALKING_ENGINES,
+                     help="CLIPCART_TALKING_ENGINE for talking videos (audiopulse | ditto_modal); default audiopulse")
     sec.add_argument("--claim-email-like", default=None,
                      help="dev only: the worker serves only users whose email matches this SQL LIKE pattern "
                           "(keeps the dev deployment off other tools' test jobs); omit to serve everyone")
@@ -241,6 +246,10 @@ def cmd_secret(args: Any, api: ModalApi, out: TextIO) -> int:
     values["CLIPCART_ENV"] = c.STAGE_OF_ENV[args.env]
     if args.video_engine:
         values["CLIPCART_VIDEO_ENGINE"] = args.video_engine
+    if args.tts_engine:
+        values["CLIPCART_TTS_ENGINE"] = args.tts_engine
+    if args.talking_engine:
+        values["CLIPCART_TALKING_ENGINE"] = args.talking_engine
     if args.claim_email_like:
         if args.env == c.PROD_ENVIRONMENT:
             print("--claim-email-like is for dev only: production serves every user.", file=out)
