@@ -8,6 +8,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { FRESH_SIGN_IN_MINUTES } from "../../src/lib/account-delete";
 import { ageSessions, gdelEmail, userRows } from "../support/gdel";
+import { RUN_ID } from "../support/run-id";
 import { cleanupUsers, endSql, expect, fakeGoogle, randomSub, signUpPassword, test, userRow, type Claims } from "./on-support";
 
 const created: string[] = [];
@@ -115,7 +116,7 @@ test("cancel at Google during 'sign in again': back on /account, the dialog says
   await expect(page.getByTestId("account-delete-reauth")).toBeEnabled();
   expect(google.authorize).toHaveLength(1);
   // The request to Google pre-selects the account's own email.
-  expect(new URL(google.authorize[0].url()).searchParams.get("login_hint")).toMatch(/^e2e-gdel-ui-cancel-/);
+  expect(new URL(google.authorize[0].url()).searchParams.get("login_hint")).toMatch(new RegExp(`^e2e-gdel-${RUN_ID}-ui-cancel-`));
   expect((await userRows(userId)).user).toBe(1);
 });
 

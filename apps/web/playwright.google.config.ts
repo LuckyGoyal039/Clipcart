@@ -3,6 +3,8 @@ import { GOOGLE_BASE as BASE, GOOGLE_PORT as PORT, FAKE_GOOGLE_CLIENT_ID, FAKE_G
 import path from "node:path";
 import { TOKEN_LOG } from "./e2e/google/on-support";
 import { loadEnvFile } from "./src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "./e2e/support/run-id";
 
 /**
  * Google-on UI tests (e2e/google) with FAKE Google keys: the button, the authorize request it builds, and the

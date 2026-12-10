@@ -9,8 +9,9 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { signUp } from "../../support/flow";
 import { fmtAxe, focusVisible, seriousAxe } from "./h3-helpers";
 import { rememberUser } from "./h3-seed";
+import { RUN_ID } from "../../support/run-id";
 
-const email = () => `e2e-h3-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`;
+const email = () => `e2e-h3-${RUN_ID}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`;
 const AUTH = path.join(__dirname, "test-results", "auth.json");
 
 /** One test user for the whole file (sign-up is rate limited on the shared server); retried on 429. */

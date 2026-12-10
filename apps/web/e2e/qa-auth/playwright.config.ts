@@ -1,6 +1,8 @@
 import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { loadEnvFile } from "../../src/server/load-env";
+// One E2E_RUN_ID for the whole run: set here, before the workers start (e2e/support/run-id.ts).
+import "../support/run-id";
 
 // Hostile QA round 1: auth, security and the account (adopted as regression tests). API only, no worker (the
 // generations are seeded straight into the database without a job). Users: e2e-qa1-*@test.clipcart.local, removed

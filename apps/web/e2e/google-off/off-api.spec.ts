@@ -14,6 +14,7 @@
  *  - docs/api/openapi.yaml: get-session (null when signed out), sign-out 200, /api/v1/* 401 Unauthorized problem.
  */
 import { expect, test } from "@playwright/test";
+import { RUN_ID } from "../support/run-id";
 import { addReferencePhoto } from "../support/seed";
 import {
   BASE,
@@ -489,6 +490,6 @@ test.describe("generation guards are unaffected with Google off", () => {
 
 test("cleanup sanity: an untracked h2 email helper is lower-case and in the test domain", () => {
   const e = h2Email("X");
-  expect(e).toMatch(/^e2e-goff-x-\d+-\d+-\d+@test\.clipcart\.local$/);
+  expect(e).toMatch(new RegExp(`^e2e-goff-${RUN_ID}-x-\\d+-\\d+-\\d+@test\\.clipcart\\.local$`));
   track(e); // harmless: deleting a non-existent user is a no-op
 });
