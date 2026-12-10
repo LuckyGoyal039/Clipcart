@@ -45,6 +45,12 @@ export function idempotencyKeyOf(req: Request): string | null {
 /** A new random seed below 2^52 (exact in JS). */
 export const newSeed = () => Number(randomBytes(8).readBigUInt64BE() >> BigInt(12));
 
+/** The budget headroom a new video of this job type needs (USD). */
+export function reserveFor(jobType: QueueVideoInput["jobType"]): number {
+  const e = env();
+  return jobType === "generate_talking" ? e.TALKING_RESERVE_USD : e.VIDEO_RESERVE_USD;
+}
+
 export async function queueVideo({ userId, requestId, req, jobType, prepare }: QueueVideoInput): Promise<Response> {
   const idempotencyKey = idempotencyKeyOf(req);
   const findPrev = (exec: Pick<typeof db, "select">, withinDay = true) =>
@@ -103,8 +109,8 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare }: Q
         );
       }
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
-      // must still fit under today's and this month's budget (VIDEO_RESERVE_USD).
-      await assertCapacity(tx, new Date(), env().VIDEO_RESERVE_USD);
+      // must still fit under today's and this month's budget (VIDEO_RESERVE_USD; TALKING_RESERVE_USD for talking).
+      await assertCapacity(tx, new Date(), reserveFor(jobType));
 
       const [video] = await tx
         .insert(videos)

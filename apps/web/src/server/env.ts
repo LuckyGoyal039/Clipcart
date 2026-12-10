@@ -56,6 +56,9 @@ const schema = z.object({
   // A video is only queued while this much of today's and this month's budget is still left (one LTX clip on
   // an L4 is a few cents; Ken Burns is less). 0 turns the reserve off.
   VIDEO_RESERVE_USD: z.coerce.number().nonnegative().default(0.1),
+  // The same for a talking video (V4): Kokoro on a Modal CPU plus, with ditto_modal, a Ditto clip on an L4 (up to
+  // 60 s of speech: its 300 s timeout + idle tail is about $0.11, plus the media pool). 0 turns it off.
+  TALKING_RESERVE_USD: z.coerce.number().nonnegative().default(0.15),
   // Who drains the jobs queue. "modal" (the default): the Modal cloud worker, woken over HTTP after every
   // enqueue. "local" (being retired): the laptop worker polls; wakes are no-ops.
   WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("modal")),
