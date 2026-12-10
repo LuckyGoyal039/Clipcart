@@ -4,7 +4,8 @@ Steps, each in its own try so one failure never skips the next:
 1. reset    - per pool, jobs locked by that pool's prefix (`modal:`, `modal-cpu:`) running longer than
               STALE_AFTER_S go back to waiting (or failed when out of attempts). Other prefixes are never touched.
 2. overdue  - waiting generate jobs more than QUEUE_TIMEOUT_MIN past run_after fail (TIMEOUT); waiting
-              analyze_photos jobs too, and their photos show "Check failed" (Re-check) instead of spinning.
+              analyze_photos jobs too, and their photos show "Check failed" (Re-check) instead of spinning;
+              waiting video and talking jobs too, with their queued videos (the web's lazy-expiry rule).
 3. control  - the badge's control row (worker_heartbeats `modal:control`): paused (killed | breaker_open |
               over_budget) or idle.
 4. spawn    - the same check as the wake endpoint for every pool (kill switch, breakers, budgets; jobs
@@ -74,8 +75,8 @@ def _paused_reason(deps: SweepDeps, repo: Any) -> str | None:
 
 
 def sweep(deps: SweepDeps) -> dict[str, Any]:
-    out: dict[str, Any] = {"reset": {}, "overdue": None, "overdueAnalyze": None, "control": None,
-                           "spawned": {}, "errors": {}}
+    out: dict[str, Any] = {"reset": {}, "overdue": None, "overdueAnalyze": None, "overdueVideos": None,
+                           "control": None, "spawned": {}, "errors": {}}
     repo = None
     try:
         repo = deps.repo_factory()
@@ -95,6 +96,10 @@ def sweep(deps: SweepDeps) -> dict[str, Any]:
             out["overdueAnalyze"] = len(repo.fail_overdue_analyze())
         except Exception as exc:  # noqa: BLE001
             out["errors"]["overdue_analyze"] = type(exc).__name__
+        try:
+            out["overdueVideos"] = len(repo.fail_overdue_videos(QUEUE_TIMEOUT_MIN))
+        except Exception as exc:  # noqa: BLE001
+            out["errors"]["overdue_videos"] = type(exc).__name__
         try:
             reason = _paused_reason(deps, repo)
             repo.write_control(reason, deps.settings.stage)

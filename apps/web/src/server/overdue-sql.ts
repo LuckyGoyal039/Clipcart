@@ -52,9 +52,10 @@ export const expireParams = (userId: string) => [
 ];
 
 // ---------------------------------------------------------------- videos (V2)
-// The same rule for video jobs (generate_video and V4's generate_talking). Only web lazy expiry fails overdue video jobs (the laptop sweeper and
-// Modal never do): it runs on every video list, detail and create for that user, which is exactly when an
-// overdue video matters (the active cap or the UI).
+// The same rule for video jobs (generate_video and V4's generate_talking). Web lazy expiry runs on every video
+// list, detail and create for that user, which is exactly when an overdue video matters (the active cap or the
+// UI); the Modal sweep applies the same rule and message for users who never come back
+// (queue_sql.FAIL_OVERDUE_VIDEO_JOBS_SQL; a Python test keeps the message equal).
 export const VIDEO_QUEUE_TIMEOUT_MESSAGE = "No video worker picked this up within 30 minutes. Try again.";
 export const VIDEO_QUEUE_TIMEOUT_ERR = `${QUEUE_TIMEOUT_CODE}/${QUEUE_TIMEOUT_REASON}: ${VIDEO_QUEUE_TIMEOUT_MESSAGE}`;
 

@@ -315,6 +315,16 @@ class MemPg(QueueOps):
                 out.append(j["id"])
         return out
 
+    def fail_overdue_videos(self, minutes: int = 30) -> list[str]:
+        now = self._now()
+        out = []
+        for j in self.db.jobs.values():
+            if (j["status"] == "waiting" and j["type"] in ("generate_video", "generate_talking")
+                    and j["run_after"] < now - minutes * 60):
+                j.update(status="failed", result={"error": {"code": "TIMEOUT", "reason": "queue_timeout"}})
+                out.append(j["id"])
+        return out
+
     def fail_waiting(self, why: tuple[str, str, str], types: tuple[str, ...]) -> list[str]:
         code = why[0]
         out = []
