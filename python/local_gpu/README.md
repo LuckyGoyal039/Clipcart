@@ -137,6 +137,28 @@ video is queued and a pre-V3 worker starts later, it renders the mapped legacy m
 `videos.engine` reads `kenburns@1`). The worker checks every job against its own engine first: an unsupported camera
 or end frame fails `VALIDATION_FAILED / unsupported_setting` before any download. Runbook §7.
 
+## Talking videos (`generate_talking`, V4)
+
+A still image speaks a script: the voice engine writes a wav, the talking engine renders the mp4 with that audio.
+Defaults are CPU placeholders: `CLIPCART_TTS_ENGINE=tones` (a tone per word) and `CLIPCART_TALKING_ENGINE=audiopulse`
+(ffmpeg: zoom + waveform). `sapi` (the Windows desktop voices Zira and David, through comtypes) is for dev and tests
+only and is never a default. `kokoro_modal` and `ditto_modal` are the paid cloud engines on Modal: opt-in, they need
+`CLIPCART_REAL_MODELS=1`.
+
+```powershell
+uv run --frozen --no-sync clipcart-local-worker --types generate_talking                     # talking only (no GPU, no GPU lock)
+uv run --frozen --no-sync clipcart-local-worker --types generate_talking --tts-engine sapi  # dev: the Windows voices
+uv run --frozen --no-sync clipcart-local-worker --types generate_talking --once --job-id <id> --user-email-like "e2e-v4-%@test.clipcart.local"
+```
+
+Startup logs `talking_engines_ready` (with `sapi`, also `tts_engine_ready` and the voices found, or
+`tts_voice_missing`). With the default types a failed check logs `talking_disabled` with the reason
+(`unknown_engine`, `ffmpeg_missing`, `tts_unavailable`, `no_voices`, `real_models_disabled`) and the other types keep
+running; an explicit `--types generate_talking` exits 3 (`talking_engine_unavailable`). A video worker on a DB
+without the `0008_talking_videos` migration exits 3 with `schema_too_old`: run `pnpm --filter web db:migrate` first.
+SAPI voices: Settings -> Time & language -> Speech; only SAPI5 "Desktop" voices count. Design:
+docs/02-system-design.md §15. The web app needs `TALKING_ENABLED=true` too.
+
 ## Auto-start on Windows, pause, status
 
 `service\install-worker-task.ps1` registers a scheduled task that starts the worker 60 s after you log on (below-normal

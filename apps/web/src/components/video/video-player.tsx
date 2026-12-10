@@ -10,8 +10,10 @@ export type VideoPlayerProps = {
   poster?: string | null;
   width?: number | null;
   height?: number | null;
-  /** Accessible name (the prompt). */
+  /** Accessible name (the prompt; "Talking video" for a talking clip, whose script is the description). */
   label: string;
+  /** id of the element that describes the clip (a talking video's transcript). */
+  describedBy?: string;
   /**
    * Called from the error state's Retry. A presigned URL expires after 1 h: the page refetches the video and
    * passes a fresh `url`; the player then resumes at the same time.
@@ -24,7 +26,7 @@ export type VideoPlayerProps = {
  * The finished clip. Never autoplays (egress), `preload="metadata"`, no `crossOrigin` (a presigned GET in
  * <video src> is a no-CORS media request, so the bucket needs no CORS rule for it).
  */
-export function VideoPlayer({ url, poster, width, height, label, onExpired, className }: VideoPlayerProps) {
+export function VideoPlayer({ url, poster, width, height, label, describedBy, onExpired, className }: VideoPlayerProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const resumeAt = useRef(0);
@@ -61,6 +63,7 @@ export function VideoPlayer({ url, poster, width, height, label, onExpired, clas
             // One explicit Tab stop on the element itself (space/arrows drive the native controls in every browser).
             tabIndex={0}
             aria-label={label}
+            aria-describedby={describedBy}
             width={width ?? undefined}
             height={height ?? undefined}
             onLoadedMetadata={onLoaded}

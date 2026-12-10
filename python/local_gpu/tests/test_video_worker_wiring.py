@@ -57,8 +57,10 @@ def test_default_types_drop_video_when_the_engine_check_fails(faked, monkeypatch
     monkeypatch.setattr(W, "load_video_engine", REAL_LOAD_VIDEO_ENGINE)
     monkeypatch.setenv("CLIPCART_FFMPEG", str(Path(os.environ["LOCALAPPDATA"]) / "no-ffmpeg.exe"))
     assert W.main([]) == 0
-    assert faked.job_types == ("generate", "analyze_photos")  # images keep running
-    assert faked.repo_kw["types"] == ("generate", "analyze_photos")
+    # images keep running (talking stays: its engines are faked as ready here; test_talking_worker_wiring checks
+    # that a missing ffmpeg drops it too)
+    assert faked.job_types == ("generate", "analyze_photos", "generate_talking")
+    assert faked.repo_kw["types"] == ("generate", "analyze_photos", "generate_talking")
     err = capsys.readouterr().err
     assert "video_disabled" in err and "ffmpeg_missing" in err
 
@@ -74,7 +76,7 @@ def test_unknown_engine_name(faked, monkeypatch):  # noqa: F811
     monkeypatch.setattr(W, "load_video_engine", REAL_LOAD_VIDEO_ENGINE)
     assert W.main(["--types", "generate_video", "--video-engine", "nope"]) == W.EXIT_CONFIG
     assert W.main(["--video-engine", "nope"]) == 0
-    assert faked.job_types == ("generate", "analyze_photos")
+    assert faked.job_types == ("generate", "analyze_photos", "generate_talking")
 
 
 def test_load_video_engine_reads_the_settings_value(monkeypatch):

@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { characters, generations, jobs, videos } from "@/db/schema";
+import { characters, generations, jobs, VIDEO_JOB_TYPES, videos } from "@/db/schema";
 import { getOwnedCharacter, serializeCharacters } from "@/server/characters";
 import { db } from "@/server/db";
 import { ApiError, authed, json, noContent, uuidParam } from "@/server/http";
@@ -37,7 +37,7 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
       .where(
         and(
           eq(jobs.status, "waiting"),
-          eq(jobs.type, "generate_video"),
+          inArray(sql<string>`${jobs.type}`, [...VIDEO_JOB_TYPES]),
           sql`${jobs.payload}->>'characterId' = ${c.id}`,
         ),
       );

@@ -170,10 +170,17 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   const web = path.join(ROOT, "apps/web/src/app/api/v1/videos");
   const list = fs.readFileSync(path.join(web, "route.ts"), "utf8");
   const one = fs.readFileSync(path.join(web, "[videoId]/route.ts"), "utf8");
-  expect(list.match(/expireOverdueVideosForUser\(/g)?.length).toBe(2); // GET and POST
+  const talking = fs.readFileSync(path.join(web, "talking/route.ts"), "utf8");
+  // V4: both create routes (animate and talking) share server/queue-video.ts, which holds the create steps.
+  const queue = fs.readFileSync(path.join(ROOT, "apps/web/src/server/queue-video.ts"), "utf8");
+  expect(list.match(/expireOverdueVideosForUser\(/g)?.length).toBe(1); // GET (POST runs it inside queueVideo)
+  expect(list).toContain("return queueVideo(");
+  expect(talking).toContain("return queueVideo(");
   expect(one).toContain("expireOverdueVideosForUser(");
-  expect(list.indexOf("await expireOverdueVideosForUser(user.id, requestId);\n\n  const seed")).toBeLessThan(list.indexOf("activeVideos(tx"));
+  const expiry = queue.indexOf("await expireOverdueVideosForUser(userId, requestId);");
+  expect(expiry).toBeGreaterThan(-1);
+  expect(expiry).toBeLessThan(queue.indexOf("activeVideos(tx"));
   // no global budget gate for videos (owner decision): the comment that a paid plug-in must add one is there
-  expect(list).not.toContain("usageEvents");
-  expect(list).toContain("A paid or cloud video plug-in MUST add");
+  expect(list + queue + talking).not.toContain("usageEvents");
+  expect(queue).toContain("A paid or cloud video plug-in MUST add");
 });

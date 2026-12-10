@@ -15,7 +15,9 @@ from clipcart_local.policy import Failure
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
-JOB_TYPES = ("generate", "analyze_photos", "generate_video")
+JOB_TYPES = ("generate", "analyze_photos", "generate_video", "generate_talking")
+# Job types whose subject is a `videos` row (payload {videoId, characterId}): reset and release treat them alike.
+VIDEO_JOB_TYPES = ("generate_video", "generate_talking")
 
 # The video writes of PgRepo.reset_stale and the sweeper (sweeper_sql re-exports them) (generate_video jobs), the same values as for
 # generations, on `videos`.
@@ -195,7 +197,7 @@ class PgRepo:
             if r["status"] == "failed" and isinstance(cid, str) and _UUID.match(cid):
                 # Final failure: photos must not spin in `analyzing` forever (same as PhotoRepo.reset_analyzing).
                 self.conn.execute(RESET_ANALYZING_SQL, ("WORKER_CRASHED", str(cid)))
-        elif r["type"] == "generate_video":
+        elif r["type"] in VIDEO_JOB_TYPES:
             vid = payload_uuid(payload, "videoId")
             if vid:
                 self.conn.execute(REQUEUE_VIDEO_SQL if r["status"] == "waiting" else FAIL_VIDEO_SQL, (vid,))
@@ -387,7 +389,7 @@ class PgRepo:
         """Give a job back after Ctrl-C mid-run: waiting again, this attempt not counted.
 
         The subject row is found from the job type (a generate job's payload.generationId, a
-        generate_video job's payload.videoId: back to queued, stage queued, progress 0). The
+        video job's payload.videoId: back to queued, stage queued, progress 0). The
         optional `generation_id` is kept for older callers (the Modal drain) and wins when given."""
         payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
         with self.conn.transaction():
@@ -399,7 +401,7 @@ class PgRepo:
                 """,
                 (job["id"], self.worker_id),
             )
-            if job.get("type") == "generate_video":
+            if job.get("type") in VIDEO_JOB_TYPES:
                 vid = payload_uuid(payload, "videoId")
                 if vid:
                     self.conn.execute(

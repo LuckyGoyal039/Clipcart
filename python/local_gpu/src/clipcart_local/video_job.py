@@ -123,6 +123,8 @@ def process_video(rt: Runtime, job: dict[str, Any]) -> JobResult:
         repo.finish_skipped(job, f"video_{video['status']}")
         jlog.info("job_skipped", videoStatus=video["status"])
         return JobResult("skipped")
+    if video.get("kind", "animate") != "animate":  # a talking row on an animate job: never animate a script
+        return _fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
     engine = rt.video_engine
     if engine is None:
         return _fail(rt, repo, job, vid, failure_of(vapi.EngineUnavailable("engine_not_loaded")), jlog)

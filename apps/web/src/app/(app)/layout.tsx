@@ -15,8 +15,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const e = env();
   return (
     <AppShell user={{ name: session.user.name, email: session.user.email }} googleEnabled={isGoogleEnabled(e)}>
-      {/* Only this boolean reaches the browser: Animate is hidden and the form explains it when videos are off. */}
-      <VideoFeatureProvider enabled={e.GENERATION_ENABLED && e.VIDEO_ENABLED}>{children}</VideoFeatureProvider>
+      {/* Only these booleans reach the browser: Animate / Make it talk are hidden and the forms explain it when off. */}
+      <VideoFeatureProvider enabled={e.GENERATION_ENABLED && e.VIDEO_ENABLED} talking={e.TALKING_ENABLED}>
+        {children}
+      </VideoFeatureProvider>
     </AppShell>
   );
 }

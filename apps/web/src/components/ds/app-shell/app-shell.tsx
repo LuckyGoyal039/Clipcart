@@ -122,7 +122,7 @@ export function AppShell({
 
       {/* The column paints the sidebar colour down the whole page; the aside inside sticks to the viewport. */}
       <div className="hidden w-64 shrink-0 border-r border-line bg-bg-elev md:block">
-        <aside className="sticky top-0 flex h-dvh flex-col px-4 py-5">
+        <aside aria-label="Sidebar" className="sticky top-0 flex h-dvh flex-col px-4 py-5">
           <Link href={homeHref} className="self-start rounded-lg px-2 focus-ring">
             {brand}
           </Link>

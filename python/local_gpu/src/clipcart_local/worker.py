@@ -4,6 +4,9 @@
 the CPU (clipcart_local.analyze). `--types analyze_photos` is a CPU-only analyzer (no CUDA, no SDXL).
 `generate_video` runs the configured video engine (clipcart_core.video, CLIPCART_VIDEO_ENGINE); with the
 placeholder (kenburns, needs_gpu=False) `--types generate_video` never touches CUDA or the GPU lock.
+`generate_talking` (V4) speaks a script with the TTS engine (CLIPCART_TTS_ENGINE, default tones) and renders it
+with the talking engine (CLIPCART_TALKING_ENGINE, default audiopulse); with those CPU placeholders a talking-only
+worker never touches CUDA or the GPU lock either.
 
 Loads the models ONCE at startup, then loops: claim one job (FOR UPDATE SKIP LOCKED), run it,
 upload the WebP + 256 px thumbnail, record the result; poll every 2 s when the queue is empty.
@@ -29,7 +32,7 @@ from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
-from clipcart_local import analyze, policy, video_job
+from clipcart_local import analyze, policy, talking_job, video_job
 from clipcart_local.db import JOB_TYPES, LostLock
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
@@ -70,6 +73,8 @@ class Runtime:
     video_deadline_s: float = DEFAULT_VIDEO_DEADLINE_S
     video_repo: Callable[[Any], Any] | None = None  # tests: Runtime -> VideoRepo-like; default VideoRepo(repo.conn)
     alive: Callable[[], None] | None = None  # called after each progress write (Heartbeat.touch)
+    tts_engine: Any = None  # clipcart_core.talking TTS engine (generate_talking), checked at startup
+    talking_engine: Any = None  # clipcart_core.talking talking engine (generate_talking), checked and loaded at startup
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 
@@ -330,11 +335,13 @@ HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
     "generate": process_job,
     "analyze_photos": analyze.process_analyze,
     "generate_video": video_job.process_video,
+    "generate_talking": talking_job.process_talking,
 }
 
 # Job types whose subject row is not a generation register their crash handler here (fail_job).
 FAILERS: dict[str, Callable[[Runtime, dict[str, Any], Failure, Any], JobResult]] = {
     "generate_video": video_job.fail,
+    "generate_talking": video_job.fail,  # kind-agnostic: fails or retries the job AND its videos row
 }
 
 
@@ -672,7 +679,7 @@ def parse_types(value: str) -> tuple[str, ...] | None:
     return types
 
 
-DEFAULT_TYPES: tuple[str, ...] = ("generate", "analyze_photos", "generate_video")
+DEFAULT_TYPES: tuple[str, ...] = ("generate", "analyze_photos", "generate_video", "generate_talking")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -685,12 +692,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--deadline-seconds", type=float, default=DEFAULT_DEADLINE_S, help="soft deadline per image")
     p.add_argument("--env-file", default=None, help="env file (default CLIPCART_ENV_FILE or <repo>/.env.local)")
     p.add_argument("--types", default=None,
-                   help="job types to claim, comma separated (default generate,analyze_photos,generate_video; "
-                        "'analyze_photos' alone = CPU-only analyzer: no CUDA, no SDXL; 'generate_video' alone with "
-                        "a CPU engine = video-only: no CUDA, no GPU lock). With the default, a video engine that "
-                        "fails its check only drops generate_video (warning video_disabled).")
+                   help="job types to claim, comma separated (default generate,analyze_photos,generate_video,"
+                        "generate_talking; 'analyze_photos' alone = CPU-only analyzer: no CUDA, no SDXL; "
+                        "'generate_video' or 'generate_talking' alone with CPU engines = no CUDA, no GPU lock). With "
+                        "the default, an engine that fails its check only drops its own type (warning video_disabled "
+                        "or talking_disabled).")
     p.add_argument("--video-engine", default=None,
                    help="video engine for generate_video (default: CLIPCART_VIDEO_ENGINE, else kenburns)")
+    p.add_argument("--tts-engine", default=None,
+                   help="voice engine for generate_talking (default: CLIPCART_TTS_ENGINE, else tones; sapi = the "
+                        "Windows voices, dev only)")
+    p.add_argument("--talking-engine", default=None,
+                   help="talking engine for generate_talking (default: CLIPCART_TALKING_ENGINE, else audiopulse)")
     p.add_argument("--video-deadline-seconds", type=float, default=DEFAULT_VIDEO_DEADLINE_S,
                    help=f"soft deadline per video (default {DEFAULT_VIDEO_DEADLINE_S:g})")
     p.add_argument("--job-id", default=None, help="only claim this job id (testing)")
@@ -749,7 +762,21 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_CONFIG
             log.warning("video_disabled", reason=reason, hint="images keep running; install ffmpeg to enable videos")
             types = tuple(t for t in types if t != "generate_video")
-    gpu = needs_gpu(types, video_engine)
+    tts_engine = talking_engine = None
+    if "generate_talking" in types:
+        from clipcart_local.talking_engines import load_talking_engines
+
+        tts_engine, talking_engine, reason = load_talking_engines(args.tts_engine, args.talking_engine, settings)
+        if tts_engine is None:
+            if explicit_types:
+                log.error("talking_engine_unavailable", reason=reason)
+                return EXIT_CONFIG
+            log.warning("talking_disabled", reason=reason, hint="other job types keep running")
+            types = tuple(t for t in types if t != "generate_talking")
+    if not types:
+        log.error("config_error", detail="no job type left to claim")
+        return EXIT_CONFIG
+    gpu = needs_gpu(types, video_engine, tts_engine, talking_engine)
     if gpu:
         import torch
 
@@ -777,7 +804,8 @@ def main(argv: list[str] | None = None) -> int:
             if not wait_for_gpu(lock, hb, stop, stop_file):
                 return EXIT_OK
             hb.set("starting")
-        return _serve(args, settings, stop, hb, stop_file, connect, types, gpu, test_run, video_engine)
+        return _serve(args, settings, stop, hb, stop_file, connect, types, gpu, test_run, video_engine,
+                      tts_engine, talking_engine)
     except KeyboardInterrupt:  # second Ctrl-C during startup (GPU wait, connect, sweep, model load): same code as mid-job
         log.warning("startup_interrupted")
         return EXIT_INTERRUPTED
@@ -799,9 +827,14 @@ def heartbeat_info(args: Any, gpu: bool, video_engine: Any = None) -> dict[str, 
     return info
 
 
-def needs_gpu(types: tuple[str, ...], video_engine: Any = None) -> bool:
+def needs_gpu(types: tuple[str, ...], video_engine: Any = None, tts_engine: Any = None,
+              talking_engine: Any = None) -> bool:
     """The one GPU rule: the CUDA check, the GPU lock and the heartbeat offload info follow it."""
-    return "generate" in types or ("generate_video" in types and bool(getattr(video_engine, "needs_gpu", False)))
+    from clipcart_local.talking_engines import talking_needs_gpu
+
+    return ("generate" in types
+            or ("generate_video" in types and bool(getattr(video_engine, "needs_gpu", False)))
+            or ("generate_talking" in types and talking_needs_gpu(tts_engine, talking_engine)))
 
 
 def load_video_engine(override: str | None, settings: Any = None) -> tuple[Any, str | None]:
@@ -829,7 +862,8 @@ def load_video_engine(override: str | None, settings: Any = None) -> tuple[Any, 
 
 
 def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: Any, connect: Callable[[], Any],
-           types: tuple[str, ...], gpu: bool, test_run: bool, video_engine: Any = None) -> int:
+           types: tuple[str, ...], gpu: bool, test_run: bool, video_engine: Any = None, tts_engine: Any = None,
+           talking_engine: Any = None) -> int:
     """Startup checks, the startup sweep, model load, then the job loop."""
     from clipcart_local import db
     from clipcart_local.config import host_prefix
@@ -870,11 +904,20 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
                 return EXIT_OK
     if reset:
         log.warning("stale_jobs_reset", count=len(reset), jobIds=[str(r["id"]) for r in reset])
+    # V4 code reads videos.kind/voice for both video types: on a DB without the talking migration it would fail every
+    # video job, so a video worker refuses to start before its first claim (apply 0008_talking_videos first).
+    if any(t in db.VIDEO_JOB_TYPES for t in types):
+        from clipcart_local.talking_engines import schema_ready
+
+        if not schema_ready(repo):
+            log.error("schema_too_old", hint="apply the 0008_talking_videos migration: pnpm --filter web db:migrate")
+            _close_repo(repo)
+            return EXIT_CONFIG
     storage = S3Storage.from_settings(settings)
     sweeper = None
     # Housekeeping belongs to the generate or video worker; a CPU-only analyzer and test runs never sweep.
     # Two sweeping processes are harmless: every step is idempotent and uses SKIP LOCKED.
-    if args.sweep_every_minutes > 0 and ("generate" in types or "generate_video" in types) and not test_run:
+    if args.sweep_every_minutes > 0 and any(t in types for t in ("generate", *db.VIDEO_JOB_TYPES)) and not test_run:
         sweeper = IdleSweeper(connect, storage, me=settings.worker_id, every_s=args.sweep_every_minutes * 60,
                               state_path=default_state_path())
         sweeper.startup()  # fails overdue jobs before the first claim
@@ -892,16 +935,19 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
         log.error("models_missing", detail=str(exc), hint="fetch the weights (local_gpu/README.md, Setup)")
         _close_repo(repo)
         return EXIT_CONFIG
-    if video_engine is not None:
+    if video_engine is not None or talking_engine is not None:  # a talking-only worker purges too
         purged = video_job.purge_video_tmp()
         if purged:
             log.info("video_tmp_purged", count=purged)
+    if video_engine is not None:
         video_engine.load()
+    if talking_engine is not None:
+        talking_engine.load()
     rt = Runtime(repo=repo, storage=storage, engine=engine, faces=faces,
                  cold_start_ms=load_ms, deadline_s=args.deadline_seconds,
                  disabled_face_methods=frozenset(args.disabled_face_methods or ()),
                  video_engine=video_engine, video_deadline_s=args.video_deadline_seconds,
-                 alive=getattr(hb, "touch", None))
+                 alive=getattr(hb, "touch", None), tts_engine=tts_engine, talking_engine=talking_engine)
     log.info("worker_ready", workerId=settings.worker_id, disabledFaceMethods=sorted(rt.disabled_face_methods))
     try:
         code = run_loop(rt, stop, poll_s=args.poll_seconds, once=args.once, max_jobs=args.max_jobs, reconnect=new_repo,

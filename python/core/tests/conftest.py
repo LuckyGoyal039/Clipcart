@@ -66,3 +66,27 @@ def _ffmpeg_gate(request):
     if os.environ.get("CLIPCART_REQUIRE_FFMPEG") == "1":
         pytest.fail("ffmpeg/ffprobe not on PATH and CLIPCART_REQUIRE_FFMPEG=1")
     pytest.skip("ffmpeg/ffprobe not on PATH")
+
+
+@pytest.fixture(autouse=True)
+def _sapi_gate(request):
+    """`sapi`-marked tests need Windows, comtypes and the David/Zira desktop voices. They skip otherwise;
+    CLIPCART_REQUIRE_SAPI=1 (the laptop run) fails them instead. CI never selects them."""
+    if request.node.get_closest_marker("sapi") is None:
+        return
+    import os
+    import sys
+
+    why = None
+    if sys.platform != "win32":
+        why = "not Windows"
+    else:
+        try:
+            import comtypes  # noqa: F401
+        except ImportError:
+            why = "comtypes is not installed"
+    if why is None:
+        return
+    if os.environ.get("CLIPCART_REQUIRE_SAPI") == "1":
+        pytest.fail(f"SAPI tests required but {why}")
+    pytest.skip(why)

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { MediaGrid } from "@/components/ds/media-grid/media-grid";
-import { failedVideo, queuedVideo, sampleVideo } from "./__fixtures__/videos";
+import { failedVideo, queuedVideo, sampleVideo, talkingVideo } from "./__fixtures__/videos";
 import { VideoTile } from "./video-tile";
 
 const LONG_PROMPT =
@@ -69,5 +69,33 @@ export const Grid: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getAllByTestId("video-item")).toHaveLength(4);
+  },
+};
+
+/** Talking (V4): a decorative badge, the script with dir="auto", and a spoken "Talking video" prefix. */
+export const Talking: Story = {
+  args: { video: talkingVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-talking-badge")).toHaveAttribute("aria-hidden", "true");
+    await expect(c.getByTestId("video-prompt")).toHaveAttribute("dir", "auto");
+    await expect(c.getByText("Talking video:")).toHaveClass("sr-only");
+    await expect(c.getByTestId("video-duration")).toHaveTextContent("4s");
+  },
+};
+
+/** While queued, a talking length is the estimate: "~". */
+export const TalkingQueuedEstimate: Story = {
+  args: { video: talkingVideo({ status: "queued", stage: "queued", progress: 0, video: null, durationS: 9 }) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByTestId("video-duration")).toHaveTextContent("~9s");
+  },
+};
+
+/** A right-to-left script lays out right-to-left. */
+export const RtlPrompt: Story = {
+  args: { video: sampleVideo({ prompt: "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd" }) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByTestId("video-prompt")).toHaveAttribute("dir", "auto");
   },
 };

@@ -14,8 +14,8 @@ const journal = JSON.parse(fs.readFileSync(path.join(dir, "meta", "_journal.json
   entries: { idx: number; when: number; tag: string }[];
 };
 
-/** `when` of 0006_loras (lora-training branch), already applied on the dev DB. */
-const DEV_DB_LAST_APPLIED = 1796729808587;
+/** `when` of 0007_videos, the newest entry the dev DB had applied before 0008_talking_videos (checked 2026-12-09). */
+const DEV_DB_LAST_APPLIED = 1796796472859;
 
 describe("migrations journal", () => {
   it("has strictly increasing `when` values", () => {
@@ -31,6 +31,14 @@ describe("migrations journal", () => {
     const tags = journal.entries.map((e) => e.tag);
     expect(new Set(tags).size).toBe(tags.length);
     expect(tags.filter((t) => t.startsWith("0006_"))).toEqual([]);
+  });
+
+  it("keeps the talking migration's hand-set `when` (V4)", () => {
+    const talking = journal.entries.find((e) => e.tag.endsWith("_talking_videos"));
+    expect(talking).toMatchObject({ idx: 8, tag: "0008_talking_videos", when: 1796810000000 });
+    expect(talking!.when).toBeGreaterThan(1796800000000); // after V3's reserved slot
+    const snap = (n: string) => JSON.parse(fs.readFileSync(path.join(dir, "meta", `${n}_snapshot.json`), "utf8"));
+    expect(snap("0008").prevId).toBe(snap("0007").id);
   });
 
   it("has a .sql file and a snapshot for every tag", () => {

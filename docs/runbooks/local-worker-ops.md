@@ -126,3 +126,22 @@ Rules after that:
   frame deleted before the worker starts fails `SOURCE_MISSING` ("The end image was deleted before the video started.").
 - Test rounds: the V3 API and UI specs need the live worker stopped or on V3 code (a fresh V2 heartbeat narrows the
   capabilities and the specs fail fast with "A V2 video worker is running: update or stop it").
+
+## 8. Talking videos (V4)
+
+Switched on in the web app by `TALKING_ENABLED=true` (unset = off: POST /api/v1/videos/talking answers 503
+`TALKING_DISABLED` and the app hides Make it talk). It needs `VIDEO_ENABLED` too. The worker's default types include
+`generate_talking`.
+
+1. **Migrate first.** Apply `0008_talking_videos` (`pnpm --filter web db:migrate`) before any V4 web build or V4
+   worker uses the DB. A V4 video worker on an older DB exits 3 with `schema_too_old` before it claims anything.
+2. **Engines.** `CLIPCART_TTS_ENGINE` (default `tones`) and `CLIPCART_TALKING_ENGINE` (default `audiopulse`), or
+   `--tts-engine` / `--talking-engine`. `sapi` (the Windows voices) is for dev only: never set it in a production env.
+   `kokoro_modal` / `ditto_modal` are the paid Modal engines and need `CLIPCART_REAL_MODELS=1`.
+3. **Troubleshooting.** `talking_disabled reason=...` at startup means the default worker dropped talking jobs and
+   kept the rest (`unknown_engine`, `ffmpeg_missing`, `tts_unavailable`, `no_voices`, `real_models_disabled`); queued
+   talking videos then fail after 30 minutes. With `sapi`, `tts_voice_missing` lists the voice slots whose Windows voice
+   is missing (Settings -> Time & language -> Speech; only SAPI5 "Desktop" voices count); jobs for those slots fail
+   `VOICE_UNAVAILABLE`.
+4. **Rollout.** A V2 worker never claims `generate_talking`; talking videos queued before the worker is updated time
+   out after 30 minutes, as expected.

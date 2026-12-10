@@ -13,8 +13,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REQUIRED = ("DATABASE_URL", "S3_ENDPOINT", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_BUCKET")
-# Optional keys (video engine, ffmpeg paths): read from the file too; the process environment wins as above.
-OPTIONAL = ("CLIPCART_VIDEO_ENGINE", "CLIPCART_FFMPEG", "CLIPCART_FFPROBE")
+# Optional keys (video, voice and talking engines, ffmpeg paths): read from the file too; the process environment
+# wins as above.
+OPTIONAL = ("CLIPCART_VIDEO_ENGINE", "CLIPCART_FFMPEG", "CLIPCART_FFPROBE", "CLIPCART_TTS_ENGINE",
+            "CLIPCART_TALKING_ENGINE")
 # python/local_gpu/src/clipcart_local/config.py -> repo root is parents[4]
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -83,6 +85,8 @@ class Settings:
     video_engine: str | None = None  # CLIPCART_VIDEO_ENGINE (None -> kenburns)
     ffmpeg: str | None = None  # CLIPCART_FFMPEG (None -> PATH)
     ffprobe: str | None = None  # CLIPCART_FFPROBE (None -> PATH)
+    tts_engine: str | None = None  # CLIPCART_TTS_ENGINE (None -> tones; sapi is dev-only, kokoro_modal for prod)
+    talking_engine: str | None = None  # CLIPCART_TALKING_ENGINE (None -> audiopulse)
 
     @classmethod
     def from_env(cls, path: Path | None = None, environ: Mapping[str, str] | None = None) -> Settings:
@@ -102,6 +106,8 @@ class Settings:
             video_engine=v.get("CLIPCART_VIDEO_ENGINE") or None,
             ffmpeg=v.get("CLIPCART_FFMPEG") or None,
             ffprobe=v.get("CLIPCART_FFPROBE") or None,
+            tts_engine=v.get("CLIPCART_TTS_ENGINE") or None,
+            talking_engine=v.get("CLIPCART_TALKING_ENGINE") or None,
         )
 
 

@@ -194,6 +194,27 @@ test("animate: the image and photo Animate links open a form of three radio grou
   await expect(page.getByTestId("animate-prompt")).not.toHaveValue("");
 });
 
+test("talk (V4): the image and photo Make it talk links open a form with a script box, voice radios and an aspect group", async ({ page }) => {
+  // Needs a server with TALKING_ENABLED=true (unset = off: the links are hidden and the page explains it).
+  await page.goto(`/generations/${genId}`);
+  await expect(page.getByTestId("talk-image")).toHaveAttribute("href", new RegExp(`^/videos/talk\\?generationId=${genId}&imageId=[0-9a-f-]{36}$`), { timeout: PAGE_LOAD });
+  await page.goto(`/characters/${charA}`);
+  await expect(page.getByTestId("photo-talk").first()).toHaveAttribute("href", new RegExp(`^/videos/talk\\?characterId=${charA}&photoId=`), { timeout: PAGE_LOAD });
+  await expect(page.getByTestId("photo-talk").first()).toHaveAccessibleName("Make this photo talk");
+  await page.goto(`/generations/${genId}`);
+  await page.getByTestId("talk-image").click();
+  await expect(page.getByTestId("talk-form")).toBeVisible({ timeout: PAGE_LOAD });
+  const script = page.getByTestId("talk-script");
+  expect(await script.evaluate((e) => e.tagName)).toBe("TEXTAREA");
+  await expect(script).toHaveAttribute("dir", "auto");
+  await expect(script).not.toHaveAttribute("maxlength");
+  const voices = page.getByRole("group", { name: "Voice" }).getByRole("radio");
+  expect(await voices.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).type))).toEqual(["radio", "radio"]);
+  const aspect = page.getByRole("radiogroup", { name: "Aspect" }).getByRole("radio");
+  expect(await aspect.evaluateAll((els) => els.filter((e) => e.getAttribute("tabindex") === "0").length)).toBe(1);
+  await expect(page.getByTestId("talk-submit")).toBeDisabled();
+});
+
 test("delete asks in an alertdialog with the exact message; Cancel keeps the generation", async ({ page }) => {
   await openStudio(page);
   const card = page.locator(`[data-testid="generation-card"][data-generation-id="${genId}"]`);
