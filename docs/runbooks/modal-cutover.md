@@ -189,17 +189,19 @@ What it adds: `train_worker` (A10, `max_containers=1`, `retries=0`, timeout 2700
 `lora` / `lora_instantid` methods; the sweep fails stuck/old trainings and deletes LoRA files whose character or
 account is gone (within 30 minutes). The file never goes to S3 and is never served by the API.
 
-Presets (A10 **estimates** until step 6 below; one fixed caption `a photo of ohwx person`, no prior preservation):
+Presets on an A10 (quick **measured** 2026-12-10 on Modal dev, standard still an **estimate**; one fixed caption
+`a photo of ohwx person`, no prior preservation):
 
-| preset | steps | px | rank | soft deadline | est. time | est. cost | reserves (worst case) | est. peak VRAM |
+| preset | steps | px | rank | soft deadline | time | cost | reserves (worst case) | peak VRAM |
 |---|---|---|---|---|---|---|---|---|
-| quick | 400 | 768 | 8 | 1200 s | ~10 min | ~$0.20 | $0.508 | ~10-12 GB |
-| standard | 800 | 1024 | 16 | 2000 s | ~27 min | ~$0.55 | $0.827 | ~14-17 GB |
+| quick | 400 | 768 | 8 | 1200 s | 359 s billed (0.671 s/step + ~91 s boot/load/save) | $0.121 | $0.508 | 5.3 GB (5455 MB) |
+| standard | 800 | 1024 | 16 | 2000 s | est. ~26 min at 1.8 s/step (projected from quick: ~1.2 s/step, ~18 min) | est. ~$0.52 | $0.827 | not measured |
 
 The soft deadline is a hard stop for the training: past it the run fails for good with `TIMEOUT/soft_deadline`
 (no retry) and its seconds are still charged. Standard is 2000 s on purpose, not 2200 s: a 2200 s reserve ($0.906)
 would leave only ~$0.09 of the default $1.00 budget for images on a training day. 800 steps fit in 2000 s at up to
-~2.27 s/step (estimate 1.8). If step 6 measures more than ~2.0 s/step, raise it (design doc §5 "Training deadline").
+~2.39 s/step (estimate 1.8, projected ~1.2 from the quick run). If a standard run measures more than ~2.0 s/step,
+raise it (design doc §5 "Training deadline").
 
 1. Run the free suites first (workspace + laptop): `uv run --frozen pytest` in `python/`,
    `pytest` in `python/local_gpu`, then `pnpm --filter web test:e2e:modal` (fake wake on loopback).
@@ -214,7 +216,7 @@ would leave only ~$0.09 of the default $1.00 budget for images on a training day
    2.00 on Vercel **and** in the Secret `clipcart-dev` (keep them equal), then redeploy.
 5. Switch the app on: set `LORA_ENABLED=true` on Vercel (it refuses to boot unless `WORKER_MODE=modal`) and
    redeploy. The character page's LoRA panel unlocks; the composer shows the LoRA methods once a LoRA is ready.
-6. Smoke test with **quick** (~$0.20) on a character with at least 10 accepted photos (8 not held out):
+6. Smoke test with **quick** (measured $0.121) on a character with at least 10 accepted photos (8 not held out):
    - the panel goes queued -> training (step n/400 moving) -> ready;
    - `jobs.result` of the `train_lora` job has `costUsd`, `sPerStep`, `peakVramMb`; there is exactly one
      `usage_events` row with `kind = 'train_lora'` for that job and its `cost_usd` equals `jobs.result.costUsd`

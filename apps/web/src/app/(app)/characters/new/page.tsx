@@ -111,7 +111,7 @@ export default function NewCharacterPage() {
           </Card>
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+        <aside aria-label="Photo tips" className="space-y-4 lg:sticky lg:top-6 lg:self-start">
           <Card variant="sunken">
             <h2 className="text-h3">Photo tips</h2>
             <ul className="mt-3 space-y-2.5">

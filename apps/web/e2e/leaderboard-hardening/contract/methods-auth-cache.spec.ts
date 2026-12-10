@@ -8,11 +8,12 @@
 import { expect, test, request as pwRequest } from "@playwright/test";
 import { deleteTestUsers } from "../../support/cleanup";
 import { CACHE, LIST, closeDb, db, deleteMine, seedRun } from "./h2-support";
+import { RUN_ID } from "../../support/run-id";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3001";
 let pub = "";
 let unpub = "";
-const email = `e2e-h2-${Date.now()}@test.clipcart.local`;
+const email = `e2e-h2-${RUN_ID}-${Date.now()}@test.clipcart.local`;
 
 
 test.beforeAll(async () => {

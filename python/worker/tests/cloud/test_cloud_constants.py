@@ -136,10 +136,12 @@ def test_cost_functions_by_hand():
     cpu = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * Decimal("0.00000222")
     cpu_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * 2 * Decimal("0.00000222")
     assert costs.rate(c.ANALYZE_POOL) == cpu == Decimal("0.00003508")
-    assert costs.worst_budget_overshoot_usd() == (worst * (1260 + 60) + cpu_worst * (300 + 30)
-                                                  + cpu_worst * (720 + 30))
+    spec = c.REMOTE_ENGINES["ltx_modal"]
+    pools = worst * (1260 + 60) + cpu_worst * (300 + 30) + cpu_worst * (720 + 30)
+    assert costs.worst_budget_overshoot_usd() == (pools + costs.remote_cost_of(780 + 60, spec)
+                                                  + costs.train_worst_call_usd())
     assert Decimal("0.84") < costs.worst_call_usd() < Decimal("0.86")
-    assert Decimal("0.47") < costs.worst_budget_overshoot_usd() < Decimal("0.49")
+    assert Decimal("1.8") < costs.worst_budget_overshoot_usd() < Decimal("1.9")
     spec = c.REMOTE_ENGINES["ltx_modal"]
     assert costs.remote_rate(spec) == Decimal("0.000206") + 4 * Decimal("0.0000131") + 32 * Decimal("0.00000222")
 

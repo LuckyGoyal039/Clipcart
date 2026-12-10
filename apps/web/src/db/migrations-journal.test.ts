@@ -3,8 +3,7 @@
  * the migrator ignores `idx` and applies an entry only when its `when` is greater than the newest
  * created_at in drizzle.__drizzle_migrations. An entry dated before a migration a DB already applied
  * is skipped on that DB forever, silently.
- * (Merged from dev's V2 version, which guarded 0007_videos, lora-training's, which guards 0009_loras, and V4's,
- * which guards 0008_talking_videos.)
+ * (Merged from dev's V2 version, which guarded 0007_videos, and lora-training's, which guards 0009_loras.)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -16,15 +15,11 @@ const journal = JSON.parse(fs.readFileSync(path.join(dir, "meta", "_journal.json
   entries: { idx: number; when: number; tag: string }[];
 };
 
+/** `when` of 0007_videos, the newest entry the dev DB had applied before 0008_talking_videos (checked 2026-12-09; it also applied the old 0006_loras, 1796729808587). */
+const DEV_DB_LAST_APPLIED = 1796796472859;
 /**
- * Newest `when` the shared dev DB has applied: 0008_talking_videos (it also applied the old 0006_loras,
- * 1796729808587, and 0007_videos; 0010's widening was applied there by hand, which is safe: it is idempotent).
- */
-const DEV_DB_LAST_APPLIED = 1796810000000;
-/**
- * `when` values applied on the dev DB, or announced by open branches: the old 0006_loras (applied on dev, replaced
- * by 0009_loras), 0007_videos (in dev) and V4's 0008_talking_videos. Cloud-first's 0010_* (1796850000000) comes
- * after 0009 on purpose.
+ * `when` values applied on the dev DB or already in dev: the old 0006_loras (applied on dev, replaced by
+ * 0009_loras), 0007_videos and V4's 0008_talking_videos. Cloud-first's 0010_* (1796850000000) comes after 0009.
  */
 const BEFORE_0009 = { "0006_loras (old)": 1796729808587, "0007_videos": 1796796472859, "0008_talking_videos": 1796810000000 };
 const CLOUD_FIRST_0010 = 1796850000000;
@@ -44,39 +39,42 @@ describe("migrations journal", () => {
     expect(journal.entries.at(-1)!.when).toBeGreaterThan(DEV_DB_LAST_APPLIED);
   });
 
-  it("dates 0009_loras after every migration the dev DB applied or V4 brings, and before cloud-first's 0010", () => {
+  it("dates 0009_loras after every migration the dev DB applied or dev holds, and before cloud-first's 0010", () => {
     const loras = journal.entries.find((e) => e.tag === "0009_loras");
     expect(loras).toEqual(expect.objectContaining({ idx: 9, when: 1796840000000 }));
     for (const [name, when] of Object.entries(BEFORE_0009)) expect(loras!.when, name).toBeGreaterThan(when);
     expect(loras!.when).toBeLessThan(CLOUD_FIRST_0010);
   });
 
-  it("has unique tags, no 0006_ (the old loras number) and a .sql file and a snapshot for every tag", () => {
+  it("has unique tags and no 0006_ (the old loras number)", () => {
     const tags = journal.entries.map((e) => e.tag);
     expect(new Set(tags).size).toBe(tags.length);
     expect(tags.filter((t) => t.startsWith("0006_"))).toEqual([]);
-    for (const e of journal.entries) {
-      expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);
-      expect(fs.existsSync(path.join(dir, "meta", `${e.tag.slice(0, 4)}_snapshot.json`)), e.tag).toBe(true);
-    }
   });
 
   it("keeps the talking migration's hand-set `when` (V4)", () => {
     const talking = journal.entries.find((e) => e.tag.endsWith("_talking_videos"));
     expect(talking).toMatchObject({ idx: 8, tag: "0008_talking_videos", when: 1796810000000 });
     expect(talking!.when).toBeGreaterThan(1796800000000); // after V3's reserved slot
+    const snap = (n: string) => JSON.parse(fs.readFileSync(path.join(dir, "meta", `${n}_snapshot.json`), "utf8"));
+    expect(snap("0008").prevId).toBe(snap("0007").id);
   });
 
-  it("chains every snapshot on the one before it in journal order (0008 on 0007, 0009 on 0008)", () => {
+  it("has a .sql file and a snapshot for every tag", () => {
+    for (const e of journal.entries) {
+      expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);
+      expect(fs.existsSync(path.join(dir, "meta", `${e.tag.slice(0, 4)}_snapshot.json`)), e.tag).toBe(true);
+    }
+  });
+
+  it("chains every snapshot on the one before it in journal order (0009 on 0008)", () => {
     let prev = "00000000-0000-0000-0000-000000000000";
     for (const e of journal.entries) {
       const snap = snapshotOf(e.tag);
       expect(snap.prevId, e.tag).toBe(prev);
       prev = snap.id;
     }
-    expect(snapshotOf("0008_talking_videos").prevId).toBe(snapshotOf("0007_videos").id);
     expect(snapshotOf("0009_loras").prevId).toBe(snapshotOf("0008_talking_videos").id);
-    expect(snapshotOf("0010_usage_media_kinds").prevId).toBe(snapshotOf("0009_loras").id);
   });
 
   it("keeps 0009_loras idempotent: every CREATE is IF NOT EXISTS and every ALTER / trigger is guarded", () => {

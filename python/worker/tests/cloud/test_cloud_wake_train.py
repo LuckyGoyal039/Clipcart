@@ -81,7 +81,7 @@ def test_db_error_and_open_breaker_spawn_nothing():
     assert check_and_spawn_train(e.wake_deps(), "t") == (False, "db_error")
     e2 = TrainEnv()
     e2.train.add()
-    Breaker(e2.store, e2.clock).open("load_failed", 60)
+    Breaker(e2.store, e2.clock).for_pool("train").open("load_failed", 60)
     assert check_and_spawn_train(e2.wake_deps(), "t") == (False, "breaker_open")
     assert e2.train_spawn.calls == 0
 

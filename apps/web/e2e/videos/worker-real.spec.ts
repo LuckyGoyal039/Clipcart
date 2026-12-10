@@ -4,11 +4,17 @@
  * by every delete path. Needs ffmpeg and the venv-gpu-v2 environment (support/videos.ts runVideoWorker); takes
  * seconds. Not under e2e/api/, so `pnpm test:e2e` never needs ffmpeg.
  */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { countPrefix } from "../support/account-seed";
 import { expectProblem } from "../support/options-api";
 import {
   type ApiVideo,
+  V3_EMAIL_LIKE,
+  addPhoto,
   cleanupVidUsers,
   createVideo,
   jobOf,
@@ -49,7 +55,7 @@ test("image -> real worker -> a playable, rangeable, downloadable mp4", async ({
 
   const v = await waitForVideo(u, id, ["succeeded", "failed"]);
   expect(v.status, JSON.stringify(v.error)).toBe("succeeded");
-  expect(v).toMatchObject({ stage: "done", progress: 100, engine: "kenburns@1", error: null });
+  expect(v).toMatchObject({ stage: "done", progress: 100, engine: "kenburns@2", error: null });
   expect(v.video).toMatchObject({ width: 768, height: 768, fps: 24, contentType: "video/mp4" });
   expect(Math.abs(v.video!.durationMs - 3000)).toBeLessThanOrEqual(50);
   expect(await jobOf(id)).toMatchObject({ status: "done" });
@@ -154,6 +160,117 @@ test("character delete: a running video -> 409 CHARACTER_BUSY; a queued one -> j
   // a worker run for the retired job claims nothing
   const again = await runVideoWorker(qjob.id);
   expect(again.code, again.tail).toBe(0);
+});
+
+// ------------------------------------------------------------------ V3: camera presets and end frames (e2e-v3-* users)
+const V3 = { prefix: "e2e-v3" };
+const RED = fs.readFileSync(path.join(__dirname, "..", "fixtures", "end-frame-red.webp"));
+
+/** Mean RGB of the first or last frame of an mp4, decoded to 8x8 by the local ffmpeg. */
+function meanRgb(file: string, last: boolean): [number, number, number] {
+  const r = spawnSync(
+    "ffmpeg",
+    ["-v", "error", ...(last ? ["-sseof", "-0.05"] : []), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "8x8", "pipe:1"],
+    { windowsHide: true, maxBuffer: 1 << 20 },
+  );
+  expect(r.status, String(r.stderr)).toBe(0);
+  const px = r.stdout as Buffer;
+  expect(px.length).toBe(8 * 8 * 3);
+  const sum = [0, 0, 0];
+  for (let i = 0; i < px.length; i++) sum[i % 3] += px[i];
+  return sum.map((s) => s / 64) as [number, number, number];
+}
+
+async function runV3(id: string) {
+  const run = await runVideoWorker((await jobOf(id))!.id, V3_EMAIL_LIKE);
+  expect(run.code, run.tail).toBe(0);
+}
+
+test("V3 end frame: dolly in at 70 from a photo into a red image -> the last frame is red, the first is not", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "endred", V3);
+  const end = await seedImage(u, "red end", { bytes: RED });
+  const res = await createVideo(u, {
+    camera: "dolly_in",
+    intensity: 70,
+    endFrame: { kind: "generation_image", imageId: end.imageId },
+    aspect: "square",
+    durationS: 3,
+  });
+  expect(res.status(), await res.text()).toBe(202);
+  const id = (await res.json()).id as string;
+  await runV3(id);
+  const v = await waitForVideo(u, id, ["succeeded", "failed"]);
+  expect(v.status, JSON.stringify(v.error)).toBe("succeeded");
+  expect(v).toMatchObject({ engine: "kenburns@2", camera: "dolly_in", intensity: 70, endFrame: { imageId: end.imageId } });
+  expect([v.video!.width, v.video!.height]).toEqual([768, 768]);
+  const [row] = await vdb()<{ frame_count: number }[]>`select frame_count from videos where id = ${id}`;
+  expect(row.frame_count).toBe(72);
+
+  const file = path.join(os.tmpdir(), `v3-end-${id}.mp4`);
+  fs.writeFileSync(file, Buffer.from(await (await fetch(v.video!.url)).arrayBuffer()));
+  try {
+    const [r, g, b] = meanRgb(file, true);
+    expect(r > 200 && g < 60 && b < 60, `last frame ${[r, g, b]}`).toBe(true);
+    const [r0, g0, b0] = meanRgb(file, false);
+    expect(r0 > 200 && g0 < 60 && b0 < 60, `first frame ${[r0, g0, b0]}`).toBe(false);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test("V3 end frame deleted BEFORE the worker runs: failed SOURCE_MISSING with the end image message, no files", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "endgone", V3);
+  const end = await seedImage(u, "end");
+  const id = (await (await createVideo(u, { endFrame: { kind: "generation_image", imageId: end.imageId } })).json()).id as string;
+  expect((await u.ctx.delete(`/api/v1/generations/${end.generationId}`)).status()).toBe(204);
+  await runV3(id);
+  const v = await waitForVideo(u, id, ["failed", "succeeded"]);
+  expect(v.status).toBe("failed");
+  expect(v.error).toEqual({ code: "SOURCE_MISSING", message: "The end image was deleted before the video started.", retryable: false });
+  expect(await countPrefix(`u/${u.userId}/c/${u.charId}/vid/${id}/`)).toBe(0);
+});
+
+test("V3 end photo deleted AFTER success: the video still plays; endFrame.photoId reads null", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "endafter", V3);
+  const p = await addPhoto(u);
+  const id = (await (await createVideo(u, { camera: "crane_down", endFrame: { kind: "character_photo", photoId: p }, durationS: 3 })).json()).id as string;
+  await runV3(id);
+  expect((await waitForVideo(u, id, ["succeeded", "failed"])).status).toBe("succeeded");
+  expect((await u.ctx.delete(`/api/v1/characters/${u.charId}/photos/${p}`)).status()).toBe(204);
+  const after = (await (await u.ctx.get(`/api/v1/videos/${id}`)).json()) as ApiVideo;
+  expect(after.status).toBe("succeeded");
+  expect(after.endFrame).toEqual({ kind: "character_photo", generationId: null, imageId: null, photoId: null, thumbnailUrl: null });
+  expect((await fetch(after.video!.url)).status).toBe(200);
+});
+
+test("V3 presets at the extremes: handheld at 100 and whip pan at 0 render the planned size and duration", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "extremes", V3);
+  for (const c of [
+    { camera: "handheld", intensity: 100, aspect: "landscape", durationS: 4, w: 1024, h: 576 },
+    { camera: "whip_pan", intensity: 0, aspect: "portrait", durationS: 3, w: 576, h: 1024 },
+  ]) {
+    const res = await createVideo(u, { camera: c.camera, intensity: c.intensity, aspect: c.aspect, durationS: c.durationS });
+    expect(res.status(), await res.text()).toBe(202);
+    const id = (await res.json()).id as string;
+    await runV3(id);
+    const v = await waitForVideo(u, id, ["succeeded", "failed"]);
+    expect(v.status, JSON.stringify(v.error)).toBe("succeeded");
+    expect([v.video!.width, v.video!.height]).toEqual([c.w, c.h]);
+    expect(Math.abs(v.video!.durationMs - c.durationS * 1000)).toBeLessThanOrEqual(50);
+  }
+});
+
+test("V3 worker renders a seeded V2 row (settings {}, motion pan_left) as before, on kenburns@2", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "v2row", V3);
+  const id = await seedVideo(u, { status: "queued", motion: "pan_left" });
+  const [job] = await vdb()<{ id: string }[]>`insert into jobs (type, status, payload, run_after)
+    values ('generate_video', 'waiting', ${vdb().json({ videoId: id, characterId: u.charId })}, now() + interval '1 day') returning id`;
+  const run = await runVideoWorker(job.id, V3_EMAIL_LIKE);
+  expect(run.code, run.tail).toBe(0);
+  const v = await waitForVideo(u, id, ["succeeded", "failed"]);
+  expect(v.status, JSON.stringify(v.error)).toBe("succeeded");
+  expect(v).toMatchObject({ engine: "kenburns@2", motion: "pan_left", camera: "pan_left", intensity: 50, endFrame: null });
+  expect([v.video!.width, v.video!.height]).toEqual([768, 768]);
 });
 
 test("account deletion after a real video: no rows, no files, no video jobs (response shape unchanged)", async ({ playwright, baseURL }) => {

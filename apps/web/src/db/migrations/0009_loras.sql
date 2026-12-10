@@ -3,9 +3,9 @@
 -- Why 0009 and why this `when` (1796840000000): the drizzle migrator ignores idx and applies a journal entry only
 -- when its `when` is greater than the newest created_at in drizzle.__drizzle_migrations. This file used to be
 -- 0006_loras (when 1796729808587), and the shared dev DB already applied it. 0007_videos (when 1796796472859, in
--- dev and applied on the dev DB) came after it, and V4 brings 0008_talking_videos (when 1796810000000). If the old
+-- dev and applied on the dev DB) came after it, and V4's 0008_talking_videos (when 1796810000000) is in dev too. If the old
 -- 0006 reached prod after 0007, drizzle would skip it forever. So it sorts after all of them; its snapshot chains on
--- 0008 (it chained on 0007 before V4 merged). Cloud-first's 0010_* (when 1796850000000) sorts after this one.
+-- 0008_talking_videos (in dev since V4). Cloud-first's 0010_* (when 1796850000000) sorts after this one.
 -- Rule: whoever merges LAST renumbers their migration after every `when` already in dev, and keeps it idempotent.
 --
 -- IDEMPOTENT on purpose: on the dev DB the loras table, its constraints, indexes, trigger and the generations FK

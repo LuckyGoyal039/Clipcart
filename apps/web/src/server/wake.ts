@@ -70,6 +70,8 @@ export async function postWake(subjectId: string, requestId: string, reason: Wak
     await res.text().catch(() => "");
     const fields = { requestId, kind, subjectId, reason, status: res.status, durationMs: Date.now() - started };
     if (res.ok) log.info("worker_wake", fields);
+    // 401/403: a wrong token or proxy-auth pair. Nothing starts until it is fixed (only the sweep runs): an error.
+    else if (res.status === 401 || res.status === 403) log.error("worker_wake_unauthorized", fields);
     else log.warn("worker_wake", fields);
   } catch (err) {
     log.warn("worker_wake", {

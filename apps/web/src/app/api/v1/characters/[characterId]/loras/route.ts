@@ -1,9 +1,10 @@
 import { randomInt } from "node:crypto";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
-import { jobs, loras, usageEvents } from "@/db/schema";
+import { jobs, loras } from "@/db/schema";
 import { LORA_CONFIG } from "@/lib/lora";
 import { createLoraSchema } from "@/lib/schemas";
 import { getOwnedCharacter } from "@/server/characters";
+import { assertCapacity } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { secondsUntilUtcMidnight } from "@/server/guards";
@@ -35,8 +36,8 @@ export const GET = authed(async ({ user, params }) => {
  * owned, idempotency replay; then inside pg_advisory_xact_lock(hashtext('gen:' || userId)) (the SAME lock as the
  * generations POST, so the two budget checks cannot race): replay again, one active training per character
  * (409) and per user (429), photos still checked (409), enough photos (409), 2 trainings per UTC day (429, counted
- * from jobs so deleting a character does not reset it), the global budget with every in-flight training's reserve
- * (429). Inserts the lora and its train_lora job (max_attempts 1) in one transaction, then wakes the worker.
+ * from jobs so deleting a character does not reset it), the cloud gate (owner's pause 503, today's and this month's
+ * budget 429) with every in-flight training's reserve. Inserts the lora and its train_lora job (max_attempts 1) in one transaction, then wakes the worker.
  */
 export const POST = authed(async ({ req, user, params, requestId }) => {
   const e = env();
@@ -130,21 +131,10 @@ export const POST = authed(async ({ req, user, params, requestId }) => {
           { "Retry-After": String(secondsUntilUtcMidnight()) },
         );
       }
-      const [{ spent }] = await tx
-        .select({ spent: sql<string>`coalesce(sum(${usageEvents.costUsd}), 0)::text` })
-        .from(usageEvents)
-        .where(gte(usageEvents.createdAt, sql`date_trunc('day', now() at time zone 'utc') at time zone 'utc'`));
+      // The cloud gate (owner's pause, an unavailable cloud GPU, today's AND this month's budget), with every
+      // in-flight training's reserve plus this preset's on top, so a training never starts on the last cents.
       const reserved = await reservedTrainingUsd(tx);
-      if (Number(spent) + reserved + Number(preset.reserveUsd) > e.DAILY_BUDGET_USD) {
-        throw new ApiError(
-          429,
-          "GLOBAL_DAILY_BUDGET",
-          "Daily budget used up",
-          `Today's GPU budget cannot cover a ${body.preset} training (it reserves $${preset.reserveUsd}). It resets at 00:00 UTC.`,
-          {},
-          { "Retry-After": String(secondsUntilUtcMidnight()) },
-        );
-      }
+      await assertCapacity(tx, new Date(), reserved + Number(preset.reserveUsd));
       const photoIds = await trainSet(tx, character.id);
       const seed = randomInt(0, 2 ** 31 - 1);
       const [lora] = await tx

@@ -207,9 +207,14 @@ def test_idle_and_breaker_open(tmp_path):
     e = Env(tmp_path)
     assert run(e)["status"] == "idle"
     e.db.add()
-    Breaker(e.state, e.clock).open("load_failed", 60)
-    assert run(e)["status"] == "breaker_open" and e.trainer.calls == []
-    assert all(u["job_id"] is None for u in e.db.usage)  # only container overhead was charged
+    Breaker(e.state, e.clock).open("load_failed", 60)  # the GPU pool's breaker never stops a training
+    assert run(e)["status"] != "breaker_open"
+    (tmp_path / "second").mkdir()
+    e2 = Env(tmp_path / "second")
+    e2.db.add()
+    Breaker(e2.state, e2.clock).for_pool("train").open("load_failed", 60)
+    assert run(e2)["status"] == "breaker_open" and e2.trainer.calls == []
+    assert all(u["job_id"] is None for u in e2.db.usage)  # only container overhead was charged
 
 
 def test_load_failure_opens_the_breaker_and_claims_nothing(tmp_path):
@@ -218,7 +223,9 @@ def test_load_failure_opens_the_breaker_and_claims_nothing(tmp_path):
     out = run(e)
     assert out == {"status": "load_failed", "reason": "weights_missing"}
     assert e.db.jobs[jid]["status"] == "waiting"
-    assert Breaker(e.state, e.clock).is_open()[0]
+    assert Breaker(e.state, e.clock).for_pool("train").is_open()[0]
+    # a training problem never stops image generation (the GPU pool keeps its own breaker closed)
+    assert not Breaker(e.state, e.clock).is_open()[0]
 
 
 def test_config_error_touches_nothing(tmp_path):

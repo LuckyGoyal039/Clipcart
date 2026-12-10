@@ -174,10 +174,8 @@ class CloudRepo(QueueOps):
             secs = max(0.0, self.clock() - self.attempt_started)
         return secs + self.pending_load_s
 
-    def _insert_attempt(self, job: dict[str, Any]) -> float | None:
-        if _key(job) in self.charged:
-            return None
-        secs = self._attempt_seconds(job)
+    def _insert_remote(self, job: dict[str, Any]) -> None:
+        """The real-model calls (GPU or CPU) reported for this attempt, as rows of THIS job (cleared once committed)."""
         payload = job.get("payload")
         kind = self.pool.ledger_kind_of(job.get("type"))  # a talking job's rows are generate_talking
         for rsecs, spec in self.pending_remote:
@@ -187,10 +185,22 @@ class CloudRepo(QueueOps):
                  "job": job["id"], "kind": kind, "gpu": costs.remote_label(spec),
                  "secs": costs.seconds_3dp(rsecs), "cost": costs.remote_cost_of(rsecs, spec)},
             )
+
+    def _insert_attempt(self, job: dict[str, Any]) -> float | None:
+        if _key(job) in self.charged:
+            # Already charged: a late remote report (e.g. a call that ended after a cancel) is still billed, to its
+            # own job, and never carried into the next job's attempt.
+            self._insert_remote(job)
+            self.pending_remote = []
+            return None
+        secs = self._attempt_seconds(job)
+        payload = job.get("payload")
+        self._insert_remote(job)
         self.conn.execute(
             INSERT_USAGE_SQL,
             {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
-             "job": job["id"], "kind": kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(secs),
+             "job": job["id"], "kind": self.pool.ledger_kind_of(job.get("type")), "gpu": self.pool.label,
+             "secs": costs.seconds_3dp(secs),
              "cost": costs.cost_of(secs, self.pool)},
         )
         return secs

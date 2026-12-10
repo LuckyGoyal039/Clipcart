@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clipcart_worker.cloud.breaker import Breaker
-from clipcart_worker.cloud.constants import POOLS, WAKE_MAX_BODY_BYTES
+from clipcart_worker.cloud.constants import FAIL_OPEN_EVERY_S, POOLS, WAKE_MAX_BODY_BYTES
 from clipcart_worker.cloud.logs import emit
 from clipcart_worker.cloud.queue_sql import BUDGET_EXHAUSTED, SERVICE_PAUSED
 from clipcart_worker.cloud.settings import CloudSettings
@@ -62,17 +62,21 @@ def _spawns(deps: Any) -> Mapping[str, Callable[[], Any]]:
     return spawn if isinstance(spawn, Mapping) else {"gpu": spawn}  # a bare callable = the GPU pool only
 
 
-ALL_TYPES: tuple[str, ...] = tuple(t for p in POOLS for t in p.types)
+# Every job type a gate fails while paused or over budget: the pools' types (talking videos are on the media pool)
+# plus LoRA trainings (train_worker).
+ALL_TYPES: tuple[str, ...] = tuple(t for p in POOLS for t in p.types) + ("train_lora",)
 
 
 def check_and_spawn(deps: Any, source: str) -> dict[str, tuple[bool, str]]:
     """Shared by wake and sweep: one query for the runnable jobs of every pool plus today's and this month's
     spend, then per pool: kill switch, its breaker, the budget, spawn once. Never raises.
 
-    Gates: while the owner's kill switch is on, every waiting job fails with SERVICE_PAUSED; while today's or
-    this month's budget is used up, with BUDGET_EXHAUSTED (nothing waits for hours, nothing starts).
-    `deps` needs settings, repo_factory, breaker, spawn (pool name -> callable). A DB error fails open with
-    exactly one spawn per pool (bounded: each drain function has max_containers=1), unless paused or broken."""
+    Gates: while the owner's kill switch is on, every waiting job (trainings too) fails with SERVICE_PAUSED; while
+    today's or this month's budget is used up, with BUDGET_EXHAUSTED (nothing waits for hours, nothing starts).
+    Once the budget is KNOWN to be used up nothing is spawned, even if failing the waiting jobs then errors.
+    `deps` needs settings, repo_factory, breaker, spawn (pool name -> callable). A DB error before the budget is
+    known fails open with one spawn per pool, at most once per FAIL_OPEN_EVERY_S per pool across every wake and
+    sweep (a timestamp in the state Dict), unless paused or broken."""
     spawns = _spawns(deps)
     out: dict[str, tuple[bool, str]] = {}
     paused = deps.breaker.is_paused()
@@ -82,21 +86,18 @@ def check_and_spawn(deps: Any, source: str) -> dict[str, tuple[bool, str]]:
     try:
         repo = deps.repo_factory()
         if paused:
-            failed = repo.fail_waiting(SERVICE_PAUSED, ALL_TYPES)
-            if failed:
-                emit("jobs_failed_paused", level="warning", source=source, count=len(failed))
+            _fail_waiting(repo, SERVICE_PAUSED, source, "jobs_failed_paused")
             return {name: (False, "paused") for name in spawns}
         counts = repo.runnable_by_pool()
         over = deps.settings.over_budget(repo.spent_today(), repo.spent_month())
         if over is not None:
-            failed = repo.fail_waiting(BUDGET_EXHAUSTED, ALL_TYPES)
-            if failed:
-                emit("jobs_failed_budget", level="warning", source=source, budget=over, count=len(failed))
-    except Exception as exc:  # noqa: BLE001 - fail open with exactly one spawn per pool
+            _fail_waiting(repo, BUDGET_EXHAUSTED, source, "jobs_failed_budget", budget=over)
+    except Exception as exc:  # noqa: BLE001 - fail open (throttled), unless the gate is already known to be closed
         emit("spawn_check_db_error", level="warning", source=source, error=type(exc).__name__)
         if paused:
             return {name: (False, "paused") for name in spawns}
-        counts = None
+        if over is None:
+            counts = None
     finally:
         if repo is not None:
             try:
@@ -106,11 +107,27 @@ def check_and_spawn(deps: Any, source: str) -> dict[str, tuple[bool, str]]:
     for name, spawn in spawns.items():
         is_open, _why = deps.breaker.for_pool(name).is_open()
         if counts is None:
-            out[name] = (False, "breaker_open") if is_open else _spawn(spawn, name, source, "db_error_spawned")
+            if is_open:
+                out[name] = (False, "breaker_open")
+            elif not deps.breaker.fail_open_allowed(name, FAIL_OPEN_EVERY_S):
+                out[name] = (False, "db_error_throttled")
+            else:
+                out[name] = _spawn(spawn, name, source, "db_error_spawned")
             continue
         decision = decide_spawn(counts.get(name, 0), is_open, over is not None)
         out[name] = _spawn(spawn, name, source, decision.reason) if decision.spawn else (False, decision.reason)
     return out
+
+
+def _fail_waiting(repo: Any, why: tuple[str, str, str], source: str, event: str, **fields: Any) -> None:
+    """Fail the waiting jobs for a closed gate; an error here is logged and never re-opens the gate."""
+    try:
+        failed = repo.fail_waiting(why, ALL_TYPES)
+    except Exception as exc:  # noqa: BLE001
+        emit("fail_waiting_error", level="warning", source=source, error=type(exc).__name__)
+        return
+    if failed:
+        emit(event, level="warning", source=source, count=len(failed), **fields)
 
 
 def _spawn(spawn: Callable[[], Any], pool: str, source: str, reason: str) -> tuple[bool, str]:
@@ -129,7 +146,7 @@ def handle_wake(auth_header: str | None, deps: WakeDeps) -> tuple[int, dict[str,
         if not expected:
             return 503, {"error": "not_configured"}
         if not token_ok(auth_header, expected):
-            emit("wake_unauthorized", level="warning", hasHeader=bool(auth_header))
+            emit("wake_unauthorized", level="error", hasHeader=bool(auth_header))
             return 401, {"error": "unauthorized"}
         pools = check_and_spawn(deps, "wake")
         spawned = any(ok for ok, _ in pools.values())
@@ -221,7 +238,7 @@ def default_deps(state: Any, spawn: Mapping[str, Callable[[], Any]],
 
     def train_repo_factory() -> Any:
         settings.require("DATABASE_URL")
-        return connect_train_queue(settings.database_url)
+        return connect_train_queue(settings.database_url, email_like=settings.claim_email_like or None)
 
     return WakeDeps(settings=settings, repo_factory=repo_factory, breaker=Breaker(state), spawn=spawn,
                     spawn_train=spawn_train, train_repo_factory=train_repo_factory if spawn_train else None)

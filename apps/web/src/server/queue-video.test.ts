@@ -26,9 +26,9 @@ describe("video reserve", () => {
     expect(reserveFor("generate_video")).toBe(0.1);
   });
 
-  it("defaults the talking reserve to 0.15 and accepts 0 (off)", () => {
+  it("leaves the talking reserve unset by default (the rule picks it) and accepts 0 (off)", () => {
     const d = parseServerEnv(BASE);
-    expect(d.ok && d.env.TALKING_RESERVE_USD).toBe(0.15);
+    expect(d.ok && d.env.TALKING_RESERVE_USD).toBeUndefined();
     const off = parseServerEnv({ ...BASE, TALKING_RESERVE_USD: "0" });
     expect(off.ok && off.env.TALKING_RESERVE_USD).toBe(0);
     const bad = parseServerEnv({ ...BASE, TALKING_RESERVE_USD: "-1" });

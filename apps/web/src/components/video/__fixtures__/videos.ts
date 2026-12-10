@@ -23,6 +23,9 @@ export function sampleVideo(over: Partial<Video> = {}): Video {
     prompt: "a slow cinematic push in on a smiling face",
     durationS: 3,
     motion: "zoom_in",
+    camera: "zoom_in",
+    intensity: 50,
+    endFrame: null,
     aspect: "landscape",
     seed: 42,
     status: "succeeded",
@@ -65,5 +68,18 @@ export const talkingVideo = (over: Partial<Video> = {}) =>
     aspect: "square",
     engine: "audiopulse@1",
     talking: { voice: "en_us_female", voiceLabel: "Female", audioDurationMs: 3370, ttsEngine: "tones@1" },
+    ...over,
+  });
+
+/** A finished V3 video: dolly in at 70, ending on another generated image (or a deleted one). */
+export const endFrameVideo = (over: Partial<Video> = {}, deleted = false) =>
+  sampleVideo({
+    camera: "dolly_in",
+    motion: "zoom_in",
+    intensity: 70,
+    engine: "kenburns@2",
+    endFrame: deleted
+      ? { kind: "generation_image", generationId: null, imageId: null, photoId: null, thumbnailUrl: null }
+      : { kind: "generation_image", generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", photoId: null, thumbnailUrl: posterUrl },
     ...over,
   });

@@ -127,7 +127,7 @@ function Detail({ initial }: { initial: Generation }) {
           )}
         </div>
 
-        <aside className="min-w-0 space-y-4">
+        <aside aria-label="Generation details" className="min-w-0 space-y-4">
           <Card className="space-y-4">
             <div className="flex flex-wrap items-center gap-1.5">
               <GenerationStatusBadge gen={gen} />

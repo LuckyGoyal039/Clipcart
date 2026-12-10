@@ -93,11 +93,12 @@ MEDIA_SCALEDOWN_S: Final[int] = 30
 # A real-model engine (ltx_modal, kokoro_modal, ditto_modal) runs on the `clipcart-real-models` app of the same
 # environment. Its container time is charged to the job as its own ledger row at that container's price (the
 # shapes in python/real_models/rm_app.py), plus one scaledown tail per call (an upper bound: back-to-back calls
-# share a warm container). "gpu" is the priced GPU (None = CPU only); "label" is usage_events.gpu_type.
+# share a warm container). "gpu" is the priced GPU (None = CPU only); "label" is usage_events.gpu_type;
+# cap_s = the engine module's REMOTE_CAP_S: the longest one remote call can take (startup + timeout + slack).
 REMOTE_ENGINES: Final[dict[str, dict[str, float | str | None]]] = {
-    "ltx_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60},
-    "kokoro_modal": {"gpu": None, "label": "cpu", "cpu": 2.0, "memory_mib": 2048, "tail_s": 30},
-    "ditto_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60},
+    "ltx_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
+    "kokoro_modal": {"gpu": None, "label": "cpu", "cpu": 2.0, "memory_mib": 2048, "tail_s": 30, "cap_s": 270},
+    "ditto_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60, "cap_s": 660},
 }
 VIDEO_ENGINE_DEFAULT: Final[str] = "kenburns"
 # Talking (V4): the Secret's CLIPCART_TTS_ENGINE / CLIPCART_TALKING_ENGINE pick one of these. Only engines that run
@@ -167,6 +168,7 @@ SWEEP_TIMEOUT_S: Final[int] = 120
 WAKE_TIMEOUT_S: Final[int] = 30
 WAKE_MAX_INPUTS: Final[int] = 8
 WAKE_MAX_BODY_BYTES: Final[int] = 4096
+FAIL_OPEN_EVERY_S: Final[int] = 300  # a DB error spawns each pool at most once per this many seconds
 DB_CONNECT_TIMEOUT_S: Final[int] = 5
 LIGHT_CPU: Final[float] = 0.25
 LIGHT_MEMORY_MIB: Final[int] = 256

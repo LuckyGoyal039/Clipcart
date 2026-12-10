@@ -1,5 +1,5 @@
 {
-  "id": "a151f8fa-e979-4f3e-9393-e26a59f173a7",
+  "id": "a6f5494e-e21d-4afb-bee4-6a7bddddd3d6",
   "prevId": "00b2c3a3-9260-4180-ba1e-3c6039fcbd2a",
   "version": "7",
   "dialect": "postgresql",
@@ -2561,6 +2561,22 @@
           "name": "videos_duration_s_check",
           "value": "(\"videos\".\"kind\" = 'animate' AND \"videos\".\"duration_s\" BETWEEN 1 AND 10) OR (\"videos\".\"kind\" = 'talking' AND \"videos\".\"duration_s\" BETWEEN 1 AND 60)"
         },
+        "videos_kind_check": {
+          "name": "videos_kind_check",
+          "value": "\"videos\".\"kind\" IN ('animate','talking')"
+        },
+        "videos_voice_check": {
+          "name": "videos_voice_check",
+          "value": "\"videos\".\"voice\" IS NULL OR \"videos\".\"voice\" ~ '^[a-z][a-z0-9_]{0,39}$'"
+        },
+        "videos_audio_duration_ms_check": {
+          "name": "videos_audio_duration_ms_check",
+          "value": "\"videos\".\"audio_duration_ms\" IS NULL OR \"videos\".\"audio_duration_ms\" BETWEEN 1 AND 60000"
+        },
+        "videos_kind_fields_check": {
+          "name": "videos_kind_fields_check",
+          "value": "(\"videos\".\"kind\" = 'animate' AND \"videos\".\"voice\" IS NULL AND \"videos\".\"audio_duration_ms\" IS NULL AND \"videos\".\"tts_engine\" IS NULL) OR (\"videos\".\"kind\" = 'talking' AND \"videos\".\"voice\" IS NOT NULL)"
+        },
         "videos_motion_check": {
           "name": "videos_motion_check",
           "value": "\"videos\".\"motion\" IN ('auto','zoom_in','zoom_out','pan_left','pan_right')"
@@ -2584,22 +2600,6 @@
         "videos_succeeded_has_files_check": {
           "name": "videos_succeeded_has_files_check",
           "value": "\"videos\".\"status\" <> 'succeeded' OR (\"videos\".\"storage_key\" IS NOT NULL AND \"videos\".\"poster_key\" IS NOT NULL AND \"videos\".\"thumb_key\" IS NOT NULL)"
-        },
-        "videos_kind_check": {
-          "name": "videos_kind_check",
-          "value": "\"videos\".\"kind\" IN ('animate','talking')"
-        },
-        "videos_voice_check": {
-          "name": "videos_voice_check",
-          "value": "\"videos\".\"voice\" IS NULL OR \"videos\".\"voice\" ~ '^[a-z][a-z0-9_]{0,39}$'"
-        },
-        "videos_audio_duration_ms_check": {
-          "name": "videos_audio_duration_ms_check",
-          "value": "\"videos\".\"audio_duration_ms\" IS NULL OR \"videos\".\"audio_duration_ms\" BETWEEN 1 AND 60000"
-        },
-        "videos_kind_fields_check": {
-          "name": "videos_kind_fields_check",
-          "value": "(\"videos\".\"kind\" = 'animate' AND \"videos\".\"voice\" IS NULL AND \"videos\".\"audio_duration_ms\" IS NULL AND \"videos\".\"tts_engine\" IS NULL) OR (\"videos\".\"kind\" = 'talking' AND \"videos\".\"voice\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

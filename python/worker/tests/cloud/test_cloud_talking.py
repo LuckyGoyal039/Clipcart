@@ -329,3 +329,28 @@ def test_ops_secret_refuses_engines_that_cannot_run_on_modal(tmp_path, _wake_dir
     with pytest.raises(SystemExit) as ei:
         ops.main(["secret", "--env", "dev", "--env-file", _env_file(tmp_path), flag, value], out=io.StringIO(), api=api)
     assert ei.value.code == 2 and api.secrets == {}
+
+
+def test_media_claim_reserve_covers_the_larger_of_a_video_and_a_talking_clip():
+    base = costs.media_reserve_usd("kenburns")
+    kok = costs.remote_call_worst_usd(c.REMOTE_ENGINES["kokoro_modal"])
+    dit = costs.remote_call_worst_usd(c.REMOTE_ENGINES["ditto_modal"])
+    ltx = costs.remote_call_worst_usd(c.REMOTE_ENGINES["ltx_modal"])
+    assert costs.media_reserve_usd("kenburns", "tones", "audiopulse") == base
+    assert costs.media_reserve_usd("kenburns", "kokoro_modal", "ditto_modal") == base + kok + dit
+    assert costs.media_reserve_usd("ltx_modal", "kokoro_modal", "audiopulse") == base + max(ltx, kok)
+    assert Decimal("0.15") < base + kok + dit < Decimal("0.30")  # one worst-case Ditto clip
+
+
+def test_remote_caps_match_the_engine_modules():
+    from clipcart_core.realtalk import ditto_modal, kokoro_modal
+
+    assert c.REMOTE_ENGINES["kokoro_modal"]["cap_s"] == kokoro_modal.REMOTE_CAP_S
+    assert c.REMOTE_ENGINES["ditto_modal"]["cap_s"] == ditto_modal.REMOTE_CAP_S
+
+
+def test_settings_read_the_talking_engines_for_the_reserve():
+    from clipcart_worker.cloud.settings import CloudSettings
+
+    s = CloudSettings.from_environ({"CLIPCART_TTS_ENGINE": " kokoro_modal ", "CLIPCART_TALKING_ENGINE": "ditto_modal"})
+    assert (s.tts_engine, s.talking_engine) == ("kokoro_modal", "ditto_modal")

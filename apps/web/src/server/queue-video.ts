@@ -2,30 +2,35 @@
  * Queue one video (animate or talking): the create steps both POST routes share, moved out of V2's
  * app/api/v1/videos/route.ts unchanged. In order:
  *   1. idempotency replay (a replay returns the first result with 200, whatever its kind or the body says now);
- *   2. `prepare()`: the route's own checks (source owned 404 / ready 409) and the row values;
+ *   2. `prepare()`: the route's own checks (V3 capabilities and end frame, source owned 404 / ready 409) and the row
+ *      values (V3 camera/intensity/end go in `settings`);
  *   3. lazy expiry of this user's overdue videos (frees queue slots before the cap check);
  *   4. inside the per-user advisory lock: replay again, active cap (2 queued + running), daily cap (10 per UTC day).
- *      Both caps count every videos row, so animate and talking share them (owner decision); then the cloud gate
- *      (owner pause, budgets with a reserve on top);
- *   5. insert the video and its job (payload {videoId, characterId}) in one transaction, then wake the Modal
- *      worker after the response (the media pool runs both kinds).
+ *      Both caps count every videos row, so animate and talking share them (owner decision);
+ *   5. the cloud gate (cloud-first): the owner's pause and today's and this month's budget, with a reserve: one per
+ *      video that can still run (every user's; a talking one at the talking reserve), one for this video, and every in-flight LoRA training's reserve;
+ *   6. insert the video and its job (payload {videoId, characterId}) in one transaction, then wake the Modal worker
+ *      (media pool) after the response.
  */
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { jobs, videos, type VIDEO_JOB_TYPES } from "@/db/schema";
-import { assertCapacity } from "@/server/capacity";
+import { assertCapacity, talkingReserveUsd, videoReserveUsd } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { DAILY_VIDEO_LIMIT_PER_USER, MAX_ACTIVE_VIDEOS, activeVideos, secondsUntilUtcMidnight, videosUsedToday } from "@/server/guards";
 import { expireOverdueVideosForUser } from "@/server/housekeeping";
 import { ApiError, isUniqueViolation, json } from "@/server/http";
 import { log } from "@/server/log";
+import { reservedTrainingUsd } from "@/server/loras";
 import { serializeVideos, type ResolvedSource, type VideoRow } from "@/server/videos";
 import { scheduleQueueWake } from "@/server/wake";
 
 type VideoInsert = typeof videos.$inferInsert;
 /** The per-kind columns a route chooses; everything else (owner, source, status, key) is set here. */
-export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice"> & { seed?: number | null };
+export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice" | "settings"> & {
+  seed?: number | null;
+};
 
 export type QueueVideoInput = {
   userId: string;
@@ -48,7 +53,7 @@ export const newSeed = () => Number(randomBytes(8).readBigUInt64BE() >> BigInt(1
 /** The budget headroom a new video of this job type needs (USD). */
 export function reserveFor(jobType: QueueVideoInput["jobType"]): number {
   const e = env();
-  return jobType === "generate_talking" ? e.TALKING_RESERVE_USD : e.VIDEO_RESERVE_USD;
+  return jobType === "generate_talking" ? talkingReserveUsd(e) : videoReserveUsd(e);
 }
 
 export async function queueVideo({ userId, requestId, req, jobType, prepare }: QueueVideoInput): Promise<Response> {
@@ -109,8 +114,18 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare }: Q
         );
       }
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
-      // must still fit under today's and this month's budget (VIDEO_RESERVE_USD; TALKING_RESERVE_USD for talking).
-      await assertCapacity(tx, new Date(), reserveFor(jobType));
+      // must still fit under today's and this month's budget: one per video that can still run (every user's:
+      // running, or queued for less than the 30-minute queue timeout; talking videos at the talking reserve), one
+      // for this video, and every in-flight LoRA training's reserve.
+      const e = env();
+      const [{ animate, talking }] = (await tx.execute(
+        sql`select count(*) filter (where kind <> 'talking')::int as animate, count(*) filter (where kind = 'talking')::int as talking
+              from videos
+             where status = 'running' or (status = 'queued' and created_at > now() - interval '30 minutes')`,
+      )) as unknown as { animate: number; talking: number }[];
+      const trainings = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
+      const inFlight = videoReserveUsd(e) * Number(animate) + talkingReserveUsd(e) * Number(talking);
+      await assertCapacity(tx, new Date(), inFlight + reserveFor(jobType) + trainings);
 
       const [video] = await tx
         .insert(videos)
@@ -128,6 +143,7 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare }: Q
           motion: values.motion,
           aspect: values.aspect,
           voice: values.voice ?? null,
+          ...(values.settings ? { settings: values.settings } : {}),
           seed,
           status: "queued",
           stage: "queued",

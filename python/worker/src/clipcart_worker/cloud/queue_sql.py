@@ -146,6 +146,12 @@ UPDATE videos SET status = 'failed', error_code = %(code)s, error_message = %(ms
  WHERE id = ANY(%(ids)s::uuid[]) AND status = 'queued'
 """
 
+FAIL_WAITING_LORAS_SQL = """
+UPDATE loras SET status = 'failed', error_code = %(code)s, error_message = %(msg)s,
+       completed_at = now(), updated_at = now()
+ WHERE id = ANY(%(ids)s::uuid[]) AND status = 'queued'
+"""
+
 FAIL_OVERDUE_GENERATIONS_SQL = """
 UPDATE generations SET status = 'failed', error_code = %(code)s, error_message = %(msg)s,
        completed_at = now(), updated_at = now()
@@ -167,6 +173,16 @@ def modal_worker_id(environ: Any = None, prefix: str = GPU_POOL.prefix) -> str:
     """`<pool prefix><task id>:<pid>`, stored in jobs.locked_by (the sweep and requeue-modal key on the prefix)."""
     environ = os.environ if environ is None else environ
     return f"{prefix}{environ.get('MODAL_TASK_ID') or 'local'}:{os.getpid()}"
+
+
+def _uuid_of(payload: Any, key: str) -> str | None:
+    value = payload.get(key) if isinstance(payload, dict) else None
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return None
 
 
 def video_id_of(payload: Any) -> str | None:
@@ -321,6 +337,9 @@ class QueueOps(PgRepo):
             vids = [v for v in (video_id_of(r.get("payload")) for r in rows if r.get("type") in MEDIA_POOL.types) if v]
             if vids:
                 self.conn.execute(FAIL_WAITING_VIDEOS_SQL, {"code": code, "msg": message, "ids": vids})
+            lids = [x for x in (_uuid_of(r.get("payload"), "loraId") for r in rows if r.get("type") == "train_lora") if x]
+            if lids:
+                self.conn.execute(FAIL_WAITING_LORAS_SQL, {"code": code, "msg": message, "ids": lids})
         return [str(r["id"]) for r in rows]
 
     def fail_overdue_videos(self, minutes: int = QUEUE_TIMEOUT_MIN) -> list[str]:

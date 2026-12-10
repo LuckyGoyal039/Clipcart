@@ -3,8 +3,9 @@
 The web app reads the same numbers from apps/web/src/lib/lora-presets.json; a pytest (test_lora_presets.py)
 checks the two agree, so a preset is changed in both files or the suite fails.
 
-Times and costs are ESTIMATES for an A10 (24 GB) until the first paid run (runbook modal-cutover.md section 10,
-step 6) records the measured s/step, peak VRAM and minutes in both files.
+quick is MEASURED (first paid run on Modal dev, A10, 2026-12-10: 400 steps at 768 px rank 8, 11 photos):
+0.671 s/step, 359 s billed (boot + load + training + save), peak VRAM 5455 MB, $0.121. standard is not measured
+yet: its s/step stays a conservative estimate (see the note above PRESETS).
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ TRAIN_CPU_LIMIT: Final[int] = 4
 TRAIN_MEMORY_GIB: Final[int] = 16
 TRAIN_CLEANUP_S: Final[int] = 60  # after the soft deadline: save, commit, finish transaction
 BOOT_OVERHEAD_S: Final[int] = 15  # = clipcart_worker.cloud.constants.BOOT_OVERHEAD_S
-LOAD_S_ESTIMATE: Final[int] = 180  # weights from the Volume + text/VAE encode, before step 1 (estimate)
+LOAD_S_ESTIMATE: Final[int] = 91  # boot + weights from the Volume + encode + save: 359 s - 400 x 0.671 s (measured)
 
 RESOLUTIONS: Final[tuple[int, ...]] = (64, 512, 768, 1024)  # 64 is for the tiny CPU pipeline in tests
 RANKS: Final[tuple[int, ...]] = (2, 4, 8, 16, 32)
@@ -42,15 +43,17 @@ RANKS: Final[tuple[int, ...]] = (2, 4, 8, 16, 32)
 PresetName = Literal["quick", "standard"]
 PRESET_NAMES: Final[tuple[str, ...]] = ("quick", "standard")
 
-# s_per_step: A10 estimate (bf16, gradient checkpointing, batch 1). Re-measured at runbook step 6.
+# s_per_step (A10, bf16, gradient checkpointing, batch 1): quick measured 0.671 (peak VRAM 5455 MB). standard stays
+# at the 1.8 estimate: scaling quick by pixel count (1024/768)^2 projects ~1.2 s/step (~1050 s in all), so 1.8 is
+# kept as a safe upper guess until a standard run is measured.
 # soft_deadline_s is a hard stop (TIMEOUT/soft_deadline, never retried). standard = 2000 s on purpose, not 2200 s:
 # its reserve ($0.827) leaves ~$0.17 of DAILY_BUDGET_USD 1.00 for images, 2200 s would leave ~$0.09. 800 steps fit
-# at up to ~2.27 s/step. Raise it here AND in lora-presets.json if the real run is slower than ~2.0 s/step
-# (docs/02-system-design.md section 5, "Training deadline").
+# at up to ~2.39 s/step ((2000 - 91) / 800). Raise it here AND in lora-presets.json if the real run is slower than
+# ~2.0 s/step (docs/02-system-design.md section 5, "Training deadline").
 PRESETS: Final[dict[str, dict[str, Any]]] = {
     "quick": {
         "steps": 400, "resolution": 768, "rank": 8, "alpha": 8, "learning_rate": 1e-4, "warmup_steps": 40,
-        "soft_deadline_s": 1200, "s_per_step": 1.0,
+        "soft_deadline_s": 1200, "s_per_step": 0.671,
     },
     "standard": {
         "steps": 800, "resolution": 1024, "rank": 16, "alpha": 16, "learning_rate": 1e-4, "warmup_steps": 80,

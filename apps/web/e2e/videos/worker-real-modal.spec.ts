@@ -17,6 +17,7 @@ import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from 
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "../support/cleanup";
 import { addReferencePhoto, userIdByEmail } from "../support/seed";
 import { cleanupVidUsers, createVideo, jobOf, seedImage, vdb, waitForVideo, type VidUser } from "../support/videos";
+import { RUN_ID } from "../support/run-id";
 
 const RM_LIKE = `e2e-rm-%@${TEST_EMAIL_DOMAIN}`;
 const emails: string[] = [];
@@ -31,7 +32,7 @@ test.afterAll(async () => {
 });
 
 async function newRmUser(playwright: PlaywrightWorkerArgs["playwright"], baseURL: string): Promise<VidUser> {
-  const email = `e2e-rm-${Date.now()}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+  const email = `e2e-rm-${RUN_ID}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
   emails.push(email);
   const ctx = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL } });
   contexts.push(ctx);

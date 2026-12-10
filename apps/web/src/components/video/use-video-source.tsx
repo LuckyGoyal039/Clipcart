@@ -55,8 +55,12 @@ export function VideoSourceLoader(props: LoaderProps) {
   return props.source.kind === "generation_image" ? <FromGeneration {...props} source={props.source} /> : <FromPhoto {...props} source={props.source} />;
 }
 
+/** 404 = not yours or gone (the API never says which): a plain notice, not a retryable load error. */
+const isNotFound = (e: unknown) => e instanceof ApiProblem && e.status === 404;
+
 function FromGeneration({ source, notice, render }: LoaderProps & { source: Extract<QuerySource, { kind: "generation_image" }> }) {
   const { data, error, reload } = useApi<Generation>(`/api/v1/generations/${source.generationId}`);
+  if (isNotFound(error)) return notice("This image does not exist (any more).");
   if (error) return <LoadError error={error} onRetry={reload} />;
   const img = data?.images.find((x) => x.id === source.imageId);
   if (data && !img) return notice("This image does not exist (any more).");
@@ -70,6 +74,7 @@ function FromGeneration({ source, notice, render }: LoaderProps & { source: Extr
 
 function FromPhoto({ source, notice, photoNotReady, render }: LoaderProps & { source: Extract<QuerySource, { kind: "character_photo" }> }) {
   const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${source.characterId}/photos`);
+  if (isNotFound(error)) return notice("This photo does not exist (any more).");
   if (error) return <LoadError error={error} onRetry={reload} />;
   const photo = data?.data.find((p) => p.id === source.photoId);
   if (data && !photo) return notice("This photo does not exist (any more).");
