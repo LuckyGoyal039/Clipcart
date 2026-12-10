@@ -37,8 +37,8 @@ def test_body_is_exactly_spawned_and_reason_and_a_waiting_training_spawns():
     e = TrainEnv()
     e.train.add()
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert status == 202 and body == {"spawned": False, "reason": "no_runnable"}
-    assert set(body) == {"spawned", "reason"}
+    assert status == 202 and body == {"spawned": False, "reason": "no_runnable", "pools": {"gpu": "no_runnable"}}
+    assert set(body) == {"spawned", "reason", "pools"}  # cloud-first: per-pool reasons; training only logged
     assert e.train_spawn.calls == 1 and e.spawn.calls == 0
     assert e.train.closed == 1
 
@@ -48,7 +48,7 @@ def test_both_spawn_when_both_queues_have_work():
     e.db.add_job()
     e.train.add()
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert (status, body) == (202, {"spawned": True, "reason": "ok"})
+    assert (status, body) == (202, {"spawned": True, "reason": "ok", "pools": {"gpu": "ok"}})
     assert e.spawn.calls == 1 and e.train_spawn.calls == 1
 
 
@@ -76,12 +76,12 @@ def test_db_error_and_open_breaker_spawn_nothing():
     e = TrainEnv(train_db_error=OSError("down"))
     e.db.add_job()
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert (status, body) == (202, {"spawned": True, "reason": "ok"})  # the generate side is unchanged
+    assert (status, body) == (202, {"spawned": True, "reason": "ok", "pools": {"gpu": "ok"}})  # the generate side is unchanged
     assert e.train_spawn.calls == 0
     assert check_and_spawn_train(e.wake_deps(), "t") == (False, "db_error")
     e2 = TrainEnv()
     e2.train.add()
-    Breaker(e2.store, e2.clock).open("load_failed", 60)
+    Breaker(e2.store, e2.clock).for_pool("train").open("load_failed", 60)
     assert check_and_spawn_train(e2.wake_deps(), "t") == (False, "breaker_open")
     assert e2.train_spawn.calls == 0
 
@@ -90,7 +90,7 @@ def test_spawn_failure_still_answers_202_and_unauthorized_never_checks():
     e = TrainEnv(train_spawn_fail=RuntimeError("modal down"))
     e.train.add()
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert status == 202 and body == {"spawned": False, "reason": "no_runnable"}
+    assert status == 202 and body == {"spawned": False, "reason": "no_runnable", "pools": {"gpu": "no_runnable"}}
     e2 = TrainEnv()
     e2.train.add()
     status, _, _ = call(wake.asgi_app(e2.wake_deps), headers=auth(TOKEN + "x"))
@@ -101,5 +101,5 @@ def test_without_train_deps_the_wake_is_todays_wake():
     e = Env()
     e.db.add_job()
     status, body, _ = call(wake.asgi_app(e.wake_deps), headers=auth())
-    assert (status, body) == (202, {"spawned": True, "reason": "ok"})
+    assert (status, body) == (202, {"spawned": True, "reason": "ok", "pools": {"gpu": "ok"}})
     assert check_and_spawn_train(e.wake_deps(), "t") == (False, "not_configured")

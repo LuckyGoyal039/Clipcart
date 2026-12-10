@@ -24,13 +24,17 @@ from typing import Any
 from clipcart_local.db import LostLock
 
 from clipcart_worker.cloud import costs
-from clipcart_worker.cloud.constants import GPU, LEDGER_KIND, PIPELINE
+from clipcart_worker.cloud.constants import GPU_POOL, PIPELINE, Pool
 from clipcart_worker.cloud.logs import emit
-from clipcart_worker.cloud.queue_sql import QueueOps, generation_id_of
+from clipcart_worker.cloud.queue_sql import QueueOps, character_id_of, generation_id_of, video_id_of
 
+# The user is the owner of the generation (generate), the character (analyze_photos) or the video (generate_video).
 INSERT_USAGE_SQL = """
 INSERT INTO usage_events (user_id, job_id, kind, gpu_type, gpu_seconds, cost_usd)
-VALUES ((SELECT user_id FROM generations WHERE id = %(gid)s::uuid), %(job)s, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
+VALUES (coalesce((SELECT user_id FROM generations WHERE id = %(gid)s::uuid),
+                 (SELECT user_id FROM characters WHERE id = %(cid)s::uuid),
+                 (SELECT user_id FROM videos WHERE id = %(vid)s::uuid)),
+        %(job)s, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
 """
 
 INSERT_OVERHEAD_SQL = """
@@ -59,14 +63,16 @@ def _key(job: dict[str, Any]) -> tuple[str, int]:
 
 class CloudRepo(QueueOps):
     def __init__(self, conn: Any, worker_id: str | None = None, schema: str = "public",
-                 clock: Callable[[], float] = time.monotonic) -> None:
-        super().__init__(conn, worker_id, schema)
+                 clock: Callable[[], float] = time.monotonic, pool: Pool = GPU_POOL,
+                 email_like: str | None = None) -> None:
+        super().__init__(conn, worker_id, schema, pool=pool, email_like=email_like)
         self.clock = clock
         self.current_job: dict[str, Any] | None = None
         self.attempt_started: float | None = None
         self.charged: set[tuple[str, int]] = set()
         self.charged_seconds = 0.0  # attempt + load seconds already in the ledger
         self.pending_load_s = 0.0  # load seconds not yet charged to an attempt
+        self.pending_remote: list[tuple[float, dict[str, Any]]] = []  # real-model GPU calls of the current attempt
         self.last_claim_empty = False
 
     # ------------------------------------------------------------------ queue
@@ -79,6 +85,43 @@ class CloudRepo(QueueOps):
             self.current_job = job
             self.attempt_started = self.clock()
         return job
+
+    def photo_repo(self) -> Any:
+        """The analyze handler's PhotoRepo on this connection; its finalize (the analyze job's "done") charges
+        the attempt in the same transaction, like finish_success does for a generate job."""
+        from clipcart_local.photos_db import PhotoRepo
+
+        outer = self
+
+        class _LedgerPhotoRepo(PhotoRepo):
+            def finalize(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+                return outer._finish(job, lambda: PhotoRepo.finalize(self, job, *args, **kwargs), lambda _r: False)
+
+        return _LedgerPhotoRepo(self.conn, self.worker_id)
+
+    def video_repo(self) -> Any:
+        """The video handler's VideoRepo on this connection; its finishes charge the attempt (and any remote GPU
+        rows) in the same transaction, like finish_success does for a generate job."""
+        from clipcart_local.videos_db import VideoRepo
+
+        outer = self
+
+        class _LedgerVideoRepo(VideoRepo):
+            def finish_success(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+                return outer._finish(job, lambda: VideoRepo.finish_success(self, job, *args, **kwargs), lambda _r: True)
+
+            def finish_failure(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+                return outer._finish(job, lambda: VideoRepo.finish_failure(self, job, *args, **kwargs),
+                                     lambda status: status == "failed")
+
+            def finish_skipped(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+                return outer._finish(job, lambda: VideoRepo.finish_skipped(self, job, *args, **kwargs), lambda _r: True)
+
+        return _LedgerVideoRepo(self.conn, self.worker_id)
+
+    def add_remote(self, seconds: float, spec: dict[str, Any]) -> None:
+        """A real-model call (another Modal app's GPU) made for the current attempt: charged with the attempt."""
+        self.pending_remote.append((float(seconds), dict(spec)))
 
     # ------------------------------------------------------------------ finish (ledger inside the transaction)
     def finish_success(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
@@ -130,19 +173,38 @@ class CloudRepo(QueueOps):
             secs = max(0.0, self.clock() - self.attempt_started)
         return secs + self.pending_load_s
 
+    def _insert_remote(self, job: dict[str, Any]) -> None:
+        """The real-model GPU calls reported for this attempt, as rows of THIS job (cleared once committed)."""
+        payload = job.get("payload")
+        for rsecs, spec in self.pending_remote:
+            self.conn.execute(
+                INSERT_USAGE_SQL,
+                {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
+                 "job": job["id"], "kind": self.pool.ledger_kind, "gpu": str(spec["gpu"]),
+                 "secs": costs.seconds_3dp(rsecs), "cost": costs.remote_cost_of(rsecs, spec)},
+            )
+
     def _insert_attempt(self, job: dict[str, Any]) -> float | None:
         if _key(job) in self.charged:
+            # Already charged: a late remote report (e.g. a call that ended after a cancel) is still billed, to its
+            # own job, and never carried into the next job's attempt.
+            self._insert_remote(job)
+            self.pending_remote = []
             return None
         secs = self._attempt_seconds(job)
+        payload = job.get("payload")
+        self._insert_remote(job)
         self.conn.execute(
             INSERT_USAGE_SQL,
-            {"gid": generation_id_of(job.get("payload")), "job": job["id"], "kind": LEDGER_KIND, "gpu": GPU,
-             "secs": costs.seconds_3dp(secs), "cost": costs.cost_of(secs)},
+            {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
+             "job": job["id"], "kind": self.pool.ledger_kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(secs),
+             "cost": costs.cost_of(secs, self.pool)},
         )
         return secs
 
     def _committed(self, job: dict[str, Any], secs: float) -> None:
         self.charged.add(_key(job))
+        self.pending_remote = []
         self.charged_seconds += secs
         self.pending_load_s = 0.0
         cur = self.current_job
@@ -162,7 +224,8 @@ class CloudRepo(QueueOps):
             self._committed(job, secs)
 
     def _set_job_cost(self, job: dict[str, Any]) -> None:
-        params = {"job": job["id"], "gid": generation_id_of(job.get("payload")), "gpu": GPU, "pipeline": PIPELINE}
+        params = {"job": job["id"], "gid": generation_id_of(job.get("payload")), "gpu": self.pool.label,
+                  "pipeline": PIPELINE}
         if params["gid"] is not None:
             self.conn.execute(SET_GENERATION_COST_SQL, params)
         self.conn.execute(SET_JOB_RESULT_COST_SQL, params)
@@ -171,8 +234,9 @@ class CloudRepo(QueueOps):
         """One row with job_id NULL and user_id NULL (counts toward the global daily budget only)."""
         if seconds <= 0:
             return Decimal(0)
-        cost = costs.cost_of(seconds)
+        cost = costs.cost_of(seconds, self.pool)
         self.conn.execute(
-            INSERT_OVERHEAD_SQL, {"kind": LEDGER_KIND, "gpu": GPU, "secs": costs.seconds_3dp(seconds), "cost": cost}
+            INSERT_OVERHEAD_SQL,
+            {"kind": self.pool.ledger_kind, "gpu": self.pool.label, "secs": costs.seconds_3dp(seconds), "cost": cost},
         )
         return cost

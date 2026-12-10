@@ -1,6 +1,7 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { Me } from "@/lib/api-types";
 import { usageEvents } from "@/db/schema";
+import { getCapacity } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { authed, json } from "@/server/http";
@@ -13,7 +14,7 @@ export const GET = authed(async ({ user }) => {
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
 
-  const [images, [cost], loraTrainings] = await Promise.all([
+  const [images, [cost], loraTrainings, capacity] = await Promise.all([
     // Same helper as the create route's daily cap: sum(numImages), not a count of generations.
     imagesUsedToday(db, user.id),
     db
@@ -22,6 +23,7 @@ export const GET = authed(async ({ user }) => {
       .where(and(eq(usageEvents.userId, user.id), gte(usageEvents.createdAt, startOfDay))),
     // Same count as the training POST's daily limit (jobs, so it survives character deletion).
     trainingsToday(db, user.id),
+    getCapacity(),
   ]);
 
   const body: Me = {
@@ -38,6 +40,7 @@ export const GET = authed(async ({ user }) => {
       characters: MAX_CHARACTERS_PER_USER,
       queuedJobs: MAX_ACTIVE_GENERATIONS,
     },
+    capacity,
     features: { loraTraining: e.LORA_ENABLED },
   };
   return json(body);

@@ -180,7 +180,11 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   const expiry = queue.indexOf("await expireOverdueVideosForUser(userId, requestId);");
   expect(expiry).toBeGreaterThan(-1);
   expect(expiry).toBeLessThan(queue.indexOf("activeVideos(tx"));
-  // no global budget gate for videos (owner decision): the comment that a paid plug-in must add one is there
+  // cloud-first: videos run on the Modal media pool, so the shared create steps (animate AND talking) apply the
+  // cloud gate (pause, daily + monthly budget) with a per-video reserve, after the caps, through the shared capacity
+  // rule (no hand-rolled usage sums), and wake the worker after the enqueue
   expect(list + queue + talking).not.toContain("usageEvents");
-  expect(queue).toContain("A paid or cloud video plug-in MUST add");
+  expect(queue).toContain("await assertCapacity(tx, new Date(), videoReserveUsd(e)");
+  expect(queue.indexOf("assertCapacity(tx")).toBeGreaterThan(queue.indexOf("activeVideos(tx"));
+  expect(queue).toContain('scheduleQueueWake("video", created.video.id, requestId);');
 });

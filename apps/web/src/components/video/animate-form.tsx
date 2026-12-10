@@ -46,6 +46,8 @@ export type AnimateFormProps = {
   busy?: boolean;
   /** A message from the API (problem detail), shown above the button. */
   error?: string | null;
+  /** Why nothing can be animated right now (e.g. the cloud budget is used up): the button stays off and this shows. */
+  blockedReason?: string | null;
   className?: string;
 };
 
@@ -64,6 +66,7 @@ export function AnimateForm({
   endFrame: candidates = EMPTY_CANDIDATES,
   busy = false,
   error,
+  blockedReason,
   className,
 }: AnimateFormProps) {
   const [prompt, setPrompt] = useState(defaults?.prompt ?? "");
@@ -88,7 +91,7 @@ export function AnimateForm({
   const len = cpLen(prompt);
   const tooLong = len > VIDEO_PROMPT_MAX;
   const blank = prompt.trim().length === 0;
-  const disabled = blank || tooLong;
+  const disabled = blank || tooLong || Boolean(blockedReason);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -148,6 +151,11 @@ export function AnimateForm({
         <Field label="Aspect">
           <SegmentedControl label="Aspect" options={aspects} value={aspect} onValueChange={setAspect} testId="animate-aspect" />
         </Field>
+        {blockedReason && (
+          <Alert tone="warn" testId="animate-blocked">
+            {blockedReason}
+          </Alert>
+        )}
         {error && (
           <Alert tone="bad" testId="animate-error">
             {error}

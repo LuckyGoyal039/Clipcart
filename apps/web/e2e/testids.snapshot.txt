@@ -12,6 +12,7 @@ account-email
 advanced-toggle
 animate-aspect
 animate-aspect-*
+animate-blocked
 animate-camera-hint
 animate-duration
 animate-duration-*

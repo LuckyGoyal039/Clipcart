@@ -13,8 +13,8 @@ from clipcart_core.timing import Deadline, SoftDeadline, StageTimer
 
 
 def test_rates_are_the_dated_values():
-    assert pricing.RATES_DATE == "2026-12-07"
-    assert pricing.GPU_USD_S == {"A10": Decimal("0.000275")}
+    assert pricing.RATES_DATE == "2026-12-09"
+    assert pricing.GPU_USD_S == {"A10": Decimal("0.000275"), "L4": Decimal("0.000206")}
     assert pricing.CORE_USD_S == Decimal("0.0000131")
     assert pricing.GIB_USD_S == Decimal("0.00000222")
 

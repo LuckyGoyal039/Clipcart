@@ -42,9 +42,16 @@ export function photoBadgeKey(p: Pick<Photo, "status" | "analysisError" | "rejec
 }
 
 /** The badge's tooltip (an e2e contract for rejections: the reason's fix). */
+/** Why a check failed, by the code the worker or the web wrote (analysis.error). */
+const CHECK_FAILED_TEXT: Record<string, string> = {
+  TIMEOUT: "No photo checker picked this up within 30 minutes. Press Re-check to try again.",
+  BUDGET_EXHAUSTED: "The cloud GPU budget was used up, so the check did not run. Press Re-check once it resets.",
+  SERVICE_PAUSED: "Photo checks are paused by the site owner. Press Re-check later.",
+};
+
 export function photoBadgeTitle(p: Pick<Photo, "status" | "analysisError" | "rejectReason">): string {
   const k = photoBadgeKey(p);
-  if (k === "check_failed") return "The face check failed. Press Re-check to try again.";
+  if (k === "check_failed") return CHECK_FAILED_TEXT[p.analysisError ?? ""] ?? "The face check failed. Press Re-check to try again.";
   if (k === "queued") return "Waiting for the face check";
   if (k === "checking") return "The face check is running";
   if (k === "ok") return "One clear face of this person";

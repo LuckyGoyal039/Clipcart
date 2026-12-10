@@ -10,7 +10,7 @@ import { VideosOffNotice, useVideosEnabled } from "@/components/video/video-feat
 import { useApi } from "@/hooks/use-api";
 import { useEndFrameCandidates } from "@/hooks/use-end-frame-candidates";
 import { api, ApiProblem } from "@/lib/api";
-import type { Generation, Photo } from "@/lib/api-types";
+import type { Generation, Me, Photo } from "@/lib/api-types";
 import { DEFAULT_VIDEO_CAPABILITIES, type VideoCapabilities } from "@/lib/video-capabilities";
 import { DEFAULT_PHOTO_PROMPT, VIDEO_PROMPT_MAX } from "@/lib/video-schemas";
 import type { Video } from "@/lib/video-types";
@@ -111,6 +111,10 @@ function Form({ body, preview, prompt, characterId }: { body: Record<string, str
   const [idemKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The cloud gate (owner's pause, budget used up, cloud GPU unavailable): Animate is off with the reason BEFORE
+  // the form is filled, the same rule as POST /videos. A failed /me does not block (the API enforces it anyway).
+  const { data: me } = useApi<Me>("/api/v1/me");
+  const blockedReason = me?.capacity && me.capacity.state !== "ok" ? me.capacity.message : null;
   // What the video engine can make (V3). Read here and passed down as a prop, never part of the form's key: a late
   // answer must not remount the form and wipe a typed prompt. A failed fetch falls back to the default set (the API
   // still checks, and the worker is the last word).
@@ -153,6 +157,7 @@ function Form({ body, preview, prompt, characterId }: { body: Record<string, str
       endFrame={candidates}
       busy={busy}
       error={error}
+      blockedReason={blockedReason}
     />
   );
 }

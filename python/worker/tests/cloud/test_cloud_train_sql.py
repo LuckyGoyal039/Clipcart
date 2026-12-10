@@ -58,8 +58,10 @@ def test_generate_queue_sql_never_sees_trainings():
     # the laptop claims only the types it was given (generate, analyze_photos), never train_lora
     assert "type = ANY(%(types)s)" in db.CLAIM_SQL and "train_lora" not in db.JOB_TYPES
     assert list(QueueOps(None).types) == ["generate"]  # the Modal generate worker claims generate jobs only
-    for sql in (queue_sql.RUNNABLE_SQL, queue_sql.NEXT_DUE_SQL, queue_sql.FAIL_OVERDUE_JOBS_SQL):
-        assert "type = 'generate'" in sql
+    for sql in (queue_sql.RUNNABLE_SQL, queue_sql.NEXT_DUE_SQL):  # scoped by the pool's types (never train_lora)
+        assert "type = ANY(%(types)s)" in sql
+    assert all("train_lora" not in p.types for p in c.POOLS)
+    assert "type = 'generate'" in queue_sql.FAIL_OVERDUE_JOBS_SQL
     assert t.train_worker_id({"MODAL_TASK_ID": "ta-1"}).startswith("modal-train:ta-1:")
     assert not t.train_worker_id({}).startswith(c.WORKER_PREFIX)
 

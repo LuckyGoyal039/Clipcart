@@ -64,7 +64,7 @@ def test_wait_returns_value_and_cancel_terminates_containers() -> None:
 def test_lookup_translation(monkeypatch: pytest.MonkeyPatch, raised: Exception, reason: str) -> None:
     class Cls:
         @staticmethod
-        def from_name(app: str, name: str) -> Any:
+        def from_name(app: str, name: str, environment_name: str | None = None) -> Any:
             assert (app, name) == (calls.APP_NAME, "LtxVideo")
             raise raised
 
@@ -106,3 +106,24 @@ def test_app_constants_match_the_modal_app_file() -> None:
     from clipcart_core.video.ltx_modal import CLS_NAME
 
     assert CLS_NAME in classes
+
+
+def test_inside_the_cloud_worker_the_lookup_uses_its_own_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """cloud-first: run_media (CLIPCART_MODAL_ENV baked in at deploy) calls the real-models app of ITS environment."""
+    seen: dict[str, Any] = {}
+
+    class Cls:
+        @staticmethod
+        def from_name(app: str, name: str, environment_name: str | None = None) -> Any:
+            seen["env"] = environment_name
+            raise modal.exception.NotFoundError("x")
+
+    monkeypatch.setattr(modal, "Cls", Cls)
+    monkeypatch.setenv("CLIPCART_MODAL_ENV", "dev")
+    with pytest.raises(calls.RemoteUnavailable):
+        ModalBackend("LtxVideo").check()
+    assert seen["env"] == "dev"
+    monkeypatch.delenv("CLIPCART_MODAL_ENV")
+    with pytest.raises(calls.RemoteUnavailable):
+        ModalBackend("LtxVideo").check()
+    assert seen["env"] is None

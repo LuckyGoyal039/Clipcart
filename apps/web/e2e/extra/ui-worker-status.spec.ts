@@ -8,11 +8,11 @@ import { PAGE_LOAD, newUser } from "./ui-support";
 
 const CASES = [
   { state: "online", mode: "local", label: "GPU worker online" },
-  { state: "busy", mode: "local", label: "GPU worker busy" },
-  { state: "starting", mode: "local", label: "Starting up" },
+  { state: "busy", mode: "local", label: "Cloud GPU busy" },
+  { state: "starting", mode: "local", label: "Cloud GPU starting" },
   { state: "paused", mode: "local", label: "Paused" },
   { state: "offline", mode: "local", label: "GPU worker offline" },
-  { state: "on_demand", mode: "modal", label: "On demand" },
+  { state: "on_demand", mode: "modal", label: "Cloud GPU on demand" },
 ] as const;
 
 let U: Awaited<ReturnType<typeof newUser>>;
@@ -60,7 +60,7 @@ test("phone width (390px): the badge shows as a dot with an accessible label, an
   const dot = page.getByTestId("worker-status-mobile");
   await expect(dot).toBeVisible({ timeout: PAGE_LOAD });
   await expect(dot).toHaveAttribute("data-state", "busy");
-  await expect(page.getByRole("status", { name: "GPU worker busy" })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Cloud GPU busy" })).toBeVisible();
   // the label is for screen readers only at this width: the badge stays small
   const box = await dot.boundingBox();
   expect(box!.width).toBeLessThan(40);

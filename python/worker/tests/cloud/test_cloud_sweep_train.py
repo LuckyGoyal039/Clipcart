@@ -79,7 +79,7 @@ def test_train_steps_run_and_report_under_their_own_key(tmp_path):
     assert repo.calls[:3] == ["reset", f"overdue:{c.TRAIN_QUEUE_TIMEOUT_MIN}", "orphans"]
     assert t["spawned"] is True and t["reason"] == "ok" and spawn.calls == 1
     # the generate part is exactly as before
-    assert out["errors"] == {} and out["reason"] == "no_runnable" and e.spawn.calls == 0
+    assert out["errors"] == {} and out["spawned"] == {"gpu": "no_runnable"} and e.spawn.calls == 0
 
 
 def test_without_train_deps_the_output_has_no_train_key():

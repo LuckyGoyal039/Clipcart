@@ -31,7 +31,8 @@ REQ = PYTHON_DIR / "worker" / "requirements.modal.txt"
 
 LIGHT_MODULES = ("constants", "settings", "logs", "queue_sql", "breaker", "spawn_policy", "wake", "sweep", "train_sql",
                  "lora_gc")
-GPU_MODULES = ("drain", "ledger_repo", "costs", "caching_storage", "train")
+GPU_MODULES = ("drain", "ledger_repo", "costs", "caching_storage", "housekeep", "train")
+LAPTOP_ONLY = ("ops.py",)  # operator CLI: runs on the laptop, talks to Modal; never imported by a container
 BLOCKED = ("PIL", "torch", "numpy", "structlog", "boto3", "botocore", "clipcart_core", "cv2", "diffusers",
            "onnxruntime", "insightface", "clipcart_local.worker", "clipcart_local.storage", "clipcart_local.config",
            "clipcart_local.progress")
@@ -114,34 +115,46 @@ def test_module_level_imports_are_only_modal_gate_and_constants():
             mods |= {a.name for a in n.names}
         elif isinstance(n, ast.ImportFrom):
             mods |= {f"{n.module}.{a.name}" for a in n.names}
-    assert mods == {"__future__.annotations", "modal", "clipcart_worker.gate", "clipcart_worker.cloud.constants"}
+    assert mods == {"__future__.annotations", "os", "modal", "clipcart_worker.gate", "clipcart_worker.cloud.constants"}
 
 
 def test_function_kwargs_come_from_the_constants():
     fns = _functions()
-    rw, wk, sw = (_app_function_kwargs(fns[n]) for n in ("run_worker", "wake", "sweep"))
-    assert rw["image"] == "gpu_image" and rw["gpu"] == "c.GPU"
-    assert rw["max_containers"] == "c.RUN_WORKER_MAX_CONTAINERS" and c.RUN_WORKER_MAX_CONTAINERS == 1
-    assert rw["timeout"] == "c.RUN_WORKER_TIMEOUT_S" and rw["scaledown_window"] == "c.SCALEDOWN_WINDOW_S"
+    rg, ra, wk, sw, hk = (_app_function_kwargs(fns[n]) for n in ("run_gpu", "run_analyze", "wake", "sweep", "housekeep"))
+    assert rg["image"] == "gpu_image" and rg["gpu"] == "c.GPU" and c.GPU == "L4"
+    assert rg["max_containers"] == "c.RUN_WORKER_MAX_CONTAINERS" and c.RUN_WORKER_MAX_CONTAINERS == 1
+    assert rg["timeout"] == "c.RUN_WORKER_TIMEOUT_S" and rg["scaledown_window"] == "c.SCALEDOWN_WINDOW_S"
     # the timeout covers a 4-image job (numImages 1-4) claimed just before the drain stops claiming
     assert c.RUN_WORKER_TIMEOUT_S >= c.DRAIN_STOP_S + c.JOB_MAX_S + 60 and c.MAX_IMAGES == 4
-    assert rw["cpu"] == "(c.CPU_REQUEST, c.CPU_LIMIT)" and rw["memory"] == "c.MEMORY_MIB" and rw["retries"] == "c.RETRIES"
-    assert rw["volumes"] == "{c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras}"
-    assert "CLIPCART_MODELS_DIR" in rw["env"] and "c.CONTAINER_ENV" in rw["env"]
+    assert rg["cpu"] == "(c.CPU_REQUEST, c.CPU_LIMIT)" and rg["memory"] == "c.MEMORY_MIB" and rg["retries"] == "c.RETRIES"
+    assert rg["volumes"] == "{c.WEIGHTS_MOUNT: weights, c.LORA_MOUNT: loras}"
+    assert ra["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
+    for kw in (rg, ra):
+        assert "CLIPCART_MODELS_DIR" in kw["env"] and "c.CONTAINER_ENV" in kw["env"] and "BAKED_ENV" in kw["env"]
+    # the photo checker never takes a GPU
+    assert "gpu" not in ra and ra["cpu"] == "c.ANALYZE_CPU" and ra["timeout"] == "c.ANALYZE_TIMEOUT_S"
+    assert ra["max_containers"] == "c.RUN_WORKER_MAX_CONTAINERS" and ra["scaledown_window"] == "c.ANALYZE_SCALEDOWN_S"
     for kw in (wk, sw):
         assert kw["image"] == "light_image" and "gpu" not in kw and kw["max_containers"] == "1"
-        assert kw["cpu"] == "c.LIGHT_CPU" and kw["memory"] == "c.LIGHT_MEMORY_MIB" and kw["retries"] == "c.RETRIES"
-    for kw in (rw, wk, sw):
-        assert kw["secrets"] == "[secret]"
+        assert kw["cpu"] == "c.LIGHT_CPU" and kw["memory"] == "c.LIGHT_MEMORY_MIB"
+    assert sw["retries"] == "c.RETRIES" and "retries" not in wk  # Modal web functions take no retries
+    assert "gpu" not in hk and hk["schedule"] == "modal.Cron(c.HOUSEKEEP_CRON)"
+    for kw in (rg, ra, wk, sw, hk):
+        assert kw["secrets"] == "[secret]" and "BAKED_ENV" in kw["env"]
     assert sw["volumes"] == "{c.LORA_MOUNT: loras}" and "volumes" not in wk  # sweep GCs LoRA files; wake never
-    assert sw["schedule"] == "modal.Period(minutes=c.SWEEP_PERIOD_MIN)" and sw["timeout"] == "c.SWEEP_TIMEOUT_S"
+    assert sw["schedule"] == "modal.Period(minutes=SWEEP_PERIOD_MIN)" and sw["timeout"] == "c.SWEEP_TIMEOUT_S"
+    assert c.SWEEP_PERIOD_MIN_BY_ENV == {"main": 30, "dev": 120}
     assert wk["timeout"] == "c.WAKE_TIMEOUT_S"
     decs = [ast.unparse(d) for d in fns["wake"].decorator_list]
-    assert "modal.concurrent(max_inputs=c.WAKE_MAX_INPUTS)" in decs and "modal.asgi_app(label=c.WAKE_LABEL)" in decs
+    assert "modal.concurrent(max_inputs=c.WAKE_MAX_INPUTS)" in decs
+    assert "modal.asgi_app(label=c.WAKE_LABEL, requires_proxy_auth=WAKE_PROXY_AUTH)" in decs
     images = {ast.unparse(t): ast.unparse(n.value) for n in _tree().body if isinstance(n, ast.Assign) for t in n.targets}
     assert "c.GPU_EXTRA_PINS" in images["gpu_image"] and "c.REQUIREMENTS_PATH" in images["gpu_image"]
     assert "c.LIGHT_PINS" in images["light_image"] and "clipcart_core" not in images["light_image"]
     assert "c.LOCAL_PKG_DIR" in images["gpu_image"] and "c.LOCAL_PKG_DIR" in images["light_image"]
+    # fetch_weights is the only function without the Secret: it downloads public weights, never touches the DB
+    fw = _app_function_kwargs(fns["fetch_weights"])
+    assert "secrets" not in fw and "gpu" not in fw and fw["volumes"] == "{c.WEIGHTS_MOUNT: weights}"
 
 
 def test_train_worker_shape():
@@ -163,12 +176,14 @@ def test_train_worker_shape():
 
 def test_named_objects_and_forbidden_calls():
     src = CLOUD_APP.read_text(encoding="utf-8")
-    assert "modal.Volume.from_name(c.VOLUME_NAME, create_if_missing=False)" in src
+    assert ("modal.Volume.from_name(c.VOLUME_NAME, environment_name=c.WEIGHTS_ENVIRONMENT, create_if_missing=False)"
+            in src)
     assert "modal.Volume.from_name(c.LORA_VOLUME_NAME, create_if_missing=False)" in src
     assert "modal.Dict.from_name(c.STATE_DICT, create_if_missing=True)" in src
     assert src.count("create_if_missing=True") == 1  # only the free Dict
     assert "modal.Secret.from_name(c.SECRET_NAME)" in src
-    for bad in ("min_containers", ".deploy(", ".remote(", ".run(", "app.run", "enable_output", ".lookup(", ".hydrate("):
+    for bad in ("min_containers", "buffer_containers", ".deploy(", ".remote(", ".run(", "app.run", "enable_output",
+                ".lookup(", ".hydrate("):
         assert bad not in src, bad
 
 
@@ -176,7 +191,10 @@ def test_function_bodies_import_only_cloud_modules():
     for name, fn in _functions().items():
         for node in ast.walk(fn):
             if isinstance(node, ast.ImportFrom):
-                assert node.module == "clipcart_worker.cloud" or (name == "_stop_fetching_inputs"), (name, node.module)
+                ok = (node.module in ("clipcart_worker.cloud", "clipcart_worker.cloud.constants")
+                      or name == "_stop_fetching_inputs"
+                      or (name == "fetch_weights" and node.module in ("pathlib", "clipcart_core")))
+                assert ok, (name, node.module)
             elif isinstance(node, ast.Import):
                 assert name == "_stop_fetching_inputs" and [a.name for a in node.names] == ["modal.experimental"]
 
@@ -188,11 +206,21 @@ def test_m0_modal_app_is_untouched_by_m3():
 
 # --------------------------------------------------------------------------- (c) no dotenv
 def test_no_dotenv_text_in_the_cloud_code():
-    for p in [CLOUD_APP, *CLOUD_DIR.rglob("*.py")]:
+    container_files = [p for p in CLOUD_DIR.rglob("*.py") if p.name not in LAPTOP_ONLY]
+    for p in [CLOUD_APP, *container_files]:
         text = p.read_text(encoding="utf-8")
         assert "dotenv" not in text and ".env.local" not in text, p
     assert not re.search(r"^\s*import\s+modal|^\s*from\s+modal", "\n".join(
-        p.read_text(encoding="utf-8") for p in CLOUD_DIR.rglob("*.py")), re.M), "no modal import inside cloud/"
+        p.read_text(encoding="utf-8") for p in container_files), re.M), "no modal import inside cloud/"
+
+
+def test_ops_secret_reads_only_the_keys_it_needs():
+    """ops.py reads the env file through the repo loader and keeps ONLY the Secret's keys (never DATABASE_URL_PROD)."""
+    from clipcart_worker.cloud import ops
+
+    assert "DATABASE_URL_PROD" not in ops.SECRET_KEYS_FROM_FILE + ops.OPTIONAL_KEYS
+    assert set(ops.SECRET_KEYS_FROM_FILE) == {"DATABASE_URL", "S3_ENDPOINT", "S3_REGION", "S3_ACCESS_KEY_ID",
+                                              "S3_SECRET_ACCESS_KEY", "S3_BUCKET"}
 
 
 # --------------------------------------------------------------------------- (d) closures

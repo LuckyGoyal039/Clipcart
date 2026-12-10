@@ -200,10 +200,14 @@ paths:
   /api/v1/worker-status:
     get:
       tags: [system]
-      summary: Is a GPU worker running? (the app shell badge polls this every 60 s)
+      summary: The cloud GPU badge (the app shell polls this every 60 s)
       description: |
-        Local mode: from worker_heartbeats rows of local workers that run generate jobs, seen in the last 120 s
-        (memoized 15 s per server). Modal mode: always on_demand. Any database error reads as offline.
+        Modal mode (the default): the capacity gate first (`paused_owner`, `unavailable`, `paused_budget`, the
+        same rules as `Me.capacity`), then the freshest heartbeat of a Modal GPU container seen in the last 120 s
+        (`starting`, `busy`, `warm`); with none, `on_demand` (a cloud GPU starts when an image is queued, about
+        1-2 minutes). Memoized 15 s per server; a database error reads as on_demand.
+        Local mode (being retired): from worker_heartbeats rows of local workers that run generate jobs
+        (`online`, `busy`, `starting`, `paused`, `offline`).
       responses:
         '200':
           description: OK (Cache-Control private, max-age=15)
@@ -742,8 +746,10 @@ paths:
         never refused). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again, active cap (`USER_QUEUE_LIMIT`: 2 videos queued or running), daily cap
         (`USER_DAILY_LIMIT`: 10 queued, running or succeeded videos per UTC day; failed and canceled ones do not
-        count). There is no global budget check for videos: the local placeholder costs nothing (a paid or cloud
-        engine must add one). The video and its job are inserted; the local worker picks the job up.
+        count), then the cloud gate with a reserve: today's and this month's spend plus `VIDEO_RESERVE_USD`
+        (default 0.10) must stay under the budgets (`GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`), and the
+        owner must not have paused the service (503 `SERVICE_PAUSED`). The video and its job are inserted and the
+        Modal cloud worker is woken (media pool); a video still queued after 60 s is woken again on a poll.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -774,7 +780,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/LimitReached' }
         '503':
-          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`).
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1043,12 +1049,16 @@ components:
     LimitReached:
       description: |
         A cost guard stopped the request: `USER_DAILY_LIMIT`, `USER_QUEUE_LIMIT`,
-        `GLOBAL_DAILY_BUDGET`, `CHARACTER_LIMIT`, `USER_DAILY_LORA_LIMIT`. Includes `Retry-After` when known.
+        `GLOBAL_DAILY_BUDGET`, `GLOBAL_MONTHLY_BUDGET`, `CHARACTER_LIMIT`, `USER_DAILY_LORA_LIMIT`. Includes
+        `Retry-After` when known.
+        The two GLOBAL_* codes are the cloud budget (every user's spend together): today's resets at 00:00 UTC,
+        this month's on the 1st at 00:00 UTC; both carry `resetsAt` (ISO time) and match `Me.capacity`.
         `USER_DAILY_LORA_LIMIT` is 2 LoRA trainings per UTC day per user (every training started today counts,
         whatever happened to it, also after its character was deleted). For LoRA training `USER_QUEUE_LIMIT`
-        means the user already has one training queued or running. `GLOBAL_DAILY_BUDGET` on a training means
-        today's spend plus the worst-case reserve of every queued or running training plus this preset's
-        reserve would pass `DAILY_BUDGET_USD`.
+        means the user already has one training queued or running. `GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`
+        on a training means today's / this month's spend plus the worst-case reserve of every queued or running
+        training plus this preset's reserve would reach that budget. On a video: spend plus one video reserve per
+        video queued or running (plus this one) plus the trainings' reserves.
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
@@ -1069,7 +1079,9 @@ components:
     ServiceUnavailable:
       description: |
         Generation switched off by the kill switch (`GENERATION_DISABLED`), LoRA training not switched on in
-        this deployment (`TRAINING_DISABLED`: it needs the paid cloud GPU), or a dependency is down.
+        this deployment (`TRAINING_DISABLED`: it needs the paid cloud GPU), or the cloud worker cannot take work:
+        `SERVICE_PAUSED` with `reason` = `paused_owner` (the owner paused it; Retry-After 3600) or `unavailable`
+        (the cloud GPU failed to start; Retry-After 900). A dependency may also be down.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -1080,7 +1092,9 @@ components:
       required: [mode, state, lastSeenAt]
       properties:
         mode: { type: string, enum: [local, modal] }
-        state: { type: string, enum: [online, busy, starting, paused, offline, on_demand] }
+        state:
+          type: string
+          enum: [online, busy, starting, paused, offline, on_demand, warm, paused_budget, paused_owner, unavailable]
         lastSeenAt: { type: [string, 'null'], format: date-time }
     DeleteAccountResponse:
       type: object
@@ -1147,7 +1161,7 @@ components:
 
     Me:
       type: object
-      required: [id, name, email, generationEnabled, usageToday, limits]
+      required: [id, name, email, generationEnabled, usageToday, limits, capacity]
       properties:
         id: { type: string }
         name: { type: string }
@@ -1182,6 +1196,19 @@ components:
             loraTraining:
               type: boolean
               description: false until the paid cloud GPU is switched on (then LoRA POSTs answer 503).
+        capacity: { $ref: '#/components/schemas/Capacity' }
+
+    Capacity:
+      type: object
+      description: |
+        Can new cloud work start now? The same gate POST /generations checks (memoized 10 s here), so the UI can
+        disable Generate before the form is filled.
+      required: [state, budget, resetsAt, message]
+      properties:
+        state: { type: string, enum: [ok, paused_budget, paused_owner, unavailable] }
+        budget: { type: [string, 'null'], enum: [daily, monthly, null], description: Which budget is used up. }
+        resetsAt: { type: [string, 'null'], format: date-time, description: When a used-up budget opens again. }
+        message: { type: [string, 'null'], description: One plain sentence for the UI (null when ok). }
 
     ModelCatalog:
       type: object

@@ -28,7 +28,7 @@ from clipcart_worker.cloud.constants import (
     TRAIN_STALE_AFTER_S,
 )
 from clipcart_worker.cloud.logs import emit
-from clipcart_worker.cloud.queue_sql import SPENT_TODAY_SQL, connect_light, like_prefix
+from clipcart_worker.cloud.queue_sql import SPENT_MONTH_SQL, SPENT_TODAY_SQL, connect_light, like_prefix
 
 # ---------------------------------------------------------------------------- queue
 # The oldest runnable training whose lora is still queued, with the money the web reserved for it.
@@ -37,6 +37,8 @@ SELECT j.id AS job_id, l.id AS lora_id, l.preset,
        coalesce((l.config->>'reserveUsd')::numeric, %(fallback)s) AS reserve_usd
   FROM jobs j JOIN loras l ON l.id::text = j.payload->>'loraId'
  WHERE j.type = 'train_lora' AND j.status = 'waiting' AND j.run_after <= now() AND l.status = 'queued'
+   AND (%(email)s::text IS NULL OR EXISTS (SELECT 1 FROM "user" u
+                                            WHERE u.id = l.user_id AND u.email LIKE %(email)s::text))
  ORDER BY j.created_at
  LIMIT 1
 """
@@ -199,13 +201,17 @@ class LoraGone(Exception):
 class TrainQueue:
     """Every SQL statement of a training. `conn` is a psycopg connection (autocommit, dict rows)."""
 
-    def __init__(self, conn: Any, worker_id: str | None = None) -> None:
+    def __init__(self, conn: Any, worker_id: str | None = None, email_like: str | None = None) -> None:
         self.conn = conn
         self.worker_id = worker_id or train_worker_id()
+        # dev-only claim scope (Secret CLAIM_EMAIL_LIKE): only trainings of matching users are peeked, so only
+        # they are spawned for and claimed (the claim takes exactly the peeked job)
+        self.email_like = email_like or None
 
     # ------------------------------------------------------------------ peek / spend
     def waiting_train(self) -> WaitingTrain | None:
-        row = self.conn.execute(WAITING_TRAIN_SQL, {"fallback": TRAIN_RESERVE_FALLBACK_USD}).fetchone()
+        row = self.conn.execute(WAITING_TRAIN_SQL, {"fallback": TRAIN_RESERVE_FALLBACK_USD,
+                                                    "email": self.email_like}).fetchone()
         if not row:
             return None
         return WaitingTrain(str(row["job_id"]), str(row["lora_id"]), str(row["preset"]),
@@ -217,6 +223,10 @@ class TrainQueue:
 
     def spent_today(self) -> Decimal:
         row = self.conn.execute(SPENT_TODAY_SQL).fetchone()
+        return Decimal(str(row["usd"])) if row and row["usd"] is not None else Decimal(0)
+
+    def spent_month(self) -> Decimal:
+        row = self.conn.execute(SPENT_MONTH_SQL).fetchone()
         return Decimal(str(row["usd"])) if row and row["usd"] is not None else Decimal(0)
 
     # ------------------------------------------------------------------ one training
@@ -347,20 +357,35 @@ def _cost4(cost: Decimal) -> Decimal:
     return Decimal(cost).quantize(Decimal("0.0001"), rounding="ROUND_CEILING")
 
 
-def connect_train_queue(database_url: str, application_name: str = "clipcart-modal-light") -> TrainQueue:
-    return TrainQueue(connect_light(database_url, application_name))
+def connect_train_queue(database_url: str, application_name: str = "clipcart-modal-light",
+                        email_like: str | None = None) -> TrainQueue:
+    return TrainQueue(connect_light(database_url, application_name), email_like=email_like)
+
+
+def over_train_budget(repo: Any, settings: Any, reserve: Decimal) -> str | None:
+    """'monthly' / 'daily' when spend + this training's reserve would pass that budget, else None.
+    A repo without spent_month (an old fake) is checked against today's spend for both."""
+    today = repo.spent_today()
+    month = repo.spent_month() if hasattr(repo, "spent_month") else today
+    if month + reserve > settings.monthly_budget_usd:
+        return "monthly"
+    if today + reserve > settings.daily_budget_usd:
+        return "daily"
+    return None
 
 
 # ---------------------------------------------------------------------------- spawn check (wake + sweep)
 def check_and_spawn_train(deps: Any, source: str) -> tuple[bool, str]:
-    """Spawn train_worker once when: the breaker is closed, a training is waiting, none is running, and today's
-    spend plus that training's reserve fits DAILY_BUDGET_USD. A DB error spawns NOTHING (fails closed: a
-    training is expensive, and the 30-minute sweep tries again). Never raises.
+    """Spawn train_worker once when: the owner's kill switch is off, the breaker is closed, a training is waiting,
+    none is running, and today's AND this month's spend plus that training's reserve fit the budgets. A DB error
+    spawns NOTHING (fails closed: a training is expensive, and the sweep tries again). Never raises.
 
     `deps` needs settings, breaker, train_repo_factory and spawn_train."""
     if getattr(deps, "spawn_train", None) is None or getattr(deps, "train_repo_factory", None) is None:
         return False, "not_configured"
-    is_open, _why = deps.breaker.is_open()
+    if deps.breaker.is_paused():
+        return False, "paused"
+    is_open, _why = deps.breaker.for_pool("train").is_open()  # training's own breaker, never the GPU pool's
     if is_open:
         return False, "breaker_open"
     repo = None
@@ -371,7 +396,7 @@ def check_and_spawn_train(deps: Any, source: str) -> tuple[bool, str]:
             return False, "no_runnable"
         if repo.running_train_count() > 0:
             return False, "already_running"
-        if repo.spent_today() + nxt.reserve_usd > deps.settings.daily_budget_usd:
+        if over_train_budget(repo, deps.settings, nxt.reserve_usd) is not None:
             return False, "over_budget"
     except Exception as exc:  # noqa: BLE001 - fail closed
         emit("train_spawn_check_db_error", level="warning", source=source, error=type(exc).__name__)

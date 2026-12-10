@@ -517,7 +517,7 @@ export const usageEvents = pgTable(
     index("usage_events_user_idx").on(t.userId, t.createdAt),
     check(
       "usage_events_kind_check",
-      sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench')`,
+      sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench','generate_video','generate_talking')`,
     ),
   ],
 );

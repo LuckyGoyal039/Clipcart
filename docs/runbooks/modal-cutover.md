@@ -1,3 +1,7 @@
+> **Superseded (cloud-first, 2026-12-09):** every job now runs on Modal in both stages, with one command per
+> environment. Use [modal-environments.md](modal-environments.md). This page describes the old one-environment,
+> GPU-only cutover with a laptop fallback and is kept for history only.
+
 # Runbook: switch the GPU worker from the laptop to Modal (M3)
 
 The Modal app `clipcart-worker` (`python/worker/src/clipcart_worker/cloud_app.py`) is built and tested with
