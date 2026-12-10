@@ -24,7 +24,8 @@ export default defineConfig({
   },
   projects: [
     // The video hardening API specs (adopted from the hostile V2 round) run with the API suite.
-    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/] },
+    // V4: the hostile talking-video API round (hostile-v4/api-*) runs here too; it needs no worker.
+    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/, /hostile-v4[\/]api-.*\.spec\.ts$/] },
     // Public leaderboard (no login). Order: empty state -> seed throwaway runs -> parallel specs -> cleanup.
     // Needs a server with CLIPCART_BENCH_CACHE_SECONDS=0 (runs are seeded seconds before the checks):
     //   pnpm --filter web test:e2e:leaderboard (see the script) against a production build.
@@ -98,6 +99,19 @@ export default defineConfig({
       timeout: 180_000,
       use: { ...devices["Desktop Chrome"], channel: "msedge", viewport: { width: 1280, height: 800 } },
     },
+    // Talking videos (V4), adopted from the hostile round. talking-ui runs on CI (Chromium; needs TALKING_ENABLED=true and
+    // no worker: its one playback test skips unless CLIPCART_E2E_WORKER=1 in branded Edge on a laptop).
+    {
+      name: "talking-ui",
+      testMatch: /hostile-v4[\/]ui-.*\.spec\.ts$/,
+      timeout: 300_000,
+      expect: { timeout: 20_000 },
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+    },
+    // Laptop only: the real talking worker under attack (venv-v4, tones + audiopulse, idle priority). --workers=1.
+    { name: "talking-worker", testMatch: /hostile-v4[\/]worker-.*\.spec\.ts$/, timeout: 300_000 },
+    // Laptop only: a server started with TALKING_ENABLED unset (VIDEO_ENABLED and GENERATION_ENABLED on).
+    { name: "talking-off", testMatch: /hostile-v4[\/]off-.*\.spec\.ts$/, timeout: 180_000 },
     // Needs the GPU worker running; waits up to 12 min for the image.
     { name: "full", testMatch: /full-(flow|multi)\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Records the product demo video (needs the GPU worker). Run: pnpm --filter web demo:record

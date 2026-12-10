@@ -1,5 +1,5 @@
 /**
- * Helpers for the talking video specs (V4). Users are e2e-v4-*@test.clipcart.local; each spec records the exact
+ * Helpers for the talking video specs (V4). Users are e2e-v4-<runId>-*@test.clipcart.local; each spec records the exact
  * emails it creates and removes them in afterAll (deleteTestUsers: exact emails, never a LIKE pattern).
  *
  * Live-worker isolation: every job is PARKED right after the 202 (parkJob, shared with V2), and only
@@ -10,13 +10,14 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { expect, type APIRequestContext, type APIResponse, type PlaywrightWorkerArgs } from "@playwright/test";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "./cleanup";
+import { RUN_ID } from "./run-id";
 import { addReferencePhoto, postCharacter, userIdByEmail } from "./seed";
 import { parkJob, vdb, type ApiVideo, type VidUser } from "./videos";
 
-export const V4_EMAIL_LIKE = `e2e-v4-%@${TEST_EMAIL_DOMAIN}`;
+export const V4_EMAIL_LIKE = `e2e-v4-${RUN_ID}-%@${TEST_EMAIL_DOMAIN}`;
 let n = 0;
 export const v4Email = (tag: string) =>
-  `e2e-v4-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+  `e2e-v4-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
 
 const created: VidUser[] = [];
 const emails: string[] = [];
