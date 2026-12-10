@@ -37,7 +37,11 @@ def worst_call_usd(pool: c.Pool = c.GPU_POOL) -> Decimal:
 
 
 def worst_budget_overshoot_usd() -> Decimal:
-    return sum((worst_rate(p) * (p.job_max_s + p.scaledown_s) for p in c.POOLS), Decimal(0))
+    """How far past a budget the ledger can go: one job per pool (with its tail), one real-model call of the media
+    job at its cap, and one LoRA training that started just before the budget ran out."""
+    pools = sum((worst_rate(p) * (p.job_max_s + p.scaledown_s) for p in c.POOLS), Decimal(0))
+    remote = max((remote_call_worst_usd(s) for s in c.REMOTE_ENGINES.values()), default=Decimal(0))
+    return pools + remote + train_worst_call_usd()
 
 
 def seconds_3dp(seconds: float | Decimal) -> Decimal:
@@ -60,6 +64,21 @@ def remote_cost_of(seconds: float | Decimal, spec: dict) -> Decimal:
     return (remote_rate(spec) * seconds_3dp(seconds)).quantize(_SIX_DP, rounding=ROUND_CEILING)
 
 
+def remote_call_worst_usd(spec: dict) -> Decimal:
+    """One real-model call that runs to its cap, plus the remote container's scaledown tail."""
+    return remote_cost_of(float(spec.get("cap_s") or 0) + float(spec.get("tail_s") or 0), spec)
+
+
+def media_reserve_usd(engine: str | None) -> Decimal:
+    """What one video may still cost when the media pool claims it: the CPU job at its cap plus, for a real-model
+    engine, one remote call at its cap. The drain claims a video only while this still fits under both budgets."""
+    reserve = cost_of(c.MEDIA_JOB_MAX_S, c.MEDIA_POOL)
+    spec = c.REMOTE_ENGINES.get((engine or "").strip())
+    if spec is not None:
+        reserve += remote_call_worst_usd(spec)
+    return reserve
+
+
 def lines() -> list[str]:
     out = [f"rates checked on {pricing.RATES_DATE} (re-check with `modal billing rates` before spending)"]
     for p in c.POOLS:
@@ -69,7 +88,7 @@ def lines() -> list[str]:
             f"worst single call ({p.timeout_s}s timeout + {p.scaledown_s}s idle) {pricing.money(worst_call_usd(p))} USD"
         )
     out.append(
-        f"worst overshoot past the budget (one job per pool + idle tails): "
+        f"worst overshoot past the budget (one job per pool + idle tails + one real-model call + one training): "
         f"{pricing.money(worst_budget_overshoot_usd())} USD"
     )
     out.append(

@@ -91,7 +91,8 @@ MEDIA_SCALEDOWN_S: Final[int] = 30
 # charged to the video job as its own ledger row at this container's price, plus one scaledown tail per call
 # (an upper bound: back-to-back calls share a warm container).
 REMOTE_ENGINES: Final[dict[str, dict[str, float | str]]] = {
-    "ltx_modal": {"gpu": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60},
+    # cap_s = clipcart_core.video.ltx_modal.REMOTE_CAP_S: the longest one remote call can take (startup + timeout)
+    "ltx_modal": {"gpu": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
 }
 VIDEO_ENGINE_DEFAULT: Final[str] = "kenburns"
 REAL_MODELS_APP: Final[str] = "clipcart-real-models"
@@ -148,6 +149,7 @@ SWEEP_TIMEOUT_S: Final[int] = 120
 WAKE_TIMEOUT_S: Final[int] = 30
 WAKE_MAX_INPUTS: Final[int] = 8
 WAKE_MAX_BODY_BYTES: Final[int] = 4096
+FAIL_OPEN_EVERY_S: Final[int] = 300  # a DB error spawns each pool at most once per this many seconds
 DB_CONNECT_TIMEOUT_S: Final[int] = 5
 LIGHT_CPU: Final[float] = 0.25
 LIGHT_MEMORY_MIB: Final[int] = 256

@@ -29,6 +29,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -301,9 +302,18 @@ def _release_current(repo: Any) -> None:
         emit("release_failed", level="error", jobId=str(job.get("id")), error=type(exc).__name__)
 
 
-def _over_budget(repo: Any, settings: CloudSettings) -> str | None:
-    month = repo.spent_month() if hasattr(repo, "spent_month") else 0
-    return settings.over_budget(repo.spent_today(), month)
+def _reserve(pool: Pool, settings: CloudSettings) -> Decimal:
+    """Media jobs keep a reserve (one worst-case clip of the configured engine) under the budget at claim time."""
+    if pool.name != "media":
+        return Decimal(0)
+    from clipcart_worker.cloud import costs
+
+    return costs.media_reserve_usd(settings.video_engine)
+
+
+def _over_budget(repo: Any, settings: CloudSettings, reserve: Decimal = Decimal(0)) -> str | None:
+    month = repo.spent_month() if hasattr(repo, "spent_month") else Decimal(0)
+    return settings.over_budget(repo.spent_today(), month, reserve)
 
 
 def drain(deps: DrainDeps) -> dict[str, Any]:
@@ -342,7 +352,8 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
         if repo.runnable_count() == 0 and repo.next_due_within(pool.linger_s) is None:
             out["status"] = "empty"
             return out
-        if _over_budget(repo, settings) is not None:
+        reserve = _reserve(pool, settings)
+        if _over_budget(repo, settings, reserve) is not None:
             out["status"] = "over_budget"
             return out
 
@@ -398,7 +409,7 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
             if deps.breaker.is_paused():
                 out["stop"] = "paused"
                 break
-            if _over_budget(repo, settings) is not None:
+            if _over_budget(repo, settings, reserve) is not None:
                 out["stop"] = "over_budget"
                 break
             code = run_loop(rt, StopFlag(), once=True, sleep=deps.sleep, hooks=hooks)

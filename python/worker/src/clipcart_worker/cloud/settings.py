@@ -51,6 +51,7 @@ class CloudSettings:
     stage: str = ""  # CLIPCART_ENV: dev | prod ("" = not set)
     modal_env: str = ""  # the Modal environment this container runs in ("" off Modal)
     claim_email_like: str = ""  # CLAIM_EMAIL_LIKE (dev only): only jobs of matching users (queue_sql.SCOPE_SQL)
+    video_engine: str = ""  # CLIPCART_VIDEO_ENGINE ("" = kenburns): the media pool's engine, and its budget reserve
 
     @classmethod
     def from_environ(cls, env: Mapping[str, str] | None = None) -> CloudSettings:
@@ -62,13 +63,15 @@ class CloudSettings:
         modal_env = (env.get("CLIPCART_MODAL_ENV") or env.get("MODAL_ENVIRONMENT") or "").strip()
         return cls(**values, daily_budget_usd=_budget(env, "DAILY_BUDGET_USD", DEFAULT_DAILY_BUDGET_USD),
                    monthly_budget_usd=_budget(env, "MONTHLY_BUDGET_USD", DEFAULT_MONTHLY_BUDGET_USD), stage=stage,
-                   modal_env=modal_env, claim_email_like=(env.get("CLAIM_EMAIL_LIKE") or "").strip())
+                   modal_env=modal_env, claim_email_like=(env.get("CLAIM_EMAIL_LIKE") or "").strip(),
+                   video_engine=(env.get("CLIPCART_VIDEO_ENGINE") or "").strip())
 
-    def over_budget(self, spent_today: Decimal, spent_month: Decimal) -> str | None:
-        """'daily' / 'monthly' when that budget is used up, else None (the monthly one wins: it lasts longer)."""
-        if spent_month >= self.monthly_budget_usd:
+    def over_budget(self, spent_today: Decimal, spent_month: Decimal, reserve: Decimal = Decimal(0)) -> str | None:
+        """'daily' / 'monthly' when that budget is used up (or `reserve` no longer fits under it), else None (the
+        monthly one wins: it lasts longer)."""
+        if spent_month + reserve >= self.monthly_budget_usd:
             return "monthly"
-        if spent_today >= self.daily_budget_usd:
+        if spent_today + reserve >= self.daily_budget_usd:
             return "daily"
         return None
 

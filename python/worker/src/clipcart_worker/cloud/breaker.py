@@ -53,6 +53,20 @@ class Breaker:
             return False
         return isinstance(value, dict) and value.get("paused") is True
 
+    def fail_open_allowed(self, pool_name: str, every_s: float) -> bool:
+        """At most one fail-open spawn per pool per `every_s` across every container (stamp in the Dict). A store
+        error allows it: the throttle only saves money, it never blocks work on its own."""
+        key = f"failopen:{pool_name}"
+        now = self.clock()
+        try:
+            last = self.store.get(key)
+            if isinstance(last, (int, float)) and 0 <= now - float(last) < every_s:
+                return False
+            self.store[key] = now
+        except Exception as exc:  # noqa: BLE001
+            emit("breaker_store_error", level="warning", op="fail_open", error=type(exc).__name__)
+        return True
+
     def set_paused(self, paused: bool, by: str = "ops") -> None:
         """Raises on a store error: the owner must know the switch did not flip."""
         self.store[PAUSE_KEY] = {"paused": bool(paused), "at": self.clock(), "by": str(by)[:40]}
