@@ -7,6 +7,7 @@ import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deletePrefix, headObject } from "../../src/server/storage";
 import { addReferencePhoto, seedGeneration } from "../support/seed";
+import { RUN_ID } from "../support/run-id";
 
 export const PW = "password123";
 export const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
@@ -28,7 +29,7 @@ const emails = new Set<string>();
 let n = 0;
 export function qa1Email(tag: string): string {
   n += 1;
-  const e = `e2e-qa1-${tag}-${Date.now()}-${n}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`.toLowerCase();
+  const e = `e2e-qa1-${RUN_ID}-${tag}-${Date.now()}-${n}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`.toLowerCase();
   emails.add(e);
   return e;
 }

@@ -90,7 +90,7 @@ Tests (Playwright; starts `pnpm dev` if nothing is listening on :3000):
 pnpm --filter web exec playwright install chromium   # once
 pnpm --filter web test:e2e        # API tests + quick UI flow (no GPU worker needed)
 pnpm --filter web test:e2e:full   # full flow: waits up to 12 min for the GPU worker's image
-pnpm --filter web e2e:cleanup     # delete any leftover e2e-*@test.clipcart.local users
+pnpm --filter web e2e:cleanup --older-than-hours 6   # delete e2e-*@test.clipcart.local users older than 6 h (never a live run)
 ```
 
 Test users get `e2e-*@test.clipcart.local` emails. There is no generation allowlist: any

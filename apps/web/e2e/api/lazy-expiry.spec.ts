@@ -18,6 +18,7 @@ import {
 } from "../../src/server/overdue-sql";
 import { expireOverdueForUser } from "../../src/server/housekeeping";
 import { withSql } from "../extra/ui-support";
+import { RUN_ID } from "../support/run-id";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 class Rollback extends Error {}
@@ -30,7 +31,7 @@ test("overdue SQL fails only this user's waiting generate jobs older than 30 min
         const uid = `e2e-lazy-${randomUUID().slice(0, 8)}`;
         const other = `e2e-lazy-o-${randomUUID().slice(0, 8)}`;
         for (const u of [uid, other]) {
-          await tx`insert into "user" (id, name, email) values (${u}, 'lazy', ${`e2e-lazy-${u}@test.clipcart.local`})`;
+          await tx`insert into "user" (id, name, email) values (${u}, 'lazy', ${`e2e-lazy-${RUN_ID}-${u}@test.clipcart.local`})`;
         }
         const char = async (u: string) =>
           (await tx<{ id: string }[]>`insert into characters (user_id, name, consent_version, consent_accepted_at)

@@ -7,6 +7,7 @@ import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { deleteTestUsers } from "./cleanup";
 import { addReferencePhoto, userIdByEmail } from "./seed";
+import { RUN_ID } from "./run-id";
 
 export type User = { email: string; ctx: APIRequestContext; userId: string; charId: string };
 
@@ -20,7 +21,7 @@ let n = 0;
 export function h1Email(tag: string) {
   n += 1;
   // lower case: better-auth stores emails lower-cased
-  return `e2e-h1-${tag}-${Date.now()}-${n}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`.toLowerCase();
+  return `e2e-h1-${RUN_ID}-${tag}-${Date.now()}-${n}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`.toLowerCase();
 }
 
 let sqlHandle: ReturnType<typeof postgres> | null = null;
