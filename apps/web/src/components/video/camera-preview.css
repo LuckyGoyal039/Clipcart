@@ -1,0 +1,129 @@
+/*
+ * Camera preset previews (V3): each tile animates the user's own thumbnail with a CSS move that mimics the
+ * Ken Burns preset (clipcart_core.video.kenburns). Only transform/filter change, so the compositor does the work.
+ * Paused by default; runs only on the checked, hovered or keyboard-focused tile (at most 3 at once).
+ * --k = intensity / 50 scales the checked tile's move (50 = the V2 strength). Plain CSS with a cc-cam- prefix
+ * (not a CSS module: the Next config runs every *.css through the Tailwind loader as plain CSS).
+ */
+.cc-cam-preview {
+  animation-duration: 2.4s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  animation-play-state: paused;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.cc-cam-tile:hover .cc-cam-preview,
+.cc-cam-tile:focus-visible .cc-cam-preview,
+.cc-cam-tile[aria-checked="true"] .cc-cam-preview {
+  animation-play-state: running;
+}
+
+.cc-cam-auto,
+.cc-cam-zoom_in { animation-name: cc-cam-zoom-in; }
+.cc-cam-zoom_out { animation-name: cc-cam-zoom-out; }
+.cc-cam-pan_left { animation-name: cc-cam-pan-left; }
+.cc-cam-pan_right { animation-name: cc-cam-pan-right; }
+.cc-cam-static { animation-name: cc-cam-static; }
+.cc-cam-slow_push { animation-name: cc-cam-slow-push; animation-timing-function: linear; }
+.cc-cam-dolly_in { animation-name: cc-cam-dolly-in; transform-origin: 50% 35%; }
+.cc-cam-dolly_out { animation-name: cc-cam-dolly-out; transform-origin: 50% 35%; }
+.cc-cam-crash_zoom { animation-name: cc-cam-crash-zoom; animation-direction: normal; animation-duration: 1.6s; }
+.cc-cam-whip_pan { animation-name: cc-cam-whip-pan; animation-direction: normal; animation-duration: 1.6s; }
+.cc-cam-tilt_up { animation-name: cc-cam-tilt-up; }
+.cc-cam-tilt_down { animation-name: cc-cam-tilt-down; }
+.cc-cam-crane_up { animation-name: cc-cam-crane-up; }
+.cc-cam-crane_down { animation-name: cc-cam-crane-down; }
+.cc-cam-orbit_left { animation-name: cc-cam-orbit-left; }
+.cc-cam-orbit_right { animation-name: cc-cam-orbit-right; }
+.cc-cam-handheld { animation-name: cc-cam-handheld; animation-timing-function: steps(6, end); animation-duration: 1.2s; }
+
+@keyframes cc-cam-zoom-in {
+  from { transform: scale(1); }
+  to { transform: scale(calc(1 + 0.15 * var(--k, 1))); }
+}
+@keyframes cc-cam-zoom-out {
+  from { transform: scale(calc(1 + 0.15 * var(--k, 1))); }
+  to { transform: scale(1); }
+}
+@keyframes cc-cam-pan-left {
+  from { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateX(calc(5% * var(--k, 1))); }
+  to { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateX(calc(-5% * var(--k, 1))); }
+}
+@keyframes cc-cam-pan-right {
+  from { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateX(calc(-5% * var(--k, 1))); }
+  to { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateX(calc(5% * var(--k, 1))); }
+}
+@keyframes cc-cam-static {
+  from, to { transform: none; }
+}
+@keyframes cc-cam-slow-push {
+  from { transform: scale(1); }
+  to { transform: scale(calc(1 + 0.06 * var(--k, 1))); }
+}
+@keyframes cc-cam-dolly-in {
+  from { transform: scale(1); }
+  to { transform: scale(calc(1 + 0.25 * var(--k, 1))); }
+}
+@keyframes cc-cam-dolly-out {
+  from { transform: scale(calc(1 + 0.25 * var(--k, 1))); }
+  to { transform: scale(1); }
+}
+@keyframes cc-cam-crash-zoom {
+  0% { transform: scale(1); filter: blur(0); }
+  25% { transform: scale(calc(1 + 0.45 * var(--k, 1))); filter: blur(1px); }
+  35%, 100% { transform: scale(calc(1 + 0.45 * var(--k, 1))); filter: blur(0); }
+}
+@keyframes cc-cam-whip-pan {
+  0%, 35% { transform: scale(calc(1 + 0.3 * var(--k, 1))) translateX(calc(-8% * var(--k, 1))); filter: blur(0); }
+  50% { filter: blur(2px); }
+  65%, 100% { transform: scale(calc(1 + 0.3 * var(--k, 1))) translateX(calc(8% * var(--k, 1))); filter: blur(0); }
+}
+@keyframes cc-cam-tilt-up {
+  from { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateY(calc(-5% * var(--k, 1))); }
+  to { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateY(calc(5% * var(--k, 1))); }
+}
+@keyframes cc-cam-tilt-down {
+  from { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateY(calc(5% * var(--k, 1))); }
+  to { transform: scale(calc(1 + 0.12 * var(--k, 1))) translateY(calc(-5% * var(--k, 1))); }
+}
+@keyframes cc-cam-crane-up {
+  from { transform: scale(calc(1 + 0.18 * var(--k, 1))) translateY(calc(-6% * var(--k, 1))); }
+  to { transform: scale(calc(1 + 0.1 * var(--k, 1))) translateY(calc(4% * var(--k, 1))); }
+}
+@keyframes cc-cam-crane-down {
+  from { transform: scale(calc(1 + 0.1 * var(--k, 1))) translateY(calc(4% * var(--k, 1))); }
+  to { transform: scale(calc(1 + 0.18 * var(--k, 1))) translateY(calc(-6% * var(--k, 1))); }
+}
+@keyframes cc-cam-orbit-left {
+  from { transform: perspective(300px) rotateY(calc(8deg * var(--k, 1))) scale(1.15); }
+  to { transform: perspective(300px) rotateY(calc(-8deg * var(--k, 1))) scale(1.15); }
+}
+@keyframes cc-cam-orbit-right {
+  from { transform: perspective(300px) rotateY(calc(-8deg * var(--k, 1))) scale(1.15); }
+  to { transform: perspective(300px) rotateY(calc(8deg * var(--k, 1))) scale(1.15); }
+}
+@keyframes cc-cam-handheld {
+  0% { transform: scale(calc(1 + 0.05 * var(--k, 1))) translate(0, 0); }
+  20% { transform: scale(calc(1 + 0.05 * var(--k, 1))) translate(calc(1% * var(--k, 1)), calc(-0.8% * var(--k, 1))); }
+  40% { transform: scale(calc(1 + 0.05 * var(--k, 1))) translate(calc(-0.7% * var(--k, 1)), calc(0.6% * var(--k, 1))); }
+  60% { transform: scale(calc(1 + 0.05 * var(--k, 1))) translate(calc(0.8% * var(--k, 1)), calc(0.9% * var(--k, 1))); }
+  80% { transform: scale(calc(1 + 0.05 * var(--k, 1))) translate(calc(-1% * var(--k, 1)), calc(-0.5% * var(--k, 1))); }
+  100% { transform: scale(calc(1 + 0.05 * var(--k, 1))) translate(0, 0); }
+}
+
+/* A neutral "scene" when there is no thumbnail yet (token colours only). */
+.cc-cam-scene {
+  background:
+    radial-gradient(circle at 50% 38%, var(--surface-raised) 0 18%, transparent 19%),
+    radial-gradient(ellipse at 50% 95%, var(--surface-raised) 0 38%, transparent 39%),
+    linear-gradient(160deg, var(--accent-subtle), var(--surface-2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-cam-preview {
+    animation: none !important;
+  }
+}

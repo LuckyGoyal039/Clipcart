@@ -725,7 +725,10 @@ paths:
       description: |
         Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then `VIDEO_DISABLED`), request body,
         Idempotency-Key replay, source owned (404 for another user's image or photo) and ready (a photo must be
-        `accepted`: 409 `SOURCE_NOT_READY`), lazy expiry. Then, inside one transaction holding a per-user lock:
+        `accepted`: 409 `SOURCE_NOT_READY`), the end frame if any (owned 404, ready 409, same character 422),
+        lazy expiry. Before the source lookups, `camera`, `endFrame`, `durationS` and `aspect` are checked against
+        `GET /api/v1/videos/capabilities` (422 "Not supported by the current video engine" per field; intensity is
+        never refused). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again, active cap (`USER_QUEUE_LIMIT`: 2 videos queued or running), daily cap
         (`USER_DAILY_LIMIT`: 10 queued, running or succeeded videos per UTC day; failed and canceled ones do not
         count). There is no global budget check for videos: the local placeholder costs nothing (a paid or cloud
@@ -753,7 +756,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: The photo has not passed the face check (`SOURCE_NOT_READY`).
+          description: The photo (or the end frame photo) has not passed the face check (`SOURCE_NOT_READY`).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -764,6 +767,24 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/capabilities:
+    get:
+      tags: [videos]
+      summary: What the video engine can make right now (V3)
+      description: |
+        The intersection over the live local video workers' published capabilities (heartbeat `info.videoEngine`);
+        a worker that publishes none (pre-V3) counts as the five motions without intensity or end frame. With no
+        video worker online, the placeholder's full set (`source: default`). The animate form greys out the rest
+        and `POST /api/v1/videos` refuses it (422 per field). Memoized 15 s on the server; `Cache-Control: no-store`.
+        Never exposes host names or worker ids.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoCapabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/v1/videos/talking:
     post:
@@ -1458,6 +1479,34 @@ components:
       type: string
       enum: [auto, zoom_in, zoom_out, pan_left, pan_right]
       description: A camera move. `auto` lets the engine choose (the placeholder zooms in).
+    VideoCamera:
+      type: string
+      enum: [auto, zoom_in, zoom_out, pan_left, pan_right, static, slow_push, dolly_in, dolly_out, crash_zoom, whip_pan,
+             tilt_up, tilt_down, crane_up, crane_down, orbit_left, orbit_right, handheld]
+      description: |
+        A camera preset (V3). The first five are the V2 motions. `videos.motion` stores the nearest legacy motion:
+        static, tilt_up, tilt_down and handheld -> auto; slow_push, dolly_in, crash_zoom, crane_down -> zoom_in;
+        dolly_out, crane_up -> zoom_out; orbit_left -> pan_left; whip_pan, orbit_right -> pan_right.
+    VideoIntensity:
+      type: integer
+      minimum: 0
+      maximum: 100
+      default: 50
+      description: How strong the camera move is. 0 = no move; 50 = the V2 strength; ignored by `static`.
+    VideoCapabilities:
+      type: object
+      required: [engine, source, cameras, intensity, endFrame, durations, aspects]
+      properties:
+        engine: { type: [string, 'null'], example: kenburns@2, description: The engine label(s) counted; null with source default. }
+        source: { type: string, enum: [worker, default] }
+        cameras:
+          type: array
+          items: { $ref: '#/components/schemas/VideoCamera' }
+          description: In VideoCamera order; always includes auto.
+        intensity: { type: boolean, description: false = intensity is ignored (renders at 50). }
+        endFrame: { type: boolean }
+        durations: { type: array, items: { type: integer } }
+        aspects: { type: array, items: { $ref: '#/components/schemas/VideoAspect' } }
     VideoAspect:
       type: string
       enum: [source, landscape, portrait, square]
@@ -1488,9 +1537,38 @@ components:
           maxLength: 500
           description: Code points; no control characters, not whitespace only. The placeholder ignores it.
         durationS: { type: integer, enum: [3, 4, 5], default: 4 }
-        motion: { allOf: [{ $ref: '#/components/schemas/VideoMotion' }], default: auto }
+        camera:
+          allOf: [{ $ref: '#/components/schemas/VideoCamera' }]
+          default: auto
+          description: V3. Send `camera` or `motion`, not both (422 on `motion`).
+        motion:
+          allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
+          deprecated: true
+          description: The V2 name; still accepted and read as the same camera.
+        intensity: { $ref: '#/components/schemas/VideoIntensity' }
         aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        endFrame:
+          description: |
+            V3, optional. The image the clip ends on (the same union as `source`): another generated image or
+            accepted photo of the SAME character. The camera moves on the start image, then a crossfade blends
+            into the end image, held for 0.5 s. Not the start image (422 `endFrame`); another user's or a missing
+            image is 404; a photo that has not passed the face check is 409 `SOURCE_NOT_READY`; another character
+            of yours is 422 `endFrame`. Counts as one video for the caps.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [kind, imageId]
+              properties:
+                kind: { type: string, enum: [generation_image] }
+                imageId: { type: string, format: uuid }
+            - type: object
+              additionalProperties: false
+              required: [kind, photoId]
+              properties:
+                kind: { type: string, enum: [character_photo] }
+                photoId: { type: string, format: uuid }
     CreateTalkingVideoRequest:
       type: object
       additionalProperties: false
@@ -1507,7 +1585,7 @@ components:
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
     Video:
       type: object
-      required: [id, characterId, source, kind, prompt, durationS, motion, aspect, seed, status, stage, progress, video, talking, error, createdAt]
+      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, error, createdAt]
       properties:
         id: { type: string, format: uuid }
         characterId: { type: string, format: uuid }
@@ -1524,7 +1602,23 @@ components:
         kind: { $ref: '#/components/schemas/VideoKind' }
         prompt: { type: string, description: 'The text the clip was made from: the animate prompt, or the talking script.' }
         durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up.' }
-        motion: { $ref: '#/components/schemas/VideoMotion' }
+        motion:
+          allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
+          description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
+        camera:
+          allOf: [{ $ref: '#/components/schemas/VideoCamera' }]
+          description: V3 camera preset (a V2 video reads its motion).
+        intensity: { type: integer, minimum: 0, maximum: 100, description: 'V3; a V2 video reads 50.' }
+        endFrame:
+          type: [object, 'null']
+          description: V3. null when the video has no end frame. Its ids and thumbnail read null once that image or photo was deleted.
+          required: [kind, generationId, imageId, photoId, thumbnailUrl]
+          properties:
+            kind: { type: string, enum: [generation_image, character_photo] }
+            generationId: { type: [string, 'null'], format: uuid }
+            imageId: { type: [string, 'null'], format: uuid }
+            photoId: { type: [string, 'null'], format: uuid }
+            thumbnailUrl: { type: [string, 'null'], format: uri }
         aspect: { $ref: '#/components/schemas/VideoAspect' }
         seed: { type: integer, format: int64 }
         status: { $ref: '#/components/schemas/VideoStatus' }
@@ -1544,7 +1638,7 @@ components:
             durationMs: { type: [integer, 'null'] }
             sizeBytes: { type: [integer, 'null'], maximum: 52428800 }
             contentType: { type: string, enum: [video/mp4] }
-        engine: { type: [string, 'null'], example: kenburns@1, description: The animator (talking videos too, e.g. audiopulse@1). }
+        engine: { type: [string, 'null'], example: kenburns@2, description: The animator (talking videos too, e.g. audiopulse@1). }
         talking:
           type: [object, 'null']
           description: Talking videos only (null for animate).
@@ -1564,8 +1658,9 @@ components:
         error:
           $ref: '#/components/schemas/JobError'
           description: |
-            Set when failed. Video codes: SOURCE_MISSING (the image or photo was deleted first, final),
-            VALIDATION_FAILED (source_unreadable / source_too_large / source_too_small), ENGINE_UNAVAILABLE,
+            Set when failed. Video codes: SOURCE_MISSING (the image or photo, or the end frame, was deleted first,
+            final), VALIDATION_FAILED (source_unreadable / source_too_large / source_too_small, the same for the end
+            image, unsupported_setting when the worker's engine cannot make it, invalid_payload), ENGINE_UNAVAILABLE,
             TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
             GPU_OUT_OF_MEMORY, INTERNAL. Talking only (all final): NO_SPEECH (the voice made no sound),
             SCRIPT_TOO_LONG (over 60 s of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).

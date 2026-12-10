@@ -56,6 +56,17 @@ FINISH_TALKING_SQL = FINISH_VIDEO_SQL.replace(
 )
 if FINISH_TALKING_SQL == FINISH_VIDEO_SQL:  # a V2 edit to FINISH_VIDEO_SQL must not drop the talking columns silently
     raise RuntimeError("videos_db: FINISH_TALKING_SQL replace found nothing")
+# V3 end frames: settings.end holds ids only. The live row gives the storage key, scoped to the video's owner and
+# character (a tampered settings.end can never point the worker at another user's or character's image).
+END_IMAGE_SQL = """
+SELECT gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
+ WHERE gi.id = %(id)s AND g.user_id = %(user)s AND g.character_id = %(char)s
+"""
+
+END_PHOTO_SQL = """
+SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
+ WHERE p.id = %(id)s AND c.user_id = %(user)s AND p.character_id = %(char)s
+"""
 
 
 class VideoRepo:
@@ -65,6 +76,12 @@ class VideoRepo:
 
     def load_video(self, video_id: str) -> dict[str, Any] | None:
         return self.conn.execute(LOAD_VIDEO_SQL, (video_id,)).fetchone()
+
+    def load_end_source(self, video: dict[str, Any], ref: Any) -> str | None:
+        """The end frame's storage key, or None when its row is gone (or not this user's / character's)."""
+        sql, ident = (END_IMAGE_SQL, ref.image_id) if ref.kind == "generation_image" else (END_PHOTO_SQL, ref.photo_id)
+        row = self.conn.execute(sql, {"id": ident, "user": video["user_id"], "char": video["character_id"]}).fetchone()
+        return row["storage_key"] if row else None
 
     def mark_started(self, video_id: Any, stage: str, progress: int, engine: str, gpu_type: str) -> None:
         self.conn.execute(

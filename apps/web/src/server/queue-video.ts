@@ -2,7 +2,8 @@
  * Queue one video (animate or talking): the create steps both POST routes share, moved out of V2's
  * app/api/v1/videos/route.ts unchanged. In order:
  *   1. idempotency replay (a replay returns the first result with 200, whatever its kind or the body says now);
- *   2. `prepare()`: the route's own checks (source owned 404 / ready 409) and the row values;
+ *   2. `prepare()`: the route's own checks (V3 capabilities and end frame, source owned 404 / ready 409) and the row
+ *      values (V3 camera/intensity/end go in `settings`);
  *   3. lazy expiry of this user's overdue videos (frees queue slots before the cap check);
  *   4. inside the per-user advisory lock: replay again, active cap (2 queued + running), daily cap (10 per UTC day).
  *      Both caps count every videos row, so animate and talking share them (owner decision);
@@ -20,7 +21,9 @@ import { serializeVideos, type ResolvedSource, type VideoRow } from "@/server/vi
 
 type VideoInsert = typeof videos.$inferInsert;
 /** The per-kind columns a route chooses; everything else (owner, source, status, key) is set here. */
-export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice"> & { seed?: number | null };
+export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice" | "settings"> & {
+  seed?: number | null;
+};
 
 export type QueueVideoInput = {
   userId: string;
@@ -117,6 +120,7 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare }: Q
           motion: values.motion,
           aspect: values.aspect,
           voice: values.voice ?? null,
+          ...(values.settings ? { settings: values.settings } : {}),
           seed,
           status: "queued",
           stage: "queued",

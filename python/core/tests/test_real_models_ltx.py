@@ -18,6 +18,8 @@ from PIL import Image
 from clipcart_core.remote import calls
 from clipcart_core.timing import Deadline
 from clipcart_core.video import api, registry
+from clipcart_core.video.api import VideoRequest
+from clipcart_core.video.ltx_modal import CAMERA as LTX_CAMERA
 from clipcart_core.video.ltx_modal import LtxModalEngine, compose_prompt, ltx_frames
 from fake_remote import FakeBackend, FakeClock
 
@@ -71,7 +73,7 @@ def test_check_without_opt_in_is_engine_unavailable(env: dict) -> None:
 def test_make_video_without_opt_in_never_spawns(tmp_path: Path) -> None:
     backend = FakeBackend([{"ok": True, "mp4": MP4}])
     eng = _engine(backend, {})
-    s = LtxModalEngine(backend=backend, environ=ON).plan(640, 480, "landscape", 3, "auto", 1)
+    s = LtxModalEngine(backend=backend, environ=ON).plan(640, 480, VideoRequest("landscape", 3, 1, "auto"))
     ctx, _ = _ctx(tmp_path)
     with pytest.raises(api.EngineUnavailable):
         eng.make_video(_img(), "p", s, tmp_path / "o.mp4", ctx)
@@ -100,7 +102,7 @@ def test_frames_are_8k_plus_1(d: int, n: int) -> None:
 @pytest.mark.parametrize(("aspect", "size"), [("landscape", (768, 448)), ("portrait", (448, 768)),
                                               ("square", (576, 576)), ("source", (768, 576))])
 def test_plan_sizes_are_multiples_of_32(aspect: str, size: tuple[int, int]) -> None:
-    s = _engine(FakeBackend([])).plan(1024, 768, aspect, 4, "auto", 7)
+    s = _engine(FakeBackend([])).plan(1024, 768, VideoRequest(aspect, 4, 7, "auto"))
     assert (s.width, s.height) == size
     assert s.width % 32 == 0 and s.height % 32 == 0
     assert (s.fps, s.frames, s.motion, s.seed) == (24, 97, "zoom_in", 7)
@@ -109,9 +111,9 @@ def test_plan_sizes_are_multiples_of_32(aspect: str, size: tuple[int, int]) -> N
 def test_plan_rejects_unknown_values() -> None:
     eng = _engine(FakeBackend([]))
     with pytest.raises(ValueError):
-        eng.plan(100, 100, "wide", 3, "auto", 1)
+        eng.plan(100, 100, VideoRequest("wide", 3, 1, "auto"))
     with pytest.raises(ValueError):
-        eng.plan(100, 100, "square", 3, "spin", 1)
+        eng.plan(100, 100, VideoRequest("square", 3, 1, "spin"))
 
 
 def test_compose_prompt_adds_camera_and_default() -> None:
@@ -125,7 +127,7 @@ def test_success_writes_mp4_and_reports_progress(tmp_path: Path) -> None:
     backend = FakeBackend([calls.StillRunning(), calls.StillRunning(),
                            {"ok": True, "mp4": MP4, "timings": {"infer_ms": 5}}], notes=notes)
     eng = _engine(backend)
-    s = eng.plan(640, 480, "landscape", 3, "pan_right", 42)
+    s = eng.plan(640, 480, VideoRequest("landscape", 3, 42, "pan_right"))
     ctx, seen = _ctx(tmp_path)
     vf = eng.make_video(_img(), "a dog runs", s, tmp_path / "o.mp4", ctx)
     assert (tmp_path / "o.mp4").read_bytes() == MP4
@@ -144,11 +146,37 @@ def test_success_writes_mp4_and_reports_progress(tmp_path: Path) -> None:
 def test_keyframe_video_sends_both_frames(tmp_path: Path) -> None:
     backend = FakeBackend([{"ok": True, "mp4": MP4}])
     eng = _engine(backend)
-    s = eng.plan(640, 480, "square", 3, "auto", 1)
+    s = eng.plan(640, 480, VideoRequest("square", 3, 1, "auto"))
     ctx, _ = _ctx(tmp_path)
     eng.make_keyframe_video(_img(), _img(300, 300), "", s, tmp_path / "o.mp4", ctx)
     kw = backend.spawned[0][1]
     assert Image.open(io.BytesIO(kw["end_image_png"])).size == (576, 576)
+
+
+def test_v3_end_image_on_the_settings_sends_both_frames(tmp_path: Path) -> None:
+    """V3: the worker puts the end image on VideoSettings.end_image; make_video conditions on it."""
+    backend = FakeBackend([{"ok": True, "mp4": MP4}])
+    eng = _engine(backend)
+    s = eng.plan(640, 480, VideoRequest("square", 3, 1, "dolly_in", intensity=80, end_image=_img(300, 300)))
+    assert (s.camera, s.motion, s.intensity) == ("dolly_in", "zoom_in", 80) and s.end_image is not None
+    ctx, _ = _ctx(tmp_path)
+    eng.make_video(_img(), "a smile", s, tmp_path / "o.mp4", ctx)
+    kw = backend.spawned[0][1]
+    assert Image.open(io.BytesIO(kw["end_image_png"])).size == (576, 576)
+    assert kw["prompt"] == "a smile, camera dollies in toward the face"
+
+
+def test_v3_capabilities_every_camera_end_frame_no_intensity() -> None:
+    from clipcart_core.video import api
+
+    eng = _engine(FakeBackend([]))
+    caps = api.capabilities_of(eng)
+    assert caps.cameras == frozenset(api.CAMERAS) and caps.end_frame is True and caps.intensity is False
+    assert all(c in LTX_CAMERA for c in api.CAMERAS if c != "auto")
+    req = VideoRequest("square", 3, 1, "handheld", intensity=90)
+    assert caps.unsupported(req, True) == ["intensity"]  # the worker renders it at 50 and logs intensity_ignored
+    with pytest.raises(ValueError):
+        eng.plan(640, 480, VideoRequest("square", 3, 1, "spin"))
 
 
 def test_bad_progress_notes_are_ignored(tmp_path: Path) -> None:
@@ -156,7 +184,7 @@ def test_bad_progress_notes_are_ignored(tmp_path: Path) -> None:
     backend = FakeBackend([calls.StillRunning()] * 3 + [{"ok": True, "mp4": MP4}], notes=notes)
     eng = _engine(backend)
     ctx, seen = _ctx(tmp_path)
-    eng.make_video(_img(), "p", eng.plan(640, 480, "square", 3, "auto", 1), tmp_path / "o.mp4", ctx)
+    eng.make_video(_img(), "p", eng.plan(640, 480, VideoRequest("square", 3, 1, "auto")), tmp_path / "o.mp4", ctx)
     assert seen == [("rendering", 1.0)]
 
 
@@ -259,7 +287,7 @@ def test_remote_error_codes(tmp_path: Path, result: Any, cls: type, code: str, r
     eng = _engine(backend)
     ctx, _ = _ctx(tmp_path)
     with pytest.raises(cls) as ei:
-        eng.make_video(_img(), "p", eng.plan(640, 480, "square", 3, "auto", 1), tmp_path / "o.mp4", ctx)
+        eng.make_video(_img(), "p", eng.plan(640, 480, VideoRequest("square", 3, 1, "auto")), tmp_path / "o.mp4", ctx)
     assert ei.value.code == code and ei.value.retryable is retryable
     assert not (tmp_path / "o.mp4").exists()
 
@@ -278,7 +306,7 @@ def test_unreadable_remote_video_is_final(tmp_path: Path, mp4: Any) -> None:
     eng = _engine(backend)
     ctx, _ = _ctx(tmp_path)
     with pytest.raises(api.EngineFailed) as ei:
-        eng.make_video(_img(), "p", eng.plan(640, 480, "square", 3, "auto", 1), tmp_path / "o.mp4", ctx)
+        eng.make_video(_img(), "p", eng.plan(640, 480, VideoRequest("square", 3, 1, "auto")), tmp_path / "o.mp4", ctx)
     assert ei.value.reason == "bad_remote_video"
 
 
@@ -288,5 +316,5 @@ def test_oversized_remote_video_is_final(tmp_path: Path, monkeypatch: pytest.Mon
     eng = _engine(backend)
     ctx, _ = _ctx(tmp_path)
     with pytest.raises(api.EngineFailed) as ei:
-        eng.make_video(_img(), "p", eng.plan(640, 480, "square", 3, "auto", 1), tmp_path / "o.mp4", ctx)
+        eng.make_video(_img(), "p", eng.plan(640, 480, VideoRequest("square", 3, 1, "auto")), tmp_path / "o.mp4", ctx)
     assert ei.value.reason == "video_too_large"

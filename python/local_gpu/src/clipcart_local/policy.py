@@ -205,10 +205,24 @@ def source_missing_failure() -> Failure:
     return Failure("SOURCE_MISSING", "source_deleted", "The source image was deleted before the video started.", False)
 
 
+def end_source_missing_failure() -> Failure:
+    return Failure("SOURCE_MISSING", "end_source_deleted", "The end image was deleted before the video started.", False)
+
+
+def unsupported_setting_failure() -> Failure:
+    """The engine on this worker cannot honour the camera or the end frame (fixed text, no user input)."""
+    return Failure("VALIDATION_FAILED", "unsupported_setting",
+                   "The video engine on this worker cannot make this video. Pick another camera or remove the end "
+                   "frame.", False)
+
+
 SOURCE_INVALID_MESSAGES: Final[dict[str, str]] = {
     "source_unreadable": "The source image could not be read.",
     "source_too_large": "The source image is too large to animate.",
     "source_too_small": "The source image is too small to animate.",
+    "end_source_unreadable": "The end image could not be read.",
+    "end_source_too_large": "The end image is too large to use.",
+    "end_source_too_small": "The end image is too small for this aspect.",
 }
 
 

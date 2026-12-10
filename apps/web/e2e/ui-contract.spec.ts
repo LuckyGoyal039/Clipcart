@@ -176,7 +176,7 @@ test("gallery: Images | Videos is a radio switch; the video filters are pressed 
   await expect(page.getByTestId("videos-empty")).toBeVisible({ timeout: PAGE_LOAD });
 });
 
-test("animate: the image and photo Animate links open a form of three radio groups and a textarea", async ({ page }) => {
+test("animate: the image and photo Animate links open a form of three radio groups (duration, camera, aspect) and a textarea", async ({ page }) => {
   await page.goto(`/generations/${genId}`);
   const link = page.getByTestId("animate-image");
   await expect(link).toHaveAttribute("href", new RegExp(`^/videos/new\\?generationId=${genId}&imageId=[0-9a-f-]{36}$`), { timeout: PAGE_LOAD });
@@ -185,7 +185,7 @@ test("animate: the image and photo Animate links open a form of three radio grou
   await page.goto(`/generations/${genId}`);
   await page.getByTestId("animate-image").click();
   await expect(page.getByTestId("animate-form")).toBeVisible({ timeout: PAGE_LOAD });
-  for (const name of ["Duration", "Motion", "Aspect"]) {
+  for (const name of ["Duration", "Camera", "Aspect"]) {
     const radios = page.getByRole("radiogroup", { name }).getByRole("radio");
     for (const tag of await radios.evaluateAll((els) => els.map((e) => e.tagName))) expect(tag).toBe("BUTTON");
     expect(await radios.evaluateAll((els) => els.filter((e) => e.getAttribute("tabindex") === "0").length)).toBe(1);

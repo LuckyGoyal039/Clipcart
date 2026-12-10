@@ -294,6 +294,63 @@ export const VIDEO_STATUSES = GENERATION_STATUSES;
 export const VIDEO_SOURCE_KINDS = ["generation_image", "character_photo"] as const;
 /** snake_case enums (D15). */
 export const VIDEO_MOTIONS = ["auto", "zoom_in", "zoom_out", "pan_left", "pan_right"] as const;
+/**
+ * Camera presets (V3), stored in videos.settings.camera. The five legacy motions come first in the same order;
+ * videos.motion always holds the mapped legacy value (VIDEO_CAMERA_MOTION), so the 0007 CHECK is unchanged.
+ */
+export const VIDEO_CAMERAS = [
+  "auto",
+  "zoom_in",
+  "zoom_out",
+  "pan_left",
+  "pan_right",
+  "static",
+  "slow_push",
+  "dolly_in",
+  "dolly_out",
+  "crash_zoom",
+  "whip_pan",
+  "tilt_up",
+  "tilt_down",
+  "crane_up",
+  "crane_down",
+  "orbit_left",
+  "orbit_right",
+  "handheld",
+] as const;
+export const VIDEO_CAMERA_MOTION = {
+  auto: "auto",
+  zoom_in: "zoom_in",
+  zoom_out: "zoom_out",
+  pan_left: "pan_left",
+  pan_right: "pan_right",
+  static: "auto",
+  slow_push: "zoom_in",
+  dolly_in: "zoom_in",
+  dolly_out: "zoom_out",
+  crash_zoom: "zoom_in",
+  whip_pan: "pan_right",
+  tilt_up: "auto",
+  tilt_down: "auto",
+  crane_up: "zoom_out",
+  crane_down: "zoom_in",
+  orbit_left: "pan_left",
+  orbit_right: "pan_right",
+  handheld: "auto",
+} as const satisfies Record<(typeof VIDEO_CAMERAS)[number], (typeof VIDEO_MOTIONS)[number]>;
+/** Camera intensity, 0 = no camera move; 50 = the V2 amplitudes exactly. */
+export const VIDEO_INTENSITY = { min: 0, max: 100, default: 50 } as const;
+/**
+ * videos.settings (V3, written only by the server; ids only, never a storage key). V2 rows hold {}: camera =
+ * motion, intensity 50, no end frame. Unknown extra keys are kept for future engines.
+ */
+export type VideoSettingsJson = {
+  v?: number;
+  camera?: string;
+  intensity?: number;
+  end?: { kind: "generation_image"; imageId: string; generationId: string } | { kind: "character_photo"; photoId: string };
+  [key: string]: unknown;
+};
 export const VIDEO_ASPECTS = ["source", "landscape", "portrait", "square"] as const;
 /** Largest mp4 the worker may upload (bytes); the same as clipcart_core.video.api.MAX_VIDEO_BYTES. */
 export const MAX_VIDEO_BYTES = 52_428_800;
@@ -330,7 +387,7 @@ export const videos = pgTable(
     motion: text("motion", { enum: VIDEO_MOTIONS }).notNull(),
     aspect: text("aspect", { enum: VIDEO_ASPECTS }).notNull(),
     seed: bigint("seed", { mode: "number" }).notNull(),
-    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    settings: jsonb("settings").$type<VideoSettingsJson>().notNull().default(sql`'{}'::jsonb`),
     status: text("status", { enum: VIDEO_STATUSES }).notNull().default("queued"),
     stage: text("stage").notNull().default("queued"),
     progress: smallint("progress").notNull().default(0),
