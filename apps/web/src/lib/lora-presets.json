@@ -1,5 +1,5 @@
 {
-  "$comment": "LoRA training presets. Must equal python/core/src/clipcart_core/lora/presets.py (python/core/tests/test_lora_presets.py checks it). Times and costs are A10 estimates until runbook modal-cutover.md section 10 step 6.",
+  "$comment": "LoRA training presets. Must equal python/core/src/clipcart_core/lora/presets.py (python/core/tests/test_lora_presets.py checks it). quick times and costs are measured on an A10 (2026-12-10: 0.671 s/step, 359 s, peak VRAM 5455 MB, $0.121); standard is still an estimate.",
   "trigger": "ohwx",
   "minAccepted": 10,
   "minTrain": 8,
@@ -15,8 +15,8 @@
       "learningRate": 0.0001,
       "warmupSteps": 40,
       "softDeadlineS": 1200,
-      "estMinutes": 10,
-      "estUsd": "0.20",
+      "estMinutes": 6,
+      "estUsd": "0.13",
       "reserveUsd": "0.508011"
     },
     "standard": {
@@ -27,8 +27,8 @@
       "learningRate": 0.0001,
       "warmupSteps": 80,
       "softDeadlineS": 2000,
-      "estMinutes": 27,
-      "estUsd": "0.55",
+      "estMinutes": 26,
+      "estUsd": "0.52",
       "reserveUsd": "0.826763"
     }
   }
