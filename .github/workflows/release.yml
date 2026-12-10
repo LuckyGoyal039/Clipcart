@@ -1,0 +1,165 @@
+name: Release
+
+# The ONLY way new code reaches production. Vercel's own git deploy of `main` is off (apps/web/vercel.json), so a
+# merge to main can never go live before the prod DB has its migrations (the 500-everywhere outage).
+#
+#   build    staged production deployment on Vercel, NOT on the domain yet (no DB secret)
+#   migrate  `db:migrate` on the prod DB, after the owner clicks Approve (environment `production`)
+#   promote  put the staged deployment on the domain, then smoke-test it
+#
+# Between migrate and promote the OLD code runs on the NEW schema, so migrations only expand
+# (scripts/ci/migration_guard.py, also a CI check). Setup, approving, rollback: docs/runbooks/release.md
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled half-way (a migration must not be cut off). A newer push waits.
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
+env:
+  PROD_DOMAIN: clipcart-murex.vercel.app
+  VERCEL_CLI_VERSION: "68.9.0"
+  NEXT_TELEMETRY_DISABLED: "1"
+  VERCEL_TELEMETRY_DISABLED: "1"
+
+jobs:
+  build:
+    name: build (staged, not live)
+    if: github.ref == 'refs/heads/main'
+    # Holds only the Vercel token and ids; no reviewer, so the build starts at once. Never the DB secret.
+    environment: production-deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: New migrations only expand the schema (same check as CI)
+        run: python3 scripts/ci/migration_guard.py
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (reads pnpm@10.27.0 from packageManager)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Install the Vercel CLI (pinned)
+        run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
+      - name: Pull the production settings and env
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: vercel pull --yes --environment=production
+      - name: Build for production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ENV: production   # the build gate in next.config.ts checks the prod-only Modal values
+        run: vercel build --prod
+      - id: deploy
+        name: Upload as a staged production deployment (the domain still serves the old one)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          out="$RUNNER_TEMP/deploy.out"
+          vercel deploy --prebuilt --prod --skip-domain --archive=tgz > "$out"
+          # stdout is the deployment URL, or a JSON document in non-interactive mode: accept both.
+          url="$(jq -r '.deployment.url // .url // empty' "$out" 2>/dev/null || true)"
+          [ -n "$url" ] || url="$(grep -Eo 'https://[A-Za-z0-9.-]+\.vercel\.app' "$out" | tail -n 1 || true)"
+          case "$url" in https://*) ;; *) url="https://$url" ;; esac
+          if ! printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9.-]+\.vercel\.app$' || [ "$url" = "https://$PROD_DOMAIN" ]; then
+            echo "::error::could not read the staged deployment URL from 'vercel deploy'"
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Staged production deployment"
+            echo "$url (not on $PROD_DOMAIN yet)"
+            echo
+            echo "Next: approve the **migrate** job (Review deployments) to migrate the prod DB and go live."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migrate:
+    name: migrate (prod DB, needs approval)
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    # Required reviewer = the owner: this is the one click that releases. Holds PROD_DATABASE_URL_DIRECT only.
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLIPCART_ENV_FILE: ${{ github.workspace }}/.ci-no-such.env   # never exists: the URL comes from the step env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Apply new migrations to the production DB (forward-only)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL_DIRECT }}   # Neon direct (non-pooler); never printed
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::secret PROD_DATABASE_URL_DIRECT is not set on the 'production' environment (docs/runbooks/release.md)"
+            exit 1
+          fi
+          pnpm --filter web db:migrate
+
+  promote:
+    name: promote + smoke
+    needs: [build, migrate]
+    if: github.ref == 'refs/heads/main'
+    environment: production-deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Install the Vercel CLI (pinned)
+        run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
+      - name: Promote the staged deployment to the production domain
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          DEPLOYMENT_URL: ${{ needs.build.outputs.url }}
+        run: vercel promote "$DEPLOYMENT_URL" --yes --timeout=5m
+      - name: Smoke test the production domain (red on any 5xx)
+        run: |
+          fail=0
+          for path in / /api/v1/worker-status; do
+            code=000
+            # A minute of retries covers the domain switch and a cold start; a real 500 stays red.
+            for attempt in 1 2 3 4 5 6; do
+              code="$(curl -sS -L --max-redirs 5 --max-time 30 -o /dev/null -w '%{http_code}' "https://${PROD_DOMAIN}${path}" || true)"
+              if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then break; fi
+              sleep 10
+            done
+            echo "https://${PROD_DOMAIN}${path} -> HTTP $code"
+            if [ "$code" = "000" ] || [ "$code" -ge 500 ]; then
+              echo "::error::https://${PROD_DOMAIN}${path} answered HTTP $code after the release"
+              fail=1
+            fi
+          done
+          if [ "$fail" = 1 ]; then
+            {
+              echo "### PRODUCTION IS RED after this release"
+              echo "Roll back now: Vercel > clipcart > Deployments > the previous Current one > ... > Instant Rollback."
+              echo "The DB stays migrated (forward-only); expand-only migrations keep the old code working."
+              echo "Details: docs/runbooks/release.md#rolling-back"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "### Released $GITHUB_SHA to https://$PROD_DOMAIN" >> "$GITHUB_STEP_SUMMARY"
