@@ -83,7 +83,9 @@ export async function videoRow(videoId: string) {
   return v;
 }
 
-const VENV = path.join(process.env.LOCALAPPDATA!, "clipcart", process.env.CLIPCART_E2E_VENV ?? "venv-v4");
+// Read lazily-safe: this module is also loaded on the Linux CI runners (no LOCALAPPDATA, no worker), where only the
+// API and UI specs that never start a worker run.
+const VENV = path.join(process.env.LOCALAPPDATA ?? "", "clipcart", process.env.CLIPCART_E2E_VENV ?? "venv-v4");
 export const WORKER_EXE = path.join(VENV, "Scripts", "clipcart-local-worker.exe");
 const LOCAL_GPU = path.resolve(__dirname, "../../../../python/local_gpu");
 
