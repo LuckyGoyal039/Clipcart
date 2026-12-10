@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { Toaster } from "@/components/ds/toast/toast";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, shareMetadata, siteUrl } from "@/lib/site";
 import { DEFAULT_THEME, THEME_KEY, parseTheme, themeInitScript } from "@/lib/theme-config";
 import "./globals.css";
 
@@ -9,8 +10,12 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "ClipCart", template: "%s · ClipCart" },
-  description: "Generate images of a person that keep their face, and see how well it matched.",
+  metadataBase: siteUrl(),
+  applicationName: SITE_NAME,
+  title: { default: `${SITE_NAME}: ${SITE_TAGLINE}`, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  // No canonical here: it would be inherited by every page. Public pages set their own.
+  ...shareMetadata({ description: SITE_DESCRIPTION }),
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

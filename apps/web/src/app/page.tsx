@@ -10,6 +10,7 @@ import { Stepper } from "@/components/ds/stepper/stepper";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
 import { SCORE_BANDS } from "@/components/score";
+import { SITE_DESCRIPTION, pageMetadata } from "@/lib/site";
 import { PUBLIC_NAV } from "@/lib/ui-config/nav";
 import { getSession } from "@/server/auth";
 
@@ -73,11 +74,13 @@ function StudioPreview() {
   );
 }
 
+export const metadata = pageMetadata({ description: SITE_DESCRIPTION, path: "/" });
+
 export default async function Landing() {
   const session = await getSession();
   return (
     <div className="relative min-h-dvh overflow-hidden bg-bg">
-      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-96 w-full max-w-3xl -translate-x-1/2 rounded-pill bg-accent/10 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-96 w-full max-w-3xl -translate-x-1/2 rounded-pill bg-accent/6 blur-3xl" />
       <header className="relative px-page-x">
         <div className="mx-auto flex max-w-6xl items-center justify-between py-5">
         <Logo />
@@ -111,7 +114,7 @@ export default async function Landing() {
           <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 pb-section pt-10 md:pt-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
           <div className="min-w-0 animate-fade-up">
             <Badge size="md" dot className="mb-6 bg-surface">
-              SDXL + InstantID, scored with ArcFace
+              Consistent-face AI images and videos
             </Badge>
             <h1 className="text-h1 md:text-display">
               Same face. <span className="bg-gradient-to-r from-accent to-accent-2 bg-clip-text text-transparent">Any scene.</span>
@@ -119,8 +122,8 @@ export default async function Landing() {
               Measured, not guessed.
             </h1>
             <p className="mt-6 max-w-xl text-base leading-relaxed text-muted md:text-lg">
-              Upload a few photos of someone (with their consent), describe a scene, and ClipCart generates images that keep their
-              face. Every image gets a face-match score, so you can see how close it really is.
+              ClipCart makes AI images and short videos that keep one person&rsquo;s face the same in every scene. Add a few photos
+              (with their consent), describe a scene, and each image comes back with a face-match score that shows how close it is.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <LinkButton href={session ? "/create" : "/sign-up"} size="lg" trailingIcon={ArrowRight}>
@@ -147,6 +150,7 @@ export default async function Landing() {
               <ShieldCheck aria-hidden className="h-4 w-4 text-ok" />
               Consent first: only photos of yourself or of people who agreed.
             </p>
+            <p className="mt-2 text-caption text-muted">Built on SDXL + InstantID, scored with ArcFace.</p>
           </div>
           <div className="min-w-0 animate-fade-up">
             <StudioPreview />

@@ -19,9 +19,17 @@ const nextConfig: NextConfig = {
   // Security headers on every page and API response. No script-src rule (Next.js inline scripts would need
   // nonces); the CSP only forbids framing (clickjacking on the account page), <base> and plugins.
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      // Files in public/ get `max-age=0` by default, so every visit re-downloads the sample faces and
+      // bench thumbnails. They change rarely and keep their names, so a day in the browser (and a
+      // week of serve-stale) is safe. /_next/static is already immutable and is left to Next.js.
+      ...["/samples/:path*", "/bench/:path*", "/og.png"].map((source) => ({ source, headers: [PUBLIC_FILE_CACHE] })),
+    ];
   },
 };
+
+const PUBLIC_FILE_CACHE = { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" };
 
 const SECURITY_HEADERS = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
