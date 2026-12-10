@@ -84,6 +84,10 @@ jobs:
           GENERATION_ENABLED: "true"
           VIDEO_ENABLED: "true"
           DAILY_BUDGET_USD: "1.00"
+          # No cloud worker runs here, so the suites' videos stay queued on the shared dev DB; with the default $0.10
+          # reserve per queued video a burst of them would fill the $1.00 budget. A small reserve keeps the rule
+          # exercised without making the API suites depend on what other runs left queued.
+          VIDEO_RESERVE_USD: "0.01"
           # No Google keys: the app runs with Google sign-in off (the google-off project checks exactly that).
         run: |
           nohup pnpm --filter web exec next start -p 3001 -H 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &

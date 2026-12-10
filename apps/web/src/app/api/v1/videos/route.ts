@@ -123,10 +123,12 @@ export const POST = authed(async ({ req, user, requestId }) => {
         );
       }
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
-      // must still fit under today's and this month's budget: one per video already queued or running (every
-      // user's), one for this video, and every in-flight LoRA training's reserve.
+      // must still fit under today's and this month's budget: one per video that can still run (every user's:
+      // running, or queued for less than the 30-minute queue timeout), one for this video, and every in-flight
+      // LoRA training's reserve.
       const [{ n: inFlight }] = (await tx.execute(
-        sql`select count(*)::int as n from videos where status in ('queued', 'running')`,
+        sql`select count(*)::int as n from videos
+             where status = 'running' or (status = 'queued' and created_at > now() - interval '30 minutes')`,
       )) as unknown as { n: number }[];
       const trainings = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
       await assertCapacity(tx, new Date(), videoReserveUsd(e) * (Number(inFlight) + 1) + trainings);
