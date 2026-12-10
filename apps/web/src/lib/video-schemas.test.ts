@@ -125,6 +125,8 @@ describe("createVideoSchema: V3 camera, intensity and end frame", () => {
   it("rejects an end frame that is the start image", () => {
     const r = parse({ ...ok, endFrame: { ...ok.source } });
     expect(r.error!.issues.map((i) => [i.path.join("."), i.message])).toEqual([["endFrame", "Pick a different image for the end frame."]]);
+    // an upper-case copy of the same uuid is the same row
+    expect(parse({ ...ok, endFrame: { kind: "generation_image", imageId: IMG.toUpperCase() } }).success).toBe(false);
     // the same id under the other kind is a different image
     expect(parse({ ...ok, endFrame: { kind: "character_photo", photoId: IMG } }).success).toBe(true);
   });

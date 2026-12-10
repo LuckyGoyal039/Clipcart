@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 log = get_logger(component="clipcart-local-worker")
 
-_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z")
 FINAL_STATUSES = ("canceled", "succeeded", "failed")
 POSTER_QUALITY = 85
 TMP_MAX_AGE_S = 24 * 3600

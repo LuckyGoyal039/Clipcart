@@ -32,8 +32,12 @@ export const videoSourceSchema = z.discriminatedUnion(
 /** A start or end image as the client names it (the same union as `source`). */
 export type EndFrameRef = z.output<typeof videoSourceSchema>;
 
+/** Same image? UUIDs compare case-insensitively (Postgres reads an upper-case id as the same row). */
+const sameId = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
 const sameImage = (a: EndFrameRef, b: EndFrameRef) =>
-  a.kind === "generation_image" ? b.kind === "generation_image" && a.imageId === b.imageId : b.kind === "character_photo" && a.photoId === b.photoId;
+  a.kind === "generation_image"
+    ? b.kind === "generation_image" && sameId(a.imageId, b.imageId)
+    : b.kind === "character_photo" && sameId(a.photoId, b.photoId);
 
 export const createVideoSchema = z
   .strictObject({

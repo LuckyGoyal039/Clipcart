@@ -259,7 +259,10 @@ class KenBurnsEngine:
         if not 2 <= frames <= MAX_FRAMES:
             raise ValueError(f"duration gives {frames} frames (allowed 2..{MAX_FRAMES})")
         return VideoSettings(width=w, height=h, fps=FPS, frames=frames, duration_s=int(request.duration_s),
-                             motion=resolve_motion(CAMERA_TO_MOTION[request.camera]), seed=int(request.seed),
+                             motion=resolve_motion(CAMERA_TO_MOTION[request.camera]),
+                             # videos.seed is a bigint without a CHECK: fold any int into 0..2^63-1 (the filter only
+                             # takes non-negative seeds), so a negative row seed renders instead of crashing the job.
+                             seed=int(request.seed) % (2**63),
                              camera=camera, intensity=intensity, end_image=request.end_image)
 
     def make_video(self, image: Image.Image, prompt: str, settings: VideoSettings, out_path: Path,

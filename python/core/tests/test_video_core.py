@@ -255,6 +255,12 @@ def test_plan_maps_the_legacy_motion_and_carries_the_controls(camera: str) -> No
     assert s.intensity == 80 and s.end_image is end
 
 
+def test_plan_folds_a_negative_seed_into_range() -> None:
+    s = KenBurnsEngine().plan(800, 600, _req("handheld", seed=-1))
+    assert s.seed == 2**63 - 1
+    assert "sin(on*" in build_filter("handheld", s.width, s.height, 24, 72, seed=s.seed)
+
+
 def test_plan_rejects_unknowns() -> None:
     e = KenBurnsEngine()
     for req in (_req(aspect="cinema"), _req("spin"), _req(duration=20), _req(intensity=101), _req(intensity=True)):
