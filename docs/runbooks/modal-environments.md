@@ -87,10 +87,19 @@ Web app (Vercel project `clipcart`, Production; and `.env.local` for a local dev
 | `MODAL_PROXY_TOKEN_ID`, `MODAL_PROXY_TOKEN_SECRET` | a Modal proxy auth token (prod wake endpoint has proxy auth on) | unset (dev deploys without proxy auth) |
 | `DAILY_BUDGET_USD` | `0.60` | `1.50` |
 | `MONTHLY_BUDGET_USD` | `16` | `10` |
-| `VIDEO_RESERVE_USD` | `0.10` | `0.10` |
+| `CLIPCART_VIDEO_ENGINE` | same as the Modal Secret (`kenburns` unless you chose `ltx_modal`) | same as the dev Secret |
+| `VIDEO_RESERVE_USD` | unset (defaults to $0.30 with `ltx_modal`, else $0.10) | unset |
 
-A Vercel production deploy refuses to boot in modal mode without `MODAL_WAKE_URL` and `MODAL_WAKE_TOKEN`.
-Elsewhere the app boots without them and logs once; jobs then start only on the sweep.
+A Vercel production deploy (`VERCEL_ENV=production`) refuses to boot in modal mode without `MODAL_WAKE_URL`,
+`MODAL_WAKE_TOKEN` and the proxy pair `MODAL_PROXY_TOKEN_ID` / `MODAL_PROXY_TOKEN_SECRET` (the prod wake endpoint has
+proxy auth on, so without the pair every wake gets a 401, which the app logs as an error). Elsewhere the app boots
+without them and logs once; jobs then start only on the sweep.
+
+**Why dev deploys without proxy auth:** a Modal proxy auth token can only be created in the Modal dashboard (there
+is no CLI or SDK call for it), and every local dev server would need the pair. The dev wake endpoint still needs the
+bearer token (`MODAL_WAKE_TOKEN`, 48 random bytes, compared in constant time), only reaches the dev database, and a
+wake can only start containers for jobs that exist. To turn it on for dev too: create a proxy token, put the pair in
+your dev env, and deploy with `ops deploy --env dev --confirm --proxy-auth on`.
 
 Modal Secret `clipcart` (one per environment): `DATABASE_URL`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
 `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `MODAL_WAKE_TOKEN`, `DAILY_BUDGET_USD`, `MONTHLY_BUDGET_USD`,
@@ -102,8 +111,12 @@ Keep the two budgets equal on both sides: the web refuses new work, the worker s
 The Modal workspace has a hard limit of $29/month ($30 free credits). Inside it: prod $16/month and $0.60/day,
 dev $10/month and $1.50/day. All three sides use the same sums over `usage_events` (every pool, every user):
 the web refuses new work (429 `GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`, `Me.capacity` disables
-Generate first), wake and sweep do not spawn, a drain stops claiming, and waiting jobs fail with
-`BUDGET_EXHAUSTED`. A video needs `VIDEO_RESERVE_USD` of headroom on top.
+Generate, Animate and Train first), wake and sweep do not spawn, a drain stops claiming, and waiting jobs (LoRA
+trainings too) fail with `BUDGET_EXHAUSTED`; the owner's pause fails them with `SERVICE_PAUSED`.
+Reserves keep costly work from starting on the last cents: a video is queued only while (videos queued or running
++ 1) x the video reserve plus every in-flight training's reserve fits, the media pool claims a video only while one
+worst-case clip of its engine fits (about $0.30 with `ltx_modal`), and a training needs its preset's reserve.
+LoRA training has its own breaker (`breaker:train`): a training that cannot load its models never stops images.
 
 Measured on the dev deployment (2026-12-09): a photo check about $0.0002 (18 s from upload to "accepted", cold);
 one 1024 px image about $0.016 for the attempt (29 s model load + 26 s run on a cold L4), about $0.04 of ledger
@@ -113,7 +126,8 @@ including the container's boot and 60 s idle tail; about 80 s from clicking Gene
 
 1. Apply the pending prod migrations in journal order on a branch that contains ALL of them (0003 ... 0007,
    then 0008 / 0009 from the V4 and LoRA branches, then `0010_usage_media_kinds`). drizzle skips a migration whose
-   `when` is older than the last applied one, so never migrate prod while one of them is missing.
+   `when` is older than the last applied one, so never migrate prod while one of them is missing. Merge order into
+   dev: V4 (#32, 0008) first, then LoRA (#27, 0009) and cloud-first (#33, 0010).
 2. Make a file with the PRODUCTION values (outside the repo): `DATABASE_URL` (prod pooled URL), the prod `S3_*`.
 3. Create the prod Secret:
    `uv run --frozen python -m clipcart_worker.cloud.ops secret --env main --i-mean-prod --env-file <that file>`
