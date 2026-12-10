@@ -29,6 +29,8 @@ function trainBlockedReason(me: Me | undefined, c: Character, latest: Lora | nul
   if (!me) return "Checking…";
   if (!me.features?.loraTraining) return "LoRA training is locked until the cloud GPU is switched on";
   if (!me.generationEnabled) return "GPU work is switched off right now";
+  // The cloud gate (owner's pause, budget used up, cloud GPU unavailable), the same rule as the training POST.
+  if (me.capacity && me.capacity.state !== "ok") return me.capacity.message ?? "The cloud GPU cannot take work right now";
   if (latest && isTraining(latest)) return "A training is already running";
   if (me.usageToday.loraTrainings >= me.limits.loraTrainingsPerDay)
     return `Daily limit reached (${me.limits.loraTrainingsPerDay} trainings) · resets 00:00 UTC`;

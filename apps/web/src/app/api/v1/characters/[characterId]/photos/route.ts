@@ -3,10 +3,12 @@ import { characterPhotos } from "@/db/schema";
 import { getOwnedCharacter, serializePhotos } from "@/server/characters";
 import { db } from "@/server/db";
 import { authed, json, uuidParam } from "@/server/http";
+import { expireOverdueAnalysis } from "@/server/housekeeping";
 import { maybeRewakePhotos } from "@/server/wake";
 
 export const GET = authed(async ({ user, params, requestId }) => {
   const c = await getOwnedCharacter(user.id, uuidParam(params.characterId, "Character"));
+  await expireOverdueAnalysis(c.id, requestId);
   const rows = await db
     .select()
     .from(characterPhotos)

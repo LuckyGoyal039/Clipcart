@@ -9,7 +9,7 @@ import { AnimateForm, type AnimateValues } from "@/components/video/animate-form
 import { VideosOffNotice, useVideosEnabled } from "@/components/video/video-feature";
 import { useApi } from "@/hooks/use-api";
 import { api, ApiProblem } from "@/lib/api";
-import type { Generation, Photo } from "@/lib/api-types";
+import type { Generation, Me, Photo } from "@/lib/api-types";
 import { DEFAULT_PHOTO_PROMPT, VIDEO_PROMPT_MAX } from "@/lib/video-schemas";
 import type { Video } from "@/lib/video-types";
 
@@ -95,6 +95,10 @@ function Form({ body, preview, prompt }: { body: Record<string, string>; preview
   const [idemKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The cloud gate (owner's pause, budget used up, cloud GPU unavailable): Animate is off with the reason BEFORE
+  // the form is filled, the same rule as POST /videos. A failed /me does not block (the API enforces it anyway).
+  const { data: me } = useApi<Me>("/api/v1/me");
+  const blockedReason = me?.capacity && me.capacity.state !== "ok" ? me.capacity.message : null;
 
   async function submit(v: AnimateValues) {
     setBusy(true);
@@ -108,5 +112,5 @@ function Form({ body, preview, prompt }: { body: Record<string, string>; preview
     }
   }
 
-  return <AnimateForm source={preview} defaults={{ prompt }} onSubmit={submit} busy={busy} error={error} />;
+  return <AnimateForm source={preview} defaults={{ prompt }} onSubmit={submit} busy={busy} error={error} blockedReason={blockedReason} />;
 }

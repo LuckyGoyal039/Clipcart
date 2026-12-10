@@ -22,6 +22,8 @@ export type AnimateFormProps = {
   busy?: boolean;
   /** A message from the API (problem detail), shown above the button. */
   error?: string | null;
+  /** Why nothing can be animated right now (e.g. the cloud budget is used up): the button stays off and this shows. */
+  blockedReason?: string | null;
   className?: string;
 };
 
@@ -29,7 +31,7 @@ export type AnimateFormProps = {
 const cpLen = (s: string) => [...s].length;
 
 /** Animate one still image: prompt, duration, motion preset and aspect. Presentational: the page posts. */
-export function AnimateForm({ source, defaults, onSubmit, busy = false, error, className }: AnimateFormProps) {
+export function AnimateForm({ source, defaults, onSubmit, busy = false, error, blockedReason, className }: AnimateFormProps) {
   const [prompt, setPrompt] = useState(defaults?.prompt ?? "");
   const [durationS, setDuration] = useState<VideoDuration>(defaults?.durationS ?? DEFAULT_VIDEO.durationS);
   const [motion, setMotion] = useState<VideoMotion>(defaults?.motion ?? DEFAULT_VIDEO.motion);
@@ -39,7 +41,7 @@ export function AnimateForm({ source, defaults, onSubmit, busy = false, error, c
   const len = cpLen(prompt);
   const tooLong = len > VIDEO_PROMPT_MAX;
   const blank = prompt.trim().length === 0;
-  const disabled = blank || tooLong;
+  const disabled = blank || tooLong || Boolean(blockedReason);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -82,6 +84,11 @@ export function AnimateForm({ source, defaults, onSubmit, busy = false, error, c
         <Field label="Aspect">
           <SegmentedControl label="Aspect" options={ASPECT_OPTIONS} value={aspect} onValueChange={setAspect} testId="animate-aspect" />
         </Field>
+        {blockedReason && (
+          <Alert tone="warn" testId="animate-blocked">
+            {blockedReason}
+          </Alert>
+        )}
         {error && (
           <Alert tone="bad" testId="animate-error">
             {error}

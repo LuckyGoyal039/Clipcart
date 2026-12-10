@@ -12,6 +12,7 @@ account-email
 advanced-toggle
 animate-aspect
 animate-aspect-*
+animate-blocked
 animate-duration
 animate-duration-*
 animate-error

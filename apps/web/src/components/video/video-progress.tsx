@@ -26,7 +26,7 @@ export type VideoProgressProps = {
 };
 
 export const QUEUED_HINT =
-  "Videos are made by the laptop worker. If none picks this up in 30 minutes it fails and does not count against your limit.";
+  "Videos are made on a cloud GPU that starts when needed. If none picks this up in 30 minutes it fails and does not count against your limit.";
 
 function elapsed(fromIso: string, now: number): string {
   const s = Math.max(0, Math.floor((now - Date.parse(fromIso)) / 1000));
