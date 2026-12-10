@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideCapacity, nextUtcMidnight, nextUtcMonth, OK } from "./capacity-rule";
+import { decideCapacity, nextUtcMidnight, nextUtcMonth, OK, videoReserveUsd } from "./capacity-rule";
 
 const NOW = new Date("2026-12-09T15:30:00Z");
 const B = { daily: 1.5, monthly: 10 };
@@ -43,5 +43,14 @@ describe("decideCapacity (the cloud gate)", () => {
   it("date helpers roll over months and years", () => {
     expect(nextUtcMidnight(new Date("2026-12-31T23:59:59Z")).toISOString()).toBe("2027-01-01T00:00:00.000Z");
     expect(nextUtcMonth(new Date("2026-02-15T00:00:00Z")).toISOString()).toBe("2026-03-01T00:00:00.000Z");
+  });
+});
+
+describe("videoReserveUsd", () => {
+  it("defaults to one worst-case LTX clip for ltx_modal and 0.10 otherwise; an explicit value wins", () => {
+    expect(videoReserveUsd({})).toBe(0.1);
+    expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "kenburns" })).toBe(0.1);
+    expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal" })).toBe(0.3);
+    expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal", VIDEO_RESERVE_USD: 0 })).toBe(0);
   });
 });

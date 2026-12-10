@@ -51,3 +51,12 @@ export function decideCapacity(
   return OK;
 }
 
+/** What one queued video reserves (see VIDEO_RESERVE_USD in env.ts). */
+export function videoReserveUsd(e: { VIDEO_RESERVE_USD?: number; CLIPCART_VIDEO_ENGINE?: string }): number {
+  if (e.VIDEO_RESERVE_USD !== undefined) return e.VIDEO_RESERVE_USD;
+  return e.CLIPCART_VIDEO_ENGINE === "ltx_modal" ? LTX_VIDEO_RESERVE_USD : DEFAULT_VIDEO_RESERVE_USD;
+}
+
+/** One worst-case ltx_modal clip: the remote L4 call at its cap plus the media pool's CPU job (python costs.py). */
+export const LTX_VIDEO_RESERVE_USD = 0.3;
+export const DEFAULT_VIDEO_RESERVE_USD = 0.1;

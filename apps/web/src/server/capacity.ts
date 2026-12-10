@@ -15,6 +15,8 @@
 import { sql } from "drizzle-orm";
 import type { Capacity } from "@/lib/api-types";
 import { OK, decideCapacity } from "@/lib/capacity-rule";
+
+export { videoReserveUsd } from "@/lib/capacity-rule";
 import { db } from "./db";
 import { env } from "./env";
 import { ApiError } from "./http";

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { jobs, videos } from "@/db/schema";
 import { createVideoSchema, listVideosQuerySchema } from "@/lib/video-schemas";
-import { assertCapacity } from "@/server/capacity";
+import { assertCapacity, videoReserveUsd } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { DAILY_VIDEO_LIMIT_PER_USER, MAX_ACTIVE_VIDEOS, activeVideos, secondsUntilUtcMidnight, videosUsedToday } from "@/server/guards";
@@ -18,6 +18,7 @@ import {
   readJson,
 } from "@/server/http";
 import { log } from "@/server/log";
+import { reservedTrainingUsd } from "@/server/loras";
 import { newestFirst, olderThan } from "@/server/pagination";
 import { resolveSource, serializeVideos, type VideoRow } from "@/server/videos";
 import { scheduleQueueWake } from "@/server/wake";
@@ -122,8 +123,13 @@ export const POST = authed(async ({ req, user, requestId }) => {
         );
       }
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
-      // must still fit under today's and this month's budget (VIDEO_RESERVE_USD).
-      await assertCapacity(tx, new Date(), e.VIDEO_RESERVE_USD);
+      // must still fit under today's and this month's budget: one per video already queued or running (every
+      // user's), one for this video, and every in-flight LoRA training's reserve.
+      const [{ n: inFlight }] = (await tx.execute(
+        sql`select count(*)::int as n from videos where status in ('queued', 'running')`,
+      )) as unknown as { n: number }[];
+      const trainings = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
+      await assertCapacity(tx, new Date(), videoReserveUsd(e) * (Number(inFlight) + 1) + trainings);
 
       const [video] = await tx
         .insert(videos)

@@ -51,9 +51,13 @@ const schema = z.object({
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
   // The cloud worker's monthly gate (same value as the Modal Secret's MONTHLY_BUDGET_USD): prod 16, dev 10.
   MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(10),
-  // A video is only queued while this much of today's and this month's budget is still left (one LTX clip on
-  // an L4 is a few cents; Ken Burns is less). 0 turns the reserve off.
-  VIDEO_RESERVE_USD: z.coerce.number().nonnegative().default(0.1),
+  // The video engine of the Modal media pool (the same value as the Secret's CLIPCART_VIDEO_ENGINE): kenburns or
+  // ltx_modal. Here it only sets the default video reserve below.
+  CLIPCART_VIDEO_ENGINE: z.preprocess(trimToUndefined, z.string().optional()),
+  // What one video may cost: a video is only queued while (videos already queued or running + 1) x this, plus the
+  // reserve of every queued or running LoRA training, still fits under today's and this month's budget. Unset:
+  // 0.30 with ltx_modal (one worst-case clip on an L4), else 0.10. 0 turns the reserve off.
+  VIDEO_RESERVE_USD: z.preprocess(emptyToUndefined, z.coerce.number().nonnegative().optional()),
   // Who drains the jobs queue. "modal" (the default): the Modal cloud worker, woken over HTTP after every
   // enqueue. "local" (being retired): the laptop worker polls; wakes are no-ops.
   WORKER_MODE: z.preprocess(emptyToUndefined, z.enum(["local", "modal"]).default("modal")),
@@ -102,6 +106,13 @@ const schema = z.object({
     }
   } else if (v.MODAL_WAKE_TOKEN.length < 32) {
     ctx.addIssue({ code: "custom", path: ["MODAL_WAKE_TOKEN"], message: "must be at least 32 characters" });
+  }
+  // The production wake endpoint is deployed with Modal proxy auth on (ops deploy --env main): without the token
+  // pair every wake would get a 401 and jobs would only start on the 30-minute sweep.
+  if (required && !v.MODAL_PROXY_TOKEN_ID && !v.MODAL_PROXY_TOKEN_SECRET) {
+    for (const k of ["MODAL_PROXY_TOKEN_ID", "MODAL_PROXY_TOKEN_SECRET"] as const) {
+      ctx.addIssue({ code: "custom", path: [k], message: "required on a production deploy (the wake endpoint has proxy auth)" });
+    }
   }
 }).superRefine(checkGooglePair);
 
