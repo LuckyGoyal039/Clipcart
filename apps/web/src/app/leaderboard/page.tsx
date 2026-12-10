@@ -15,13 +15,15 @@ import { Logo } from "@/components/logo";
 import { date } from "@/lib/leaderboard/format";
 import type { BenchmarkRun } from "@/lib/leaderboard/schema";
 import { modeText } from "@/lib/leaderboard/view";
+import { pageMetadata } from "@/lib/site";
 import { describeDbError, getLatestPublishedRun, getPublishedRun } from "@/server/benchmarks";
 import { log } from "@/server/log";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Leaderboard",
   description: "How well each face-lock method keeps a person's face, measured on synthetic and consented people with 95% intervals.",
-};
+  path: "/leaderboard",
+});
 
 type Load = { kind: "run"; run: BenchmarkRun } | { kind: "empty" } | { kind: "unavailable" };
 
