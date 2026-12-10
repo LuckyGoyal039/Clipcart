@@ -1,14 +1,25 @@
 /**
- * Deletes every e2e test user and their data: `pnpm --filter web e2e:cleanup`.
- * `-- --older-than-hours 6` deletes only users created at least 6 hours ago (the CI safety sweep).
+ * Deletes e2e test users and their data. Several runs share the DEV database, so it never deletes "everyone":
+ *   pnpm --filter web e2e:cleanup --older-than-hours 6   any run's test users at least 6 hours old (the CI sweep)
+ *   pnpm --filter web e2e:cleanup --run <runId>          the users of one run (its id is in their emails)
  */
 import { deleteTestUsers } from "./support/cleanup";
 
-const i = process.argv.indexOf("--older-than-hours");
-const olderThanHours = i === -1 ? undefined : Number(process.argv[i + 1]);
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i === -1 ? undefined : process.argv[i + 1];
+};
+const hoursArg = arg("--older-than-hours");
+const runId = arg("--run");
 
-deleteTestUsers(undefined, { olderThanHours }).then(
-  (n) => console.log(`deleted ${n} test user(s)${olderThanHours === undefined ? "" : ` older than ${olderThanHours} h`}`),
+if ((hoursArg === undefined) === (runId === undefined)) {
+  console.error("usage: e2e/cleanup.ts --older-than-hours <N> | --run <runId>  (exactly one)");
+  process.exit(2);
+}
+const olderThanHours = hoursArg === undefined ? undefined : Number(hoursArg);
+
+deleteTestUsers(undefined, { olderThanHours, runId }).then(
+  (n) => console.log(`deleted ${n} test user(s)${runId ? ` of run ${runId}` : ` older than ${olderThanHours} h`}`),
   (e: unknown) => {
     // Name only: a driver error can quote the connection string.
     console.error("cleanup failed:", e instanceof Error ? e.name : "error");

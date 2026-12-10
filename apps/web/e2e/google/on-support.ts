@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page, type Request } from "@playwright/test";
 import postgres from "postgres";
 import { FAKE_GOOGLE_CLIENT_SECRET, GOOGLE_BASE } from "../support/google-env";
+import { RUN_ID } from "../support/run-id";
 
 /** The Google-on test server of playwright.google.config.ts. */
 export const H3_BASE = GOOGLE_BASE;
@@ -31,7 +32,7 @@ export const TEXT = {
   tooMany: "Too many sign-in attempts in a short time. Wait a minute, then try again.",
 };
 
-export const h3Email = (tag = "") => `e2e-gon-${tag}${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`;
+export const h3Email = (tag = "") => `e2e-gon-${RUN_ID}-${tag}${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.clipcart.local`;
 export const randomSub = () => `h3sub${Date.now()}${Math.floor(Math.random() * 1e9)}`;
 
 export type Claims = { sub: string; email: string; email_verified?: boolean; name?: string; __token_status?: number };

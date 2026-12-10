@@ -7,12 +7,13 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type APIResponse } from "@playwright/test";
 import { TEST_EMAIL_DOMAIN } from "./cleanup";
 import { withSql } from "./account-seed";
+import { RUN_ID } from "./run-id";
 
 export const GDEL_PASSWORD = "password123";
 
 let n = 0;
 export const gdelEmail = (tag: string) =>
-  `e2e-gdel-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+  `e2e-gdel-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
 
 /** A fresh fake client IP per context, so Better Auth's per-IP sign-up limit does not couple tests. */
 export const randomIp = () =>

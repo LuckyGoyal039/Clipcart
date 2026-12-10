@@ -16,12 +16,13 @@ import { loadEnvFile } from "../../src/server/load-env";
 import { presignPut } from "../../src/server/storage";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "../support/cleanup";
 import { addReferencePhoto, seedGeneration, userIdByEmail } from "../support/seed";
+import { RUN_ID } from "../support/run-id";
 
 export const HV2_EMAIL_LIKE = `e2e-hv2-%@${TEST_EMAIL_DOMAIN}`;
 export const SCRATCH = process.env.HV2_SCRATCH ?? path.resolve(__dirname, "../../test-results/videos-hardening-scratch");
 let n = 0;
 export const hv2Email = (tag: string) =>
-  `e2e-hv2-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
+  `e2e-hv2-${RUN_ID}-${tag}-${Date.now()}-${++n}-${Math.floor(Math.random() * 1e6)}@${TEST_EMAIL_DOMAIN}`.toLowerCase();
 
 let sqlHandle: ReturnType<typeof postgres> | null = null;
 export function hdb() {

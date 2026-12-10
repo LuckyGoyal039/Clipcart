@@ -33,6 +33,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    env:
+      # In every test email; a cleanup without exact emails deletes only this job's users (e2e/support/run-id.ts).
+      E2E_RUN_ID: c${{ github.run_id }}a${{ github.run_attempt }}s${{ matrix.shard }}
     steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -128,6 +131,7 @@ jobs:
       cancel-in-progress: false
     env:
       CLIPCART_BENCH_CACHE_SECONDS: "0"   # runs are seeded seconds before the checks
+      E2E_RUN_ID: c${{ github.run_id }}a${{ github.run_attempt }}lb
     strategy:
       matrix:
         shard: [leaderboard]

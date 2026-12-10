@@ -138,3 +138,10 @@ def test_e2e_runs_a_production_server_behind_the_client_ip_proxy():
     start = [s["run"] for s in E2E_STEPS if "next start" in s.get("run", "")]
     assert start and all("client-ip-proxy.mjs 3000 3001" in r and "next dev" not in r for r in start)
     assert (clihelp.PYTHON_DIR.parent / "scripts" / "ci" / "client-ip-proxy.mjs").is_file()
+
+
+def test_e2e_every_test_job_has_its_own_run_id():
+    for name in ("playwright", "leaderboard"):
+        run_id = E2E_JOBS[name]["env"]["E2E_RUN_ID"]
+        assert "github.run_id" in run_id and "github.run_attempt" in run_id, name
+    assert "matrix.shard" in E2E_JOBS["playwright"]["env"]["E2E_RUN_ID"], "shards must not share a run id"
