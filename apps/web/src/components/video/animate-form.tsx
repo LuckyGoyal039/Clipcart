@@ -10,7 +10,15 @@ import { Slider } from "@/components/ds/slider/slider";
 import { Textarea } from "@/components/ds/textarea/textarea";
 import { ASPECT_OPTIONS, DURATION_OPTIONS } from "@/lib/ui-config/video-options";
 import { DEFAULT_VIDEO_CAPABILITIES, type VideoCapabilities } from "@/lib/video-capabilities";
-import { DEFAULT_VIDEO, VIDEO_INTENSITY, VIDEO_PROMPT_MAX, type VideoAspect, type VideoCamera, type VideoDuration } from "@/lib/video-schemas";
+import {
+  DEFAULT_VIDEO,
+  VIDEO_DURATIONS,
+  VIDEO_INTENSITY,
+  VIDEO_PROMPT_MAX,
+  type VideoAspect,
+  type VideoCamera,
+  type VideoDuration,
+} from "@/lib/video-schemas";
 import { intensityWord } from "@/lib/video-types";
 import { CameraPicker } from "./camera-picker";
 import { EMPTY_CANDIDATES, EndFrameField } from "./end-frame-field";
@@ -59,16 +67,22 @@ export function AnimateForm({
   className,
 }: AnimateFormProps) {
   const [prompt, setPrompt] = useState(defaults?.prompt ?? "");
-  const [durationS, setDuration] = useState<VideoDuration>(defaults?.durationS ?? DEFAULT_VIDEO.durationS);
+  const [durationPick, setDuration] = useState<VideoDuration>(defaults?.durationS ?? DEFAULT_VIDEO.durationS);
   const [cameraPick, setCamera] = useState<VideoCamera>(defaults?.camera ?? DEFAULT_VIDEO.camera);
   const [intensity, setIntensity] = useState<number>(defaults?.intensity ?? DEFAULT_VIDEO.intensity);
-  const [aspect, setAspect] = useState<VideoAspect>(defaults?.aspect ?? DEFAULT_VIDEO.aspect);
+  const [aspectPick, setAspect] = useState<VideoAspect>(defaults?.aspect ?? DEFAULT_VIDEO.aspect);
   const [endPick, setEndFrame] = useState<EndFrameChoice | null>(defaults?.endFrame ?? null);
   const sending = useRef(false);
 
-  // Effective values: an option the engine cannot make (now) falls back instead of being sent.
-  const camera: VideoCamera = caps.cameras.includes(cameraPick) ? cameraPick : "auto";
+  // Effective values: an option the engine cannot make (now) falls back instead of being sent. `auto` is always
+  // offered (the capability rule guarantees it; a hand-built list without it still gets it).
+  const cameras: readonly VideoCamera[] = caps.cameras.includes("auto") ? caps.cameras : ["auto", ...caps.cameras];
+  const camera: VideoCamera = cameras.includes(cameraPick) ? cameraPick : "auto";
   const endFrame = caps.endFrame ? endPick : null;
+  const durationS: VideoDuration = caps.durations.includes(durationPick)
+    ? durationPick
+    : ((VIDEO_DURATIONS as readonly number[]).find((d) => caps.durations.includes(d)) as VideoDuration | undefined) ?? durationPick;
+  const aspect: VideoAspect = caps.aspects.includes(aspectPick) ? aspectPick : (caps.aspects[0] ?? aspectPick);
   const intensityOff = camera === "static" || !caps.intensity;
 
   const len = cpLen(prompt);
@@ -107,7 +121,7 @@ export function AnimateForm({
           <p aria-hidden className="text-label uppercase text-muted">
             Camera
           </p>
-          <CameraPicker value={camera} onValueChange={setCamera} supported={caps.cameras} previewSrc={source.thumbnailUrl} intensity={intensityOff ? VIDEO_INTENSITY.default : intensity} />
+          <CameraPicker value={camera} onValueChange={setCamera} supported={cameras} previewSrc={source.thumbnailUrl} intensity={intensityOff ? VIDEO_INTENSITY.default : intensity} />
         </section>
         <Slider
           id="animate-intensity"
