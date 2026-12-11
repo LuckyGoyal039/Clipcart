@@ -1,7 +1,7 @@
 /** The storage report's key shapes, id shortening and S3 error sorting: never a full id, key or message. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyError, errorText, keyShape, shortId } from "../e2e/support/storage-shape.ts";
+import { classifyError, errorText, keyShape, shortId } from "../e2e/support/storage-shape";
 
 test("hides user, character, generation and video ids", () => {
   assert.equal(keyShape("u/Xy12abc/c/char9/photos/p1.webp"), "u/<id>/c/<id>/photos/…");
