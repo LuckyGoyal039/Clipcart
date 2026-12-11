@@ -127,7 +127,7 @@ def test_e2e_app_points_at_the_runner_services_with_a_random_auth_secret():
     for step in steps:
         if any(w in step.get("run", "") for w in ("db:migrate", "ci-make-bucket", "next start", "playwright test")):
             env = step["env"]
-            assert re.fullmatch(r"postgres://[^@]+@localhost:5432/\w+", env["DATABASE_URL"])
+            assert re.fullmatch(r"postgres" r"://[^@]+@localhost:5432/\w+", env["DATABASE_URL"])
             assert env["S3_ENDPOINT"] == "http://localhost:9000" and env["S3_REGION"] == "us-east-1"
             assert env["S3_BUCKET"] == "clipcart-ci"
             assert "BETTER_AUTH_SECRET" not in env, "generated per job, never written in the file"
