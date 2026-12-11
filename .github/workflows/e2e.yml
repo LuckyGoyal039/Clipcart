@@ -56,14 +56,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       # A service container cannot be given a command (`server /data`), so MinIO starts here, in the background,
-      # while the install and build run. It allows every origin by default; the rule below matches the app's
-      # origin only, like the cloud bucket's CORS rule, so presigned browser PUTs from :3000 work.
+      # while the install and build run. MinIO no longer publishes images (minio/minio is gone from Docker Hub),
+      # so this is the maintained community build of the same server, pinned to a release. MinIO allows every
+      # origin by default; the rule below allows the app's origin only, like the cloud bucket's CORS rule, so
+      # presigned browser PUTs from :3000 work.
       - name: Start MinIO (S3-compatible store inside the runner)
         run: |
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
             -e MINIO_API_CORS_ALLOW_ORIGIN="http://localhost:3000,http://127.0.0.1:3000" \
-            minio/minio:RELEASE.2025-09-07T16-13-09Z server /data
+            pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (reads pnpm@10.27.0 from packageManager)
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: pnpm }

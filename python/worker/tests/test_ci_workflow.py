@@ -111,7 +111,7 @@ def test_e2e_test_jobs_run_their_own_postgres_and_minio():
     assert steps == E2E_JOBS["leaderboard"]["steps"]
     runs = [s.get("run", "") for s in steps]
     minio = next(i for i, r in enumerate(runs) if "docker run" in r)
-    assert "minio/minio:RELEASE." in runs[minio] and "server /data" in runs[minio], "pin a MinIO release, never latest"
+    assert "/minio:RELEASE." in runs[minio] and "server /data" in runs[minio], "pin a MinIO release, never latest"
     assert "MINIO_API_CORS_ALLOW_ORIGIN" in runs[minio] and "http://localhost:3000" in runs[minio]
     migrate = next(i for i, r in enumerate(runs) if "pnpm --filter web db:migrate" in r)
     bucket = next(i for i, r in enumerate(runs) if "ci-make-bucket.mjs" in r)
