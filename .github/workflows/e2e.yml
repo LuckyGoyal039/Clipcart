@@ -175,16 +175,13 @@ jobs:
           retention-days: 2
           if-no-files-found: ignore
 
-  # The leaderboard suite seeds and then deletes every `e2e-lb-*` bench run. Its database is now private to the
-  # job, but it still runs in one global group (never cancelled mid-run), as before.
+  # The leaderboard suite seeds and then deletes every `e2e-lb-*` bench run. Its database is private to the job,
+  # so runs no longer need to wait for each other.
   leaderboard:
     name: playwright (leaderboard)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    concurrency:
-      group: e2e-leaderboard
-      cancel-in-progress: false
     services: *ci-services
     env:
       CLIPCART_BENCH_CACHE_SECONDS: "0"   # runs are seeded seconds before the checks

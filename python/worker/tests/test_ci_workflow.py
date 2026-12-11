@@ -155,9 +155,10 @@ def test_e2e_runs_no_gpu_or_worker_suites_and_uploads_no_traces():
     assert all(s.get("if") == "failure()" for s in uploads)
 
 
-def test_e2e_leaderboard_runs_one_at_a_time_everywhere():
+def test_e2e_leaderboard_has_its_own_database_and_no_cache():
     lb = E2E_JOBS["leaderboard"]
-    assert lb["concurrency"] == {"group": "e2e-leaderboard", "cancel-in-progress": False}
+    assert "concurrency" not in lb, "its database is private to the job: no global queue needed"
+    assert lb["services"] == E2E_JOBS["playwright"]["services"]
     assert lb["env"]["CLIPCART_BENCH_CACHE_SECONDS"] == "0"
 
 
