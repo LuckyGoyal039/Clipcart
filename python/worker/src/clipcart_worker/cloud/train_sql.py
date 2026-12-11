@@ -37,8 +37,8 @@ SELECT j.id AS job_id, l.id AS lora_id, l.preset,
        coalesce((l.config->>'reserveUsd')::numeric, %(fallback)s) AS reserve_usd
   FROM jobs j JOIN loras l ON l.id::text = j.payload->>'loraId'
  WHERE j.type = 'train_lora' AND j.status = 'waiting' AND j.run_after <= now() AND l.status = 'queued'
-   AND (%(email)s::text IS NULL OR EXISTS (SELECT 1 FROM "user" u
-                                            WHERE u.id = l.user_id AND u.email LIKE %(email)s::text))
+   AND (%(email)s::text IS NULL OR EXISTS (SELECT 1 FROM characters c JOIN "user" u ON u.id = c.user_id
+                                            WHERE c.id = l.character_id AND u.email LIKE %(email)s::text))
  ORDER BY j.created_at
  LIMIT 1
 """
