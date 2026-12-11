@@ -66,7 +66,7 @@ def test_python_runs_on_windows_with_pinned_uv_and_ci_settings():
     assert not any("uv run" in s.get("run", "") for s in py["steps"] if s.get("working-directory") == "python/local_gpu")
 
 
-# ---- .github/workflows/e2e.yml: the only workflow that may hold secrets (DEV only, environment e2e-dev) ----
+# ---- .github/workflows/e2e.yml: self-contained (throwaway Postgres + MinIO in the runner), no secrets, no cloud ----
 
 E2E_FILE = WORKFLOW.parent / "e2e.yml"
 E2E_TEXT = E2E_FILE.read_text(encoding="utf-8")
@@ -74,38 +74,69 @@ E2E = yaml.safe_load(E2E_TEXT)
 E2E_JOBS = E2E["jobs"]
 E2E_STEPS = [s for job in E2E_JOBS.values() for s in job.get("steps", [])]
 FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
+TEST_JOBS = ("playwright", "leaderboard")
 
 
 def test_ci_yml_uses_no_environment():
-    assert "environment" not in TEXT, "secrets belong in e2e.yml (environment e2e-dev), never in ci.yml"
+    assert "environment" not in TEXT, "no workflow here needs a GitHub Environment except release.yml"
 
 
-def test_e2e_triggers_and_read_only_token():
+def test_e2e_runs_only_on_prs_and_by_hand_and_skips_docs():
     on = E2E.get("on", E2E.get(True))
+    assert set(on) == {"pull_request", "workflow_dispatch"}, "no push trigger: every PR already ran it"
     assert {"dev", "main"} <= set(on["pull_request"]["branches"])
-    assert "dev" in on["push"]["branches"]
+    assert {"**/*.md", "docs/**"} <= set(on["pull_request"]["paths-ignore"])
     assert "pull_request_target" not in E2E_TEXT
     assert E2E["permissions"] == {"contents": "read"}
     assert "pull_request.number || github.ref" in E2E["concurrency"]["group"]
 
 
-def test_e2e_every_job_skips_forks_uses_e2e_dev_and_has_a_timeout():
+def test_e2e_every_job_skips_forks_and_has_a_timeout_and_no_environment():
     for name, job in E2E_JOBS.items():
         assert FORK_GUARD in str(job["if"]), name
-        assert job["environment"] == "e2e-dev", name
+        assert "environment" not in job, f"{name}: the browser tests need no GitHub Environment (no secrets)"
         assert "timeout-minutes" in job, name
 
 
-def test_e2e_secrets_only_in_step_env_and_dev_only():
-    names = re.findall(r"(?:secrets|vars)\.(\w+)", E2E_TEXT)
-    assert names and not [n for n in names if "PROD" in n.upper()], "prod values never go to GitHub"
-    assert "secrets." not in str(E2E.get("env", {}))
-    for job in E2E_JOBS.values():
-        assert "secrets." not in str(job.get("env", {})), "secrets go on the steps that need them, not the job"
-    for step in E2E_STEPS:
-        if "secrets." in str(step.get("env", {})):
-            assert "pnpm install" not in step.get("run", "") and "build" not in step.get("run", "")
-        assert "secrets." not in str(step.get("run", "")) and "secrets." not in str(step.get("with", {}))
+def test_e2e_uses_no_secrets_or_cloud():
+    assert not re.search(r"\b(secrets|vars)\.", E2E_TEXT), "e2e.yml runs on throwaway services only"
+
+
+def test_e2e_test_jobs_run_their_own_postgres_and_minio():
+    for name in TEST_JOBS:
+        pg = E2E_JOBS[name]["services"]["postgres"]
+        assert pg["image"].startswith("pgvector/pgvector:pg"), f"{name}: migration 0000 enables pgvector"
+        assert "5432:5432" in pg["ports"] and "--health-cmd" in pg["options"]
+    steps = E2E_JOBS["playwright"]["steps"]
+    assert steps == E2E_JOBS["leaderboard"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    minio = next(i for i, r in enumerate(runs) if "docker run" in r)
+    assert "/minio:RELEASE." in runs[minio] and "server /data" in runs[minio], "pin a MinIO release, never latest"
+    assert "MINIO_API_CORS_ALLOW_ORIGIN" in runs[minio] and "http://localhost:3000" in runs[minio]
+    migrate = next(i for i, r in enumerate(runs) if "pnpm --filter web db:migrate" in r)
+    bucket = next(i for i, r in enumerate(runs) if "ci-make-bucket.mjs" in r)
+    server = next(i for i, r in enumerate(runs) if "next start" in r)
+    tests = next(i for i, r in enumerate(runs) if "playwright test" in r)
+    assert minio < migrate < server < tests and bucket < server
+    assert "access-control-allow-origin" in runs[bucket].lower(), "the job checks CORS for presigned browser PUTs"
+    assert (clihelp.PYTHON_DIR.parent / "apps" / "web" / "scripts" / "ci-make-bucket.mjs").is_file()
+
+
+def test_e2e_app_points_at_the_runner_services_with_a_random_auth_secret():
+    steps = E2E_JOBS["playwright"]["steps"]
+    for step in steps:
+        if any(w in step.get("run", "") for w in ("db:migrate", "ci-make-bucket", "next start", "playwright test")):
+            env = step["env"]
+            assert re.fullmatch(r"postgres" r"://[^@]+@localhost:5432/\w+", env["DATABASE_URL"])
+            assert env["S3_ENDPOINT"] == "http://localhost:9000" and env["S3_REGION"] == "us-east-1"
+            assert env["S3_BUCKET"] == "clipcart-ci"
+            assert "BETTER_AUTH_SECRET" not in env, "generated per job, never written in the file"
+    names = [s.get("name", "") for s in steps]
+    gen = next(i for i, s in enumerate(steps) if "BETTER_AUTH_SECRET=" in s.get("run", ""))
+    assert "openssl rand" in steps[gen]["run"] and "::add-mask::" in steps[gen]["run"]
+    build = next(i for i, n in enumerate(names) if n.startswith("Build"))
+    assert build < gen, "the build never sees the auth secret"
+    assert "env" not in steps[build]
 
 
 def test_e2e_every_action_is_pinned_to_a_full_commit_sha():
@@ -124,15 +155,22 @@ def test_e2e_runs_no_gpu_or_worker_suites_and_uploads_no_traces():
     assert all(s.get("if") == "failure()" for s in uploads)
 
 
-def test_e2e_leaderboard_runs_one_at_a_time_everywhere():
+def test_e2e_leaderboard_has_its_own_database_and_no_cache():
     lb = E2E_JOBS["leaderboard"]
-    assert lb["concurrency"] == {"group": "e2e-leaderboard", "cancel-in-progress": False}
+    assert "concurrency" not in lb, "its database is private to the job: no global queue needed"
+    assert lb["services"] == E2E_JOBS["playwright"]["services"]
     assert lb["env"]["CLIPCART_BENCH_CACHE_SECONDS"] == "0"
 
 
 def test_e2e_sweep_only_removes_stale_users():
     sweep = [s["run"] for s in E2E_STEPS if "cleanup.ts" in s.get("run", "")]
-    assert sweep and all("--older-than-hours 6" in r for r in sweep)
+    assert all("--older-than-hours 6" in r for r in sweep)  # none today: each job's database vanishes with it
+
+
+def test_e2e_ok_gates_every_test_job():
+    gate = E2E_JOBS["e2e-ok"]
+    assert "always()" in str(gate["if"])
+    assert set(gate["needs"]) == set(E2E_JOBS) - {"e2e-ok"}
 
 
 def test_e2e_runs_a_production_server_behind_the_client_ip_proxy():
