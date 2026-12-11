@@ -1,18 +1,18 @@
 name: E2E
 
-# Playwright browser tests against the DEV Neon branch and DEV storage, so they no longer run on the laptop.
-# Secrets live in the GitHub Environment `e2e-dev` (DEV values only, never prod); ci.yml stays secret-free.
-# Only suites that need no GPU and no real worker run here. How to read a red run: docs/runbooks/ci.md
+# Playwright browser tests on GitHub, so they no longer run on the laptop. Each test job runs its own throwaway
+# Postgres (pgvector) and MinIO (S3-compatible) inside the runner: no secrets, no GitHub Environment, and no
+# cloud quota (Neon database or object storage) is touched. Only suites that need no GPU and no real worker
+# run here. How to read a red run: docs/runbooks/ci.md
 
 on:
   pull_request:
     branches: [dev, main]
-  push:
-    branches: [dev]
+    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
-  contents: read          # `pull_request` (never _target): fork PRs get no secrets, and every job skips them anyway
+  contents: read          # `pull_request` (never _target): fork PRs get a read-only token, and every job skips them anyway
 
 concurrency:
   group: e2e-${{ github.event.pull_request.number || github.ref }}
@@ -21,24 +21,49 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: "1"
   CLIPCART_ENV_FILE: ${{ github.workspace }}/.ci-no-such.env   # never exists: every value comes from the step env
+  # Throwaway MinIO login, only valid inside this runner (not a secret).
+  MINIO_ROOT_USER: clipcart-ci
+  MINIO_ROOT_PASSWORD: clipcart-ci-minio-only
 
 jobs:
   playwright:
     name: playwright (shard ${{ matrix.shard }}/4)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    environment: e2e-dev
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    # A fresh, empty Postgres per job (migration 0000 enables pgvector, so the pgvector image).
+    services: &ci-services
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: clipcart
+          POSTGRES_PASSWORD: clipcart-ci-db-only
+          POSTGRES_DB: clipcart_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U clipcart -d clipcart_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       # In every test email; a cleanup without exact emails deletes only this job's users (e2e/support/run-id.ts).
       E2E_RUN_ID: c${{ github.run_id }}a${{ github.run_attempt }}s${{ matrix.shard }}
     steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # A service container cannot be given a command (`server /data`), so MinIO starts here, in the background,
+      # while the install and build run. It allows every origin by default; the rule below matches the app's
+      # origin only, like the cloud bucket's CORS rule, so presigned browser PUTs from :3000 work.
+      - name: Start MinIO (S3-compatible store inside the runner)
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            -e MINIO_API_CORS_ALLOW_ORIGIN="http://localhost:3000,http://127.0.0.1:3000" \
+            minio/minio:RELEASE.2025-09-07T16-13-09Z server /data
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (reads pnpm@10.27.0 from packageManager)
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: pnpm }
@@ -65,31 +90,53 @@ jobs:
           path: apps/web/.next/cache
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/web/next.config.ts') }}
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-      - name: Build (no secrets)
+      - name: Build (no env)
         run: pnpm --filter web build
-      # A production server, as the suites expect (dev mode's double effects break the polling tests). Better Auth
-      # rate-limits sign-up per client IP there, and every request here comes from one fast machine, so a small
-      # proxy on :3000 gives each request without x-forwarded-for its own fake client IP (scripts/ci/client-ip-proxy.mjs).
-      - name: Start the production server behind the client-IP proxy
-        # The DEV secrets reach only the steps that start the server or run tests (never install or build).
-        env: &dev-env
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+      # A new random auth secret per job, after the build so the build never sees it.
+      - name: Random auth secret for this job
+        run: |
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$secret"
+          echo "BETTER_AUTH_SECRET=$secret" >> "$GITHUB_ENV"
+      - name: Migrate the throwaway database
+        env: &ci-env
+          DATABASE_URL: postgres://clipcart:clipcart-ci-db-only@localhost:5432/clipcart_ci
           BETTER_AUTH_URL: http://localhost:3000
-          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
-          S3_REGION: ${{ vars.S3_REGION }}
-          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
-          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          S3_ENDPOINT: http://localhost:9000
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: ${{ env.MINIO_ROOT_USER }}
+          S3_SECRET_ACCESS_KEY: ${{ env.MINIO_ROOT_PASSWORD }}
+          S3_BUCKET: clipcart-ci
           GENERATION_ENABLED: "true"
           VIDEO_ENABLED: "true"
           TALKING_ENABLED: "true"   # V4 talking videos (the talking API, the UI contract and the talking-ui suite)
           DAILY_BUDGET_USD: "1.00"
-          # No cloud worker runs here, so the suites' videos stay queued on the shared dev DB; with the default $0.10
-          # reserve per queued video a burst of them would fill the $1.00 budget. A small reserve keeps the rule
-          # exercised without making the API suites depend on what other runs left queued.
+          # No cloud worker runs here, so the suites' videos stay queued; with the default $0.10 reserve per queued
+          # video a burst of them would fill the $1.00 budget. A small reserve keeps the rule exercised.
           VIDEO_RESERVE_USD: "0.01"
           # No Google keys: the app runs with Google sign-in off (the google-off project checks exactly that).
+        run: pnpm --filter web db:migrate
+      - name: Create the bucket and check MinIO's CORS for the app's origin
+        env: *ci-env
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:9000/minio/health/live > /dev/null 2>&1; then break; fi
+            if [ "$i" = 30 ]; then echo "::error::MinIO did not start"; docker logs minio | tail -n 30; exit 1; fi
+            sleep 2
+          done
+          node apps/web/scripts/ci-make-bucket.mjs
+          headers="$(curl -sS -o /dev/null -D - -X OPTIONS "http://localhost:9000/$S3_BUCKET/cors-check" \
+            -H "Origin: http://localhost:3000" -H "Access-Control-Request-Method: PUT" \
+            -H "Access-Control-Request-Headers: content-type")"
+          if ! printf '%s' "$headers" | grep -qi '^access-control-allow-origin: http://localhost:3000'; then
+            echo "::error::MinIO does not allow presigned PUTs from http://localhost:3000"; printf '%s\n' "$headers"; exit 1
+          fi
+          echo "bucket ready, CORS allows http://localhost:3000"
+      # A production server, as the suites expect (dev mode's double effects break the polling tests). Better Auth
+      # rate-limits sign-up per client IP there, and every request here comes from one fast machine, so a small
+      # proxy on :3000 gives each request without x-forwarded-for its own fake client IP (scripts/ci/client-ip-proxy.mjs).
+      - name: Start the production server behind the client-IP proxy
+        env: *ci-env
         run: |
           nohup pnpm --filter web exec next start -p 3001 -H 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
           nohup node scripts/ci/client-ip-proxy.mjs 3000 3001 > "$RUNNER_TEMP/proxy.log" 2>&1 &
@@ -101,7 +148,7 @@ jobs:
           tail -n 50 "$RUNNER_TEMP/server.log"; tail -n 20 "$RUNNER_TEMP/proxy.log"
           exit 1
       - name: Playwright tests (no traces, no videos)
-        env: *dev-env
+        env: *ci-env
         working-directory: apps/web
         run: |
           if [ "${{ matrix.shard }}" = "leaderboard" ]; then
@@ -112,9 +159,11 @@ jobs:
               --project=photos-ui --project=e2e-extra --project=google-off \
               --project=hostile-v3 --project=hostile-v3-ui --project=talking-ui
           fi
-      - name: Server log (last lines)
+      - name: Server and MinIO logs (last lines)
         if: failure()
-        run: tail -n 100 "$RUNNER_TEMP/server.log" || true
+        run: |
+          tail -n 100 "$RUNNER_TEMP/server.log" || true
+          docker logs minio 2>&1 | tail -n 30 || true
       - name: Upload HTML report (screenshots only)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -124,17 +173,17 @@ jobs:
           retention-days: 2
           if-no-files-found: ignore
 
-  # The leaderboard suite seeds and then deletes every `e2e-lb-*` bench run, so only one may run at a time
-  # anywhere (one global group, never cancelled mid-run).
+  # The leaderboard suite seeds and then deletes every `e2e-lb-*` bench run. Its database is now private to the
+  # job, but it still runs in one global group (never cancelled mid-run), as before.
   leaderboard:
     name: playwright (leaderboard)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    environment: e2e-dev
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
       group: e2e-leaderboard
       cancel-in-progress: false
+    services: *ci-services
     env:
       CLIPCART_BENCH_CACHE_SECONDS: "0"   # runs are seeded seconds before the checks
       E2E_RUN_ID: c${{ github.run_id }}a${{ github.run_attempt }}lb
@@ -143,33 +192,15 @@ jobs:
         shard: [leaderboard]
     steps: *test-steps
 
+  # Only the gate: each test job's database and bucket vanish with its runner, so there is nothing to sweep.
   e2e-ok:
     name: e2e-ok
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     needs: [playwright, leaderboard]
-    environment: e2e-dev
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24, cache: pnpm }
-      - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
-      # The suites delete their own users. This sweep only removes e2e-* users at least 6 hours old
-      # (leftovers of a crashed run), so it can never touch a run still in progress here or on a laptop.
-      - name: Safety sweep of stale e2e users
-        env: *dev-env
-        run: pnpm --filter web exec tsx e2e/cleanup.ts --older-than-hours 6
-      # Read-only: what fills the DEV bucket (by owner and kind), so an S3 QuotaExceeded shows its cause in the log.
-      - name: Storage usage report
-        if: always()
-        env: *dev-env
-        run: pnpm --filter web exec tsx e2e/storage-usage.ts
       - name: Every test job must have succeeded
-        if: always()
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
