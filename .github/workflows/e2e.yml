@@ -116,6 +116,7 @@ jobs:
           # No cloud worker runs here, so the suites' videos stay queued; with the default $0.10 reserve per queued
           # video a burst of them would fill the $1.00 budget. A small reserve keeps the rule exercised.
           VIDEO_RESERVE_USD: "0.01"
+          TALKING_RESERVE_USD: "0.01"   # the same for queued talking videos (default 0.10)
           # No Google keys: the app runs with Google sign-in off (the google-off project checks exactly that).
         run: pnpm --filter web db:migrate
       - name: Create the bucket and check MinIO's CORS for the app's origin
