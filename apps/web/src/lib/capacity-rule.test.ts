@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideCapacity, nextUtcMidnight, nextUtcMonth, OK, videoReserveUsd } from "./capacity-rule";
+import { decideCapacity, nextUtcMidnight, nextUtcMonth, OK, talkingReserveUsd, videoReserveUsd } from "./capacity-rule";
 
 const NOW = new Date("2026-12-09T15:30:00Z");
 const B = { daily: 1.5, monthly: 10 };
@@ -52,5 +52,14 @@ describe("videoReserveUsd", () => {
     expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "kenburns" })).toBe(0.1);
     expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal" })).toBe(0.3);
     expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal", VIDEO_RESERVE_USD: 0 })).toBe(0);
+  });
+});
+
+describe("talkingReserveUsd", () => {
+  it("defaults to one worst-case Ditto clip for ditto_modal and 0.10 otherwise; an explicit value wins", () => {
+    expect(talkingReserveUsd({})).toBe(0.1);
+    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "audiopulse" })).toBe(0.1);
+    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal" })).toBe(0.15);
+    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal", TALKING_RESERVE_USD: 0 })).toBe(0);
   });
 });

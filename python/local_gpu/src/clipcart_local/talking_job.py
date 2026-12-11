@@ -66,12 +66,13 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
     if tts is None or talker is None:
         return fail(rt, repo, job, vid, video_job.failure_of(vapi.EngineUnavailable("engine_not_loaded")), jlog)
     label, tts_label = vapi.engine_label(talker), vapi.engine_label(tts)
+    gpu_type = rt.talking_gpu_type or rt.gpu_type
     started = False
 
     def write(stage: str, p: int) -> None:
         nonlocal started
         if not started:  # the first write also sets status=running, started_at, queue_ms, engine
-            repo.mark_started(vid, stage, p, label, rt.gpu_type)
+            repo.mark_started(vid, stage, p, label, gpu_type)
             started = True
         else:
             repo.write_progress(vid, stage, p)
@@ -199,7 +200,7 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
             "video": {"storage_key": keys["video"], "poster_key": keys["poster"], "thumb_key": keys["thumb"],
                       "width": vf.width, "height": vf.height, "fps": vf.fps, "frames": vf.frames,
                       "duration_ms": vf.duration_ms, "size_bytes": len(mp4), "run_ms": run_ms, "engine": label,
-                      "gpu_type": rt.gpu_type, "audio_duration_ms": audio.duration_ms, "tts_engine": tts_label,
+                      "gpu_type": gpu_type, "audio_duration_ms": audio.duration_ms, "tts_engine": tts_label,
                       "duration_s": talking_policy.duration_s(audio.duration_ms)},
         }
         try:

@@ -56,8 +56,14 @@ def cost_of(seconds: float | Decimal, pool: c.Pool = c.GPU_POOL) -> Decimal:
 
 
 def remote_rate(spec: dict) -> Decimal:
-    """USD/s of a real-model container (constants.REMOTE_ENGINES entry)."""
-    return pricing.expected_rate(str(spec["gpu"]), float(spec["cpu"]), Decimal(int(spec["memory_mib"])) / Decimal(1024))
+    """USD/s of a real-model container (constants.REMOTE_ENGINES entry; "gpu" None = CPU only)."""
+    gpu = spec.get("gpu")
+    return pricing.expected_rate(str(gpu) if gpu else None, float(spec["cpu"]), Decimal(int(spec["memory_mib"])) / Decimal(1024))
+
+
+def remote_label(spec: dict) -> str:
+    """usage_events.gpu_type of a real-model row: "L4" for a GPU container, "cpu" for Kokoro."""
+    return str(spec.get("label") or spec.get("gpu") or c.CPU_LABEL)
 
 
 def remote_cost_of(seconds: float | Decimal, spec: dict) -> Decimal:
@@ -69,14 +75,18 @@ def remote_call_worst_usd(spec: dict) -> Decimal:
     return remote_cost_of(float(spec.get("cap_s") or 0) + float(spec.get("tail_s") or 0), spec)
 
 
-def media_reserve_usd(engine: str | None) -> Decimal:
-    """What one video may still cost when the media pool claims it: the CPU job at its cap plus, for a real-model
-    engine, one remote call at its cap. The drain claims a video only while this still fits under both budgets."""
-    reserve = cost_of(c.MEDIA_JOB_MAX_S, c.MEDIA_POOL)
+def _remote_worst(engine: str | None) -> Decimal:
     spec = c.REMOTE_ENGINES.get((engine or "").strip())
-    if spec is not None:
-        reserve += remote_call_worst_usd(spec)
-    return reserve
+    return remote_call_worst_usd(spec) if spec is not None else Decimal(0)
+
+
+def media_reserve_usd(engine: str | None, tts_engine: str | None = None, talking_engine: str | None = None) -> Decimal:
+    """What one media job may still cost when the media pool claims it: the CPU job at its cap plus the larger of
+    a video (one remote call of the video engine at its cap) and a talking video (one voice call plus one talking
+    call, each at its cap). The drain claims a job only while this still fits under both budgets."""
+    video = _remote_worst(engine)
+    talking = _remote_worst(tts_engine) + _remote_worst(talking_engine)
+    return cost_of(c.MEDIA_JOB_MAX_S, c.MEDIA_POOL) + max(video, talking)
 
 
 def lines() -> list[str]:

@@ -366,8 +366,9 @@ def test_claim_scope_adds_the_email_rule_to_every_queue_query():
     repo.fail_overdue(30)
     repo.fail_overdue_analyze(30)
     repo.fail_waiting(queue_sql.BUDGET_EXHAUSTED, ("generate",))
+    repo.fail_overdue_videos(30)
     jobs_sql = [e for e in conn.log if "FROM jobs" in e["sql"]]
-    assert len(jobs_sql) == 6
+    assert len(jobs_sql) == 7
     for e in jobs_sql:
         assert "u.email LIKE %(email)s::text" in e["sql"] and e["params"]["email"] == "e2e-cf-%@test.clipcart.local"
         # the scope sits in the jobs selection, before the status rule

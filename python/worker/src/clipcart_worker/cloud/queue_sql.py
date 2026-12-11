@@ -16,7 +16,16 @@ from typing import Any
 
 from clipcart_local.db import PgRepo
 
-from clipcart_worker.cloud.constants import CONTROL_WORKER_ID, DB_CONNECT_TIMEOUT_S, GPU_POOL, POOLS, STALE_AFTER_S, Pool
+from clipcart_worker.cloud.constants import (
+    CONTROL_WORKER_ID,
+    DB_CONNECT_TIMEOUT_S,
+    GPU_POOL,
+    MEDIA_POOL,
+    POOLS,
+    QUEUE_TIMEOUT_MIN,
+    STALE_AFTER_S,
+    Pool,
+)
 
 QUEUE_TIMEOUT_CODE = "TIMEOUT"
 QUEUE_TIMEOUT_REASON = "queue_timeout"
@@ -82,6 +91,24 @@ UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, lock
  WHERE j.id = o.id
 RETURNING j.id, j.payload
 """
+
+# Waiting video jobs (generate_video, generate_talking) no media worker picked up for this long fail, and their
+# queued videos fail with the web's lazy-expiry message (apps/web/src/server/overdue-sql.ts, the same rule), so a
+# user who never comes back does not keep a job that wakes the media pool forever.
+FAIL_OVERDUE_VIDEO_JOBS_SQL = """
+WITH overdue AS (
+    SELECT id FROM jobs
+     WHERE status = 'waiting' AND type = ANY(%(types)s) AND run_after < now() - make_interval(mins => %(mins)s)
+     ORDER BY run_after
+     FOR UPDATE SKIP LOCKED
+)
+UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, locked_by = NULL,
+       last_error = %(err)s, result = %(result)s::jsonb, updated_at = now()
+  FROM overdue o
+ WHERE j.id = o.id
+RETURNING j.id, j.payload
+"""
+VIDEO_QUEUE_TIMEOUT_MESSAGE = "No video worker picked this up within 30 minutes. Try again."
 
 RESET_PHOTOS_SQL = """
 UPDATE character_photos SET status = 'uploaded',
@@ -307,13 +334,28 @@ class QueueOps(PgRepo):
                                        if r.get("type") == "analyze_photos") if c})
             if cids:
                 self.conn.execute(RESET_PHOTOS_SQL, {"code": code, "ids": cids})
-            vids = [v for v in (video_id_of(r.get("payload")) for r in rows
-                                if r.get("type") in ("generate_video", "generate_talking")) if v]
+            vids = [v for v in (video_id_of(r.get("payload")) for r in rows if r.get("type") in MEDIA_POOL.types) if v]
             if vids:
                 self.conn.execute(FAIL_WAITING_VIDEOS_SQL, {"code": code, "msg": message, "ids": vids})
             lids = [x for x in (_uuid_of(r.get("payload"), "loraId") for r in rows if r.get("type") == "train_lora") if x]
             if lids:
                 self.conn.execute(FAIL_WAITING_LORAS_SQL, {"code": code, "msg": message, "ids": lids})
+        return [str(r["id"]) for r in rows]
+
+    def fail_overdue_videos(self, minutes: int = QUEUE_TIMEOUT_MIN) -> list[str]:
+        """Fail waiting video and talking jobs older than `minutes` (TIMEOUT); their queued videos fail too."""
+        err = f"{QUEUE_TIMEOUT_CODE}/{QUEUE_TIMEOUT_REASON}: {VIDEO_QUEUE_TIMEOUT_MESSAGE}"
+        result = json.dumps({"error": {"code": QUEUE_TIMEOUT_CODE, "reason": QUEUE_TIMEOUT_REASON}})
+        with self.conn.transaction():
+            rows = self.conn.execute(
+                self._sql(FAIL_OVERDUE_VIDEO_JOBS_SQL),
+                {"types": list(MEDIA_POOL.types), "mins": int(minutes), "err": err, "result": result,
+                 "email": self.email_like},
+            ).fetchall()
+            vids = [v for v in (video_id_of(r.get("payload")) for r in rows) if v]
+            if vids:
+                self.conn.execute(FAIL_WAITING_VIDEOS_SQL,
+                                  {"code": QUEUE_TIMEOUT_CODE, "msg": VIDEO_QUEUE_TIMEOUT_MESSAGE, "ids": vids})
         return [str(r["id"]) for r in rows]
 
     def fail_overdue(self, minutes: int) -> list[str]:

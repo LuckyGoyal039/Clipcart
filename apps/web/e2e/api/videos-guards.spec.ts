@@ -184,7 +184,10 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   // cloud gate (pause, daily + monthly budget) with a per-video reserve, after the caps, through the shared capacity
   // rule (no hand-rolled usage sums), and wake the worker after the enqueue
   expect(list + queue + talking).not.toContain("usageEvents");
-  expect(queue).toContain("await assertCapacity(tx, new Date(), videoReserveUsd(e)");
+  // Stage D: in-flight talking videos count at the talking reserve, this video at its own kind's reserve
+  expect(queue).toContain("const inFlight = videoReserveUsd(e) * Number(animate) + talkingReserveUsd(e) * Number(talking);");
+  expect(queue).toContain("await assertCapacity(tx, new Date(), inFlight + reserveFor(jobType) + trainings);");
+  expect(queue).toContain('return jobType === "generate_talking" ? talkingReserveUsd(e) : videoReserveUsd(e);');
   expect(queue.indexOf("assertCapacity(tx")).toBeGreaterThan(queue.indexOf("activeVideos(tx"));
   expect(queue).toContain('scheduleQueueWake("video", created.video.id, requestId);');
 });
