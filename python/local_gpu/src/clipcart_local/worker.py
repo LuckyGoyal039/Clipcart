@@ -78,6 +78,7 @@ class Runtime:
     alive: Callable[[], None] | None = None  # called after each progress write (Heartbeat.touch)
     tts_engine: Any = None  # clipcart_core.talking TTS engine (generate_talking), checked at startup
     talking_engine: Any = None  # clipcart_core.talking talking engine (generate_talking), checked and loaded at startup
+    talking_gpu_type: str | None = None  # videos.gpu_type of talking jobs when it differs (Modal: ditto_modal = L4)
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 

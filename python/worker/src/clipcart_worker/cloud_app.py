@@ -19,7 +19,8 @@ it, the sweep garbage-collects it. Both are wired the same way in dev and main.
 Functions (no keep-warm anywhere: idle costs $0):
 - run_gpu      L4, max 1 container: drains `generate` jobs with the shared worker code (drain.py)
 - run_analyze  CPU 2 cores, max 1 container: drains `analyze_photos` jobs (face models only)
-- run_media    CPU 2 cores + ffmpeg, max 1 container: drains `generate_video` jobs (CLIPCART_VIDEO_ENGINE)
+- run_media    CPU 2 cores + ffmpeg, max 1 container: drains `generate_video` (CLIPCART_VIDEO_ENGINE) and
+               `generate_talking` jobs (CLIPCART_TTS_ENGINE + CLIPCART_TALKING_ENGINE; never SAPI)
 - wake         CPU web endpoint `clipcart-wake`: the web POSTs here after every enqueue; spawns the pools with work
 - sweep        CPU schedule (dev 120 min, main 30 min): stale resets, overdue rules, control row, spawns
 - housekeep    CPU daily cron: stuck laptop jobs, old pending uploads, old heartbeats, orphan files
@@ -132,8 +133,9 @@ def run_analyze() -> dict:
     scaledown_window=c.MEDIA_SCALEDOWN_S,
     retries=c.RETRIES,
     secrets=[secret],
-    # CLIPCART_REAL_MODELS=1: inside Modal the real-model engines are allowed (the Secret's CLIPCART_VIDEO_ENGINE
-    # picks one; kenburns needs nothing remote). The engine calls the real-models app of THIS environment.
+    # CLIPCART_REAL_MODELS=1: inside Modal the real-model engines are allowed (the Secret's CLIPCART_VIDEO_ENGINE,
+    # CLIPCART_TTS_ENGINE and CLIPCART_TALKING_ENGINE pick them; kenburns, tones and audiopulse need nothing
+    # remote). ltx_modal, kokoro_modal and ditto_modal call the real-models app of THIS environment.
     env={**c.CONTAINER_ENV, **BAKED_ENV, "CLIPCART_REAL_MODELS": "1"},
 )
 def run_media() -> dict:
