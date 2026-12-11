@@ -279,7 +279,7 @@ clipcart/
 - [Requirements research](docs/01-requirements-research.md)
 - [API spec (OpenAPI 3.1)](docs/api/openapi.yaml)
 - [Developer commands](docs/runbooks/developer-commands.md): M0 command line, test tiers, web test commands
-- Runbooks: [CI](docs/runbooks/ci.md), [Google sign-in](docs/runbooks/google-oauth.md), [laptop worker (being retired)](docs/runbooks/local-worker-ops.md), [Modal cut-over (history)](docs/runbooks/modal-cutover.md)
+- Runbooks: [Releasing to production](docs/runbooks/release.md), [CI](docs/runbooks/ci.md), [Google sign-in](docs/runbooks/google-oauth.md), [laptop worker (being retired)](docs/runbooks/local-worker-ops.md), [Modal cut-over (history)](docs/runbooks/modal-cutover.md)
 - [Demo recording script](docs/demo-script.md)
 
 ---

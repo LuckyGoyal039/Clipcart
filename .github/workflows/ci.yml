@@ -167,10 +167,22 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  migrations:
+    name: migrations (expand-only guard)
+    # The release pipeline migrates prod BEFORE the new code goes live, so the old code must keep working on the
+    # new schema. Rules and the contract-ok escape hatch: docs/runbooks/release.md
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: New migrations only expand the schema
+        run: python3 scripts/ci/migration_guard.py
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [web, storybook, python]
+    needs: [web, storybook, python, migrations]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

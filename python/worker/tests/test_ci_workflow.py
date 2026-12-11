@@ -1,7 +1,8 @@
-"""Guard for .github/workflows/ci.yml: later edits must not quietly weaken CI (offline, no network)."""
+"""Guard for the GitHub workflows (ci.yml, e2e.yml, release.yml): later edits must not quietly weaken them (offline)."""
 
 from __future__ import annotations
 
+import json
 import re
 
 import yaml
@@ -145,3 +146,92 @@ def test_e2e_every_test_job_has_its_own_run_id():
         run_id = E2E_JOBS[name]["env"]["E2E_RUN_ID"]
         assert "github.run_id" in run_id and "github.run_attempt" in run_id, name
     assert "matrix.shard" in E2E_JOBS["playwright"]["env"]["E2E_RUN_ID"], "shards must not share a run id"
+
+
+# ---- .github/workflows/release.yml: build -> migrate (owner approves) -> promote; the only path to prod ----
+
+REL_FILE = WORKFLOW.parent / "release.yml"
+REL_TEXT = REL_FILE.read_text(encoding="utf-8")
+REL = yaml.safe_load(REL_TEXT)
+REL_JOBS = REL["jobs"]
+VERCEL_SECRETS = {"VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"}
+
+
+def _secret_names(node) -> set[str]:
+    return set(re.findall(r"secrets\.(\w+)", str(node)))
+
+
+def _runs(job: str) -> str:
+    return "\n".join(s.get("run", "") for s in REL_JOBS[job]["steps"])
+
+
+def test_release_triggers_only_on_main_and_by_hand():
+    on = REL.get("on", REL.get(True))
+    assert set(on) == {"push", "workflow_dispatch"}
+    assert on["push"]["branches"] == ["main"]
+    assert "pull_request" not in REL_TEXT, "no PR trigger of any kind (and never pull_request_target)"
+    for name, job in REL_JOBS.items():
+        assert job["if"] == "github.ref == 'refs/heads/main'", name
+
+
+def test_release_token_concurrency_and_timeouts():
+    assert REL["permissions"] == {"contents": "read"}
+    assert REL["concurrency"] == {"group": "release-prod", "cancel-in-progress": False}
+    assert all("timeout-minutes" in j for j in REL_JOBS.values())
+
+
+def test_release_every_action_is_pinned_to_a_full_commit_sha():
+    uses = [s["uses"] for j in REL_JOBS.values() for s in j["steps"] if "uses" in s]
+    assert uses and all(PIN.match(u) for u in uses), [u for u in uses if not PIN.match(u)]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", REL["env"]["VERCEL_CLI_VERSION"]), "pin the Vercel CLI, never @latest"
+    assert "vercel@latest" not in REL_TEXT
+
+
+def test_release_order_is_build_then_migrate_then_promote():
+    assert set(REL_JOBS) == {"build", "migrate", "promote"}
+    assert "needs" not in REL_JOBS["build"]
+    assert REL_JOBS["migrate"]["needs"] in ("build", ["build"])
+    assert "migrate" in REL_JOBS["promote"]["needs"] and "build" in REL_JOBS["promote"]["needs"]
+    assert "--prebuilt --prod --skip-domain" in _runs("build"), "the build must not reach the domain"
+    assert "vercel promote" not in _runs("build") + _runs("migrate")
+    assert re.search(r"vercel promote \"\$DEPLOYMENT_URL\" --yes", _runs("promote"))
+    assert "needs.build.outputs.url" in str(REL_JOBS["promote"]["steps"])
+
+
+def test_release_only_migrate_uses_the_approval_environment_and_the_db_secret():
+    assert REL_JOBS["migrate"]["environment"] == "production"
+    for name in ("build", "promote"):
+        assert REL_JOBS[name]["environment"] != "production", f"{name} would need a second approval"
+        assert _secret_names(REL_JOBS[name]) <= VERCEL_SECRETS, f"{name} holds a secret it must not"
+    assert _secret_names(REL_JOBS["migrate"]) == {"PROD_DATABASE_URL_DIRECT"}
+    assert "db:migrate" not in _runs("build") + _runs("promote")
+
+
+def test_release_secrets_only_in_step_env_and_never_printed():
+    assert not _secret_names(REL.get("env", {}))
+    for name, job in REL_JOBS.items():
+        assert not _secret_names(job.get("env", {})), f"{name}: secrets go on the steps that need them"
+        for step in job["steps"]:
+            assert not _secret_names(step.get("run", "")) and not _secret_names(step.get("with", {}))
+            if _secret_names(step.get("env", {})):
+                assert "pnpm install" not in step.get("run", "") and "npm install" not in step.get("run", "")
+    db_steps = [s for s in REL_JOBS["migrate"]["steps"] if _secret_names(s.get("env", {}))]
+    assert len(db_steps) == 1
+    assert db_steps[0]["env"] == {"DATABASE_URL": "${{ secrets.PROD_DATABASE_URL_DIRECT }}"}
+    assert "pnpm --filter web db:migrate" in db_steps[0]["run"]
+    run = db_steps[0]["run"]
+    assert re.findall(r"\$\{?DATABASE_URL", run) == ["$DATABASE_URL"] and '[ -z "$DATABASE_URL" ]' in run, "only the emptiness check reads it"
+    assert not re.search(r"set -x|\bprintenv\b|^\s*env\b", run, re.MULTILINE)
+
+
+def test_release_runs_the_migration_guard_and_smoke_tests_the_domain():
+    assert "scripts/ci/migration_guard.py" in _runs("build")
+    smoke = _runs("promote")
+    assert REL["env"]["PROD_DOMAIN"] == "clipcart-murex.vercel.app"
+    assert "/api/v1/worker-status" in smoke and "for path in / " in smoke
+    assert "-ge 500" in smoke and "exit 1" in smoke
+
+
+def test_vercel_does_not_deploy_main_from_git():
+    cfg = json.loads((clihelp.PYTHON_DIR.parent / "apps" / "web" / "vercel.json").read_text(encoding="utf-8"))
+    assert cfg["git"]["deploymentEnabled"] == {"main": False}, "only release.yml may put main live; other branches keep previews"
