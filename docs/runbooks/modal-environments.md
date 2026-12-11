@@ -99,6 +99,7 @@ A Vercel production deploy (`VERCEL_ENV=production`) refuses to boot in modal mo
 `MODAL_WAKE_TOKEN` and the proxy pair `MODAL_PROXY_TOKEN_ID` / `MODAL_PROXY_TOKEN_SECRET` (the prod wake endpoint has
 proxy auth on, so without the pair every wake gets a 401, which the app logs as an error). Elsewhere the app boots
 without them and logs once; jobs then start only on the sweep.
+A production build now fails if these are missing (`next build` checks the same rules and lists the missing names, never values), so the release's `build` job fails, nothing is promoted and the previous deployment keeps serving.
 
 **Why dev deploys without proxy auth:** a Modal proxy auth token can only be created in the Modal dashboard (there
 is no CLI or SDK call for it), and every local dev server would need the pair. The dev wake endpoint still needs the
@@ -131,10 +132,10 @@ including the container's boot and 60 s idle tail; about 80 s from clicking Gene
 
 ## Owner steps for PRODUCTION (do these yourself; nothing here was run against prod)
 
-1. Apply the pending prod migrations in journal order on a branch that contains ALL of them (0003 ... 0007,
-   then 0008 / 0009 from the V4 and LoRA branches, then `0010_usage_media_kinds`). drizzle skips a migration whose
-   `when` is older than the last applied one, so never migrate prod while one of them is missing. Merge order into
-   dev: V4 (#32, 0008) first, then LoRA (#27, 0009) and cloud-first (#33, 0010).
+1. Prod migrations: the release pipeline runs them, not you ([release.md](release.md)). Merging `dev` -> `main`
+   builds a staged deployment, waits for your **Approve**, runs `db:migrate` on the prod DB, and only then puts the
+   new code on the domain. Never migrate prod by hand. The migration guard (CI) checks that the journal lists every
+   migration with `when` rising, because drizzle skips one whose `when` is older than the last applied one.
 2. Make a file with the PRODUCTION values (outside the repo): `DATABASE_URL` (prod pooled URL), the prod `S3_*`.
 3. Create the prod Secret:
    `uv run --frozen python -m clipcart_worker.cloud.ops secret --env main --i-mean-prod --env-file <that file>`
@@ -145,7 +146,8 @@ including the container's boot and 60 s idle tail; about 80 s from clicking Gene
    `uv run --frozen python -m clipcart_worker.cloud.ops deploy --env main --confirm --i-mean-prod`.
 6. In Vercel (Production) set the names in the table above: `MODAL_WAKE_URL` and `MODAL_WAKE_TOKEN` from
    `%LOCALAPPDATA%\clipcart\modal-wake-main.env`, the proxy token pair from step 4, `MONTHLY_BUDGET_USD=16`,
-   `DAILY_BUDGET_USD=0.60`, `VIDEO_RESERVE_USD=0.10`; remove `WORKER_MODE=local` if it is set. Redeploy.
+   `DAILY_BUDGET_USD=0.60`, `VIDEO_RESERVE_USD=0.10`; remove `WORKER_MODE=local` if it is set. Then release:
+   Actions > **Release** > **Run workflow** on `main` (Vercel no longer redeploys `main` by itself).
 7. Smoke: sign up on the live site, upload a photo (accepted within about 30 s), make one image (about 1-2 min
    cold). `uv run --frozen python -m clipcart_worker.cloud.ops status --env main --i-mean-prod` and
    `modal app logs --env main clipcart-worker` show what ran. The badge says "Cloud GPU on demand" when idle.

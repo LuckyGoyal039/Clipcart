@@ -163,6 +163,11 @@ jobs:
       - name: Safety sweep of stale e2e users
         env: *dev-env
         run: pnpm --filter web exec tsx e2e/cleanup.ts --older-than-hours 6
+      # Read-only: what fills the DEV bucket (by owner and kind), so an S3 QuotaExceeded shows its cause in the log.
+      - name: Storage usage report
+        if: always()
+        env: *dev-env
+        run: pnpm --filter web exec tsx e2e/storage-usage.ts
       - name: Every test job must have succeeded
         if: always()
         env:

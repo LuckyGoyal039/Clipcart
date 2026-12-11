@@ -18,6 +18,7 @@ import { loadEnvFile } from "../../src/server/load-env";
 import { presignPut } from "../../src/server/storage";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "../support/cleanup";
 import { RUN_ID } from "../support/run-id";
+import { s3Failure } from "../support/s3-error";
 import { addReferencePhoto, putSeedObject, seedGeneration, userIdByEmail } from "../support/seed";
 
 /** This run's hostile users only (e2e/support/run-id.ts): several runs share the dev database. */
@@ -161,7 +162,7 @@ export async function seedPhotoBytes(u: HUser, bytes: Buffer, contentType = "ima
   const key = `u/${u.userId}/c/${charId}/photos/${id}.${ext}`;
   const url = await presignPut(key, contentType);
   const res = await fetch(url, { method: "PUT", body: new Uint8Array(bytes), headers: { "Content-Type": contentType } });
-  if (!res.ok) throw new Error(`upload failed ${res.status}`);
+  if (!res.ok) throw new Error(`upload failed: ${await s3Failure(res)} (key ${key})`);
   await hdb()`insert into character_photos (id, character_id, storage_key, content_type, size_bytes, status, role)
     values (${id}, ${charId}, ${key}, ${contentType}, ${Math.min(bytes.length, 5_242_880)}, 'accepted', 'train')`;
   return id;

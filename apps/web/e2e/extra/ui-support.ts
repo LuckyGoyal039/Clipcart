@@ -9,6 +9,7 @@ import { FIXTURE, signUp } from "../support/flow";
 import { TEST_EMAIL_DOMAIN } from "../support/cleanup";
 import { addReferencePhoto, userIdByEmail } from "../support/seed";
 import { RUN_ID } from "../support/run-id";
+import { s3Failure } from "../support/s3-error";
 
 export const PAGE_LOAD = 60_000;
 export const MAX_SEED = Number.MAX_SAFE_INTEGER;
@@ -33,7 +34,7 @@ export async function putFixture(key: string) {
   bytes ??= fs.readFileSync(FIXTURE);
   const url = await presignPut(key, "image/webp");
   const res = await fetch(url, { method: "PUT", body: new Uint8Array(bytes), headers: { "Content-Type": "image/webp" } });
-  if (!res.ok) throw new Error(`upload failed ${res.status}`);
+  if (!res.ok) throw new Error(`upload failed: ${await s3Failure(res)} (key ${key})`);
 }
 
 /** Signs a user up through the UI and returns a logged-in context plus ids. */

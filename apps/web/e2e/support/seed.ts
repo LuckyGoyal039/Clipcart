@@ -10,6 +10,7 @@ import postgres from "postgres";
 import { loadEnvFile } from "../../src/server/load-env";
 import { presignPut } from "../../src/server/storage";
 import { FIXTURE } from "./flow";
+import { s3Failure } from "./s3-error";
 
 type Sql = ReturnType<typeof postgres>;
 
@@ -28,7 +29,7 @@ async function putFixture(key: string, bytes?: Buffer): Promise<number> {
   const body = bytes ?? (fixtureBytes ??= fs.readFileSync(FIXTURE));
   const url = await presignPut(key, "image/webp");
   const res = await fetch(url, { method: "PUT", body: new Uint8Array(body), headers: { "Content-Type": "image/webp" } });
-  if (!res.ok) throw new Error(`seed upload failed: ${res.status}`);
+  if (!res.ok) throw new Error(`seed upload failed: ${await s3Failure(res)} (key ${key})`);
   return body.length;
 }
 
