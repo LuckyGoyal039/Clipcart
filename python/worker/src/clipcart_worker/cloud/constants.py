@@ -12,6 +12,8 @@ Pools: one Modal function per kind of work, each with its own lock prefix (jobs.
 - gpu      `run_gpu`      L4  -> generate
 - analyze  `run_analyze`  CPU -> analyze_photos
 - media    `run_media`    CPU + ffmpeg -> generate_video (Ken Burns locally; ltx_modal calls the real-models app)
+                                      and generate_talking (tones/audiopulse locally; kokoro_modal and
+                                      ditto_modal call the real-models app). SAPI never runs on Modal.
 """
 
 from __future__ import annotations
@@ -81,20 +83,30 @@ ANALYZE_LINGER_S: Final[int] = LINGER_S
 # ------------------------------------------------------------------ media pool (run_media, CPU + ffmpeg)
 MEDIA_PREFIX: Final[str] = "modal-media:"
 MEDIA_LEDGER_KIND: Final[str] = "generate_video"  # needs migration 0010 (usage_events.kind widened)
+TALKING_LEDGER_KIND: Final[str] = "generate_talking"  # a talking job's own rows (0010 allows it too)
 MEDIA_CPU: Final[float] = 2.0
 MEDIA_MEMORY_MIB: Final[int] = 4096
 MEDIA_JOB_MAX_S: Final[int] = 720  # the worker's 600 s video deadline + source, probe, poster, upload
 MEDIA_DRAIN_STOP_S: Final[int] = 900
 MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 1680
 MEDIA_SCALEDOWN_S: Final[int] = 30
-# A real-model engine (ltx_modal) runs on the `clipcart-real-models` app of the same environment. Its GPU time is
-# charged to the video job as its own ledger row at this container's price, plus one scaledown tail per call
-# (an upper bound: back-to-back calls share a warm container).
-REMOTE_ENGINES: Final[dict[str, dict[str, float | str]]] = {
-    # cap_s = clipcart_core.video.ltx_modal.REMOTE_CAP_S: the longest one remote call can take (startup + timeout)
-    "ltx_modal": {"gpu": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
+# A real-model engine (ltx_modal, kokoro_modal, ditto_modal) runs on the `clipcart-real-models` app of the same
+# environment. Its container time is charged to the job as its own ledger row at that container's price (the
+# shapes in python/real_models/rm_app.py), plus one scaledown tail per call (an upper bound: back-to-back calls
+# share a warm container). "gpu" is the priced GPU (None = CPU only); "label" is usage_events.gpu_type;
+# cap_s = the engine module's REMOTE_CAP_S: the longest one remote call can take (startup + timeout + slack).
+REMOTE_ENGINES: Final[dict[str, dict[str, float | str | None]]] = {
+    "ltx_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
+    "kokoro_modal": {"gpu": None, "label": "cpu", "cpu": 2.0, "memory_mib": 2048, "tail_s": 30, "cap_s": 270},
+    "ditto_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60, "cap_s": 660},
 }
 VIDEO_ENGINE_DEFAULT: Final[str] = "kenburns"
+# Talking (V4): the Secret's CLIPCART_TTS_ENGINE / CLIPCART_TALKING_ENGINE pick one of these. Only engines that run
+# inside a Linux container are allowed: SAPI (Windows desktop voices) is never used on Modal.
+TTS_ENGINE_DEFAULT: Final[str] = "tones"
+TALKING_ENGINE_DEFAULT: Final[str] = "audiopulse"
+CLOUD_TTS_ENGINES: Final[tuple[str, ...]] = ("tones", "kokoro_modal")
+CLOUD_TALKING_ENGINES: Final[tuple[str, ...]] = ("audiopulse", "ditto_modal")
 REAL_MODELS_APP: Final[str] = "clipcart-real-models"
 
 
@@ -117,6 +129,12 @@ class Pool:
     timeout_s: int
     job_max_s: int
     linger_s: int
+    # (job type, usage_events.kind) pairs whose rows differ from ledger_kind (the media pool's talking jobs)
+    type_ledger_kinds: tuple[tuple[str, str], ...] = ()
+
+    def ledger_kind_of(self, job_type: str | None) -> str:
+        """usage_events.kind of an attempt row for a job of this type (overhead rows use ledger_kind)."""
+        return dict(self.type_ledger_kinds).get(str(job_type or ""), self.ledger_kind)
 
 
 GPU_POOL: Final[Pool] = Pool(
@@ -131,10 +149,11 @@ ANALYZE_POOL: Final[Pool] = Pool(
     timeout_s=ANALYZE_TIMEOUT_S, job_max_s=ANALYZE_JOB_MAX_S, linger_s=ANALYZE_LINGER_S,
 )
 MEDIA_POOL: Final[Pool] = Pool(
-    name="media", function="run_media", types=("generate_video",), prefix=MEDIA_PREFIX,
+    name="media", function="run_media", types=("generate_video", "generate_talking"), prefix=MEDIA_PREFIX,
     ledger_kind=MEDIA_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=MEDIA_CPU, cpu_limit=MEDIA_CPU,
     memory_mib=MEDIA_MEMORY_MIB, scaledown_s=MEDIA_SCALEDOWN_S, drain_stop_s=MEDIA_DRAIN_STOP_S,
     timeout_s=MEDIA_TIMEOUT_S, job_max_s=MEDIA_JOB_MAX_S, linger_s=LINGER_S,
+    type_ledger_kinds=(("generate_talking", TALKING_LEDGER_KIND),),
 )
 POOLS: Final[tuple[Pool, ...]] = (GPU_POOL, ANALYZE_POOL, MEDIA_POOL)
 

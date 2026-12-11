@@ -91,8 +91,9 @@ test.describe("full erasure of a user with a bit of everything", () => {
     bJob = await insertJob("analyze_photos", { characterId: bChar });
     bVer = randomUUID();
     await db()`insert into verification (id, identifier, value, expires_at) values (${bVer}, ${B.email}, ${B.userId}, now() + interval '1 hour')`;
-    // keys that share A's id as a string prefix but are NOT under u/{A}/
-    boundaryKeys.push(`u/${A.userId}0/misc/keep.webp`, `u/${A.userId}-x/keep.webp`, `u/${A.userId}`);
+    // keys that share A's id as a string prefix but are NOT under u/{A}/. Not the bare key `u/{A}`: stores that keep
+    // objects as folders (MinIO in CI) cannot hold it next to u/{A}/..., and `u/{A}.webp` catches the same bug.
+    boundaryKeys.push(`u/${A.userId}0/misc/keep.webp`, `u/${A.userId}-x/keep.webp`, `u/${A.userId}.webp`);
     for (const k of boundaryKeys) {
       trackKey(k);
       await putObject(k);

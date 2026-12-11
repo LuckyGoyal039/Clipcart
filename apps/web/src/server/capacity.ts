@@ -16,7 +16,7 @@ import { sql } from "drizzle-orm";
 import type { Capacity } from "@/lib/api-types";
 import { OK, decideCapacity } from "@/lib/capacity-rule";
 
-export { videoReserveUsd } from "@/lib/capacity-rule";
+export { talkingReserveUsd, videoReserveUsd } from "@/lib/capacity-rule";
 import { db } from "./db";
 import { env } from "./env";
 import { ApiError } from "./http";
@@ -76,7 +76,7 @@ export async function getCapacity(now = Date.now()): Promise<Capacity> {
 export async function assertCapacity(ex: Exec, now = new Date(), reserveUsd = 0): Promise<void> {
   const e = env();
   const inputs = await readInputs(ex);
-  // A reserve (videos: VIDEO_RESERVE_USD) must still fit under both budgets, so a costly job never starts on the
+  // A reserve (videos: VIDEO_RESERVE_USD, talking videos: TALKING_RESERVE_USD) must still fit under both budgets, so a costly job never starts on the
   // last cents and runs far past the budget.
   const cap = decideCapacity({ ...inputs, today: inputs.today + reserveUsd, month: inputs.month + reserveUsd },
     { daily: e.DAILY_BUDGET_USD, monthly: e.MONTHLY_BUDGET_USD }, now);

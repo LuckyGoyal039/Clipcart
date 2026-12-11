@@ -52,6 +52,8 @@ class CloudSettings:
     modal_env: str = ""  # the Modal environment this container runs in ("" off Modal)
     claim_email_like: str = ""  # CLAIM_EMAIL_LIKE (dev only): only jobs of matching users (queue_sql.SCOPE_SQL)
     video_engine: str = ""  # CLIPCART_VIDEO_ENGINE ("" = kenburns): the media pool's engine, and its budget reserve
+    tts_engine: str = ""  # CLIPCART_TTS_ENGINE ("" = tones): talking videos' voice, part of the media reserve
+    talking_engine: str = ""  # CLIPCART_TALKING_ENGINE ("" = audiopulse): talking engine, part of the media reserve
 
     @classmethod
     def from_environ(cls, env: Mapping[str, str] | None = None) -> CloudSettings:
@@ -64,7 +66,9 @@ class CloudSettings:
         return cls(**values, daily_budget_usd=_budget(env, "DAILY_BUDGET_USD", DEFAULT_DAILY_BUDGET_USD),
                    monthly_budget_usd=_budget(env, "MONTHLY_BUDGET_USD", DEFAULT_MONTHLY_BUDGET_USD), stage=stage,
                    modal_env=modal_env, claim_email_like=(env.get("CLAIM_EMAIL_LIKE") or "").strip(),
-                   video_engine=(env.get("CLIPCART_VIDEO_ENGINE") or "").strip())
+                   video_engine=(env.get("CLIPCART_VIDEO_ENGINE") or "").strip(),
+                   tts_engine=(env.get("CLIPCART_TTS_ENGINE") or "").strip(),
+                   talking_engine=(env.get("CLIPCART_TALKING_ENGINE") or "").strip())
 
     def over_budget(self, spent_today: Decimal, spent_month: Decimal, reserve: Decimal = Decimal(0)) -> str | None:
         """'daily' / 'monthly' when that budget is used up (or `reserve` no longer fits under it), else None (the

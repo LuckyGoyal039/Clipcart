@@ -17,6 +17,7 @@ import { presignPut } from "../../src/server/storage";
 import { deleteTestUsers, TEST_EMAIL_DOMAIN } from "../support/cleanup";
 import { addReferencePhoto, seedGeneration, userIdByEmail } from "../support/seed";
 import { RUN_ID } from "../support/run-id";
+import { s3Failure } from "../support/s3-error";
 
 export const HV2_EMAIL_LIKE = `e2e-hv2-%@${TEST_EMAIL_DOMAIN}`;
 export const SCRATCH = process.env.HV2_SCRATCH ?? path.resolve(__dirname, "../../test-results/videos-hardening-scratch");
@@ -146,7 +147,7 @@ export async function seedPhotoBytes(u: HUser, bytes: Buffer, contentType: strin
   const key = `u/${u.userId}/c/${u.charId}/photos/${id}.${ext}`;
   const url = await presignPut(key, contentType);
   const res = await fetch(url, { method: "PUT", body: new Uint8Array(bytes), headers: { "Content-Type": contentType } });
-  if (!res.ok) throw new Error(`upload failed ${res.status}`);
+  if (!res.ok) throw new Error(`upload failed: ${await s3Failure(res)} (key ${key})`);
   await hdb()`insert into character_photos (id, character_id, storage_key, content_type, size_bytes, status, role)
     values (${id}, ${u.charId}, ${key}, ${contentType}, ${Math.min(bytes.length, 5_242_880)}, 'accepted', 'train')`;
   return id;

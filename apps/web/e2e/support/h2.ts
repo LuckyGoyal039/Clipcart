@@ -13,6 +13,7 @@ import { deleteTestUsers } from "./cleanup";
 import { FIXTURE } from "./flow";
 import { addReferencePhoto, seedGeneration } from "./seed";
 import { RUN_ID } from "./run-id";
+import { s3Failure } from "./s3-error";
 
 export const PW = "password123";
 export const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000"; // same default as playwright.config.ts
@@ -106,12 +107,14 @@ export async function putObject(key: string): Promise<void> {
   loadEnvFile();
   bytes ??= fs.readFileSync(FIXTURE);
   const url = await presignPut(key, "image/webp");
+  let last = "";
   for (let i = 0; i < 4; i++) {
     const res = await fetch(url, { method: "PUT", body: new Uint8Array(bytes), headers: { "Content-Type": "image/webp" } });
     if (res.ok) return;
+    last = await s3Failure(res);
     await new Promise((r) => setTimeout(r, 500 * (i + 1)));
   }
-  throw new Error(`upload failed ${key}`);
+  throw new Error(`upload failed: ${last} (key ${key})`);
 }
 
 export async function exists(key: string): Promise<boolean> {
