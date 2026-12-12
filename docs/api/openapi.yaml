@@ -614,7 +614,8 @@ paths:
         Checks, in order: signed in, kill switch on, request body valid (face method
         available, numImages, seed span), character owned by user,
         Idempotency-Key replay, character ready for the method (photos analyzed; LoRA
-        `ready` for lora methods). Then, inside one transaction holding a per-user lock:
+        `ready` for lora methods). Without a characterId the character checks are skipped
+        and the generation is `prompt_only` (plain text-to-image). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again (so parallel requests with the same key return the
         first result and a replay is never blocked by the limits), user queue limit
         (`USER_QUEUE_LIMIT`: 3 generations or 8 images queued or running), user daily
@@ -1421,11 +1422,18 @@ components:
 
     CreateGenerationRequest:
       type: object
-      required: [characterId, baseModel, faceMethod, prompt]
+      required: [prompt]
       properties:
-        characterId: { type: string, format: uuid }
+        characterId:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            Omit (or null) for plain text-to-image: no character, no reference photo, no face score. The
+            generation is then `prompt_only`; any other faceMethod without a character is 422 at `faceMethod`.
         baseModel: { $ref: '#/components/schemas/BaseModel' }
-        faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+        faceMethod:
+          $ref: '#/components/schemas/FaceMethod'
+          description: Default `instantid` with a character, `prompt_only` without one.
         prompt: { type: string, minLength: 1, maxLength: 1000, example: standing on a beach at sunset, 35mm photo }
         negativePrompt: { type: string, maxLength: 500 }
         numImages: { type: integer, minimum: 1, maximum: 4, default: 1, description: Images made one after another. }
@@ -1443,7 +1451,11 @@ components:
       required: [id, characterId, baseModel, faceMethod, prompt, status, stage, progress, images, createdAt]
       properties:
         id: { type: string, format: uuid }
-        characterId: { type: string, format: uuid }
+        characterId:
+          type: [string, 'null']
+          format: uuid
+          description: Null for plain text-to-image (made without a character; its images have no face score).
+        characterName: { type: string, description: 'The name of the character. Absent when characterId is null.' }
         loraId: { type: [string, 'null'], format: uuid }
         baseModel: { $ref: '#/components/schemas/BaseModel' }
         faceMethod: { $ref: '#/components/schemas/FaceMethod' }

@@ -75,14 +75,16 @@ export const LORA_FACE_METHODS = ["lora", "lora_instantid"] as const;
 const buildGenerationSchema = (available: readonly string[]) =>
   z
   .strictObject({
-    characterId: z.uuid({ error: "Must be a UUID" }),
+    // Omitted (or null) = plain text-to-image: no character, no reference photo, no face score.
+    characterId: z.uuid({ error: "Must be a UUID" }).nullish(),
     baseModel: z.literal("sdxl", { error: "Only sdxl is available" }).default("sdxl"),
+    // Default: instantid with a character, prompt_only without one (set in the transform below).
     faceMethod: z
       .enum(["prompt_only", "instantid", "lora", "lora_instantid"], { error: "Unknown face method" })
       .refine((v) => available.includes(v), {
         message: `Only ${available.join(" and ")} are available right now`,
       })
-      .default("instantid"),
+      .optional(),
     prompt: text(LIMITS.prompt.max, LIMITS.prompt.min, false),
     negativePrompt: text(LIMITS.negativePrompt.max, 0, true).nullish(),
     numImages: int(1, MAX_IMAGES).default(1),
@@ -101,7 +103,22 @@ const buildGenerationSchema = (available: readonly string[]) =>
         message: `Must be at most ${MAX_SEED - n + 1} when numImages is ${n}`,
       });
     }
-  });
+    // Every method but prompt_only copies a face from the character's photos.
+    // (Only for a method that is otherwise valid, so one bad faceMethod gives one error.)
+    const m = v.faceMethod;
+    if (!v.characterId && typeof m === "string" && m !== "prompt_only" && available.includes(m)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["faceMethod"],
+        message: "Needs a character. Without one, only prompt_only is available.",
+      });
+    }
+  })
+  .transform((v) => ({
+    ...v,
+    characterId: v.characterId ?? null,
+    faceMethod: v.faceMethod ?? (v.characterId ? ("instantid" as const) : ("prompt_only" as const)),
+  }));
 
 /** LoRA switched off (the default): lora methods are 422, with today's message and path. */
 export const createGenerationSchema = buildGenerationSchema(FACE_METHODS_AVAILABLE);

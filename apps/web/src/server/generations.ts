@@ -68,7 +68,7 @@ export async function serializeGenerations(
       .where(
         inArray(
           characters.id,
-          [...new Set(rows.map((r) => r.characterId))],
+          [...new Set(rows.flatMap((r) => (r.characterId ? [r.characterId] : [])))],
         ),
       ),
   ]);
@@ -82,7 +82,7 @@ export async function serializeGenerations(
       return {
         id: g.id,
         characterId: g.characterId,
-        characterName: nameById.get(g.characterId),
+        characterName: g.characterId ? nameById.get(g.characterId) : undefined,
         loraId: g.loraId,
         baseModel: "sdxl",
         faceMethod: g.faceMethod,

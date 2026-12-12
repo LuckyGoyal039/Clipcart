@@ -61,6 +61,7 @@ export const GET = authed(async ({ req, user, requestId }) => {
 /**
  * Queue a generation. Any signed-in user may generate. Order of checks: signed in, kill switch,
  * body, character owned, idempotency replay, reference photo, then inside the per-user lock:
+ * (No characterId = plain text-to-image: the body schema forces prompt_only and the character checks are skipped.)
  * idempotency replay again, per-user queue limit (3 generations / 8 images), daily image cap
  * (DAILY_IMAGE_LIMIT_PER_USER), the cloud capacity gate (owner pause, GPU unavailable, daily + monthly budget).
  * Inserts the generation and its job in one transaction, then wakes the Modal cloud worker.
@@ -72,7 +73,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
   }
   // LoRA methods are 422 (today's message) unless LoRA is switched on.
   const body = await readJson(req, e.LORA_ENABLED ? createGenerationSchemaWithLora : createGenerationSchema);
-  const character = await getOwnedCharacter(user.id, body.characterId);
+  const character = body.characterId ? await getOwnedCharacter(user.id, body.characterId) : null;
 
   const idemHeader = req.headers.get("idempotency-key");
   const idempotencyKey = idemHeader && /^[0-9a-f-]{36}$/i.test(idemHeader) ? idemHeader.toLowerCase() : null;
@@ -97,14 +98,14 @@ export const POST = authed(async ({ req, user, requestId }) => {
   }
 
   // Methods that copy a reference face need an accepted photo (409 PHOTOS_STILL_ANALYZING / NOT_ENOUGH_PHOTOS).
-  await assertReadyForMethod(character.id, body.faceMethod);
+  if (character) await assertReadyForMethod(character.id, body.faceMethod);
 
   // Frees queue slots held by generations no worker picked up in 30 minutes (before the queue limit check).
   await expireOverdueForUser(user.id, requestId);
 
   // M4: a LoRA method uses the character's latest ready LoRA; without one it cannot run.
   let loraId: string | null = null;
-  if (isLoraMethod(body.faceMethod)) {
+  if (character && isLoraMethod(body.faceMethod)) {
     loraId = (await readyLoraIds(db, [character.id])).get(character.id) ?? null;
     if (!loraId) {
       throw new ApiError(409, "LORA_NOT_READY", "No trained LoRA yet", "Train a LoRA for this character first, or use InstantID.");
@@ -159,7 +160,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
         .insert(generations)
         .values({
           userId: user.id,
-          characterId: character.id,
+          characterId: character?.id ?? null,
           loraId,
           baseModel: body.baseModel,
           faceMethod: body.faceMethod,

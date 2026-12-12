@@ -194,7 +194,7 @@ function ResultsGrid({ gen }: { gen: Generation }) {
                 radius="md"
                 reveal
                 className="ring-1 ring-line transition-shadow duration-fast group-hover:ring-line-control"
-                topLeft={<ImageScoreBadge image={img} size="sm" compact />}
+                topLeft={gen.characterId ? <ImageScoreBadge image={img} size="sm" compact /> : undefined}
               />
             </a>
           );
@@ -297,7 +297,7 @@ export function GenerationCard({
                 className="ring-1 ring-line"
                 slotProps={{ img: { "data-testid": "generated-image", className: loaded ? "animate-reveal" : "opacity-0" } }}
                 imgProps={{ onLoad: () => setLoaded(true) }}
-                topLeft={loaded ? <ImageScoreBadge image={image} className="animate-fade-up" /> : undefined}
+                topLeft={loaded && gen.characterId ? <ImageScoreBadge image={image} className="animate-fade-up" /> : undefined}
               />
             ) : active ? (
               <ImageFrame alt="" ratio={ratio} state="loading" />

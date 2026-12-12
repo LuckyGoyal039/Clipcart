@@ -53,6 +53,12 @@ export async function resolveSource(userId: string, source: VideoSource, role: "
       .innerJoin(generations, eq(generations.id, generationImages.generationId))
       .where(and(eq(generationImages.id, source.imageId), eq(generations.userId, userId)));
     if (!row) throw notFound(end ? "End frame image" : "Image");
+    // A video belongs to a character (its key and job live under it): an image made without one cannot be animated.
+    if (!row.characterId) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Request validation failed", "1 field is invalid.", {
+        errors: [{ path: end ? "endFrame" : "source", message: "This image was made without a character. Videos need an image of a character." }],
+      });
+    }
     return { kind: source.kind, characterId: row.characterId, generationId: row.generationId, imageId: row.imageId, photoId: null, storageKey: row.storageKey };
   }
   const [row] = await db
@@ -87,7 +93,7 @@ async function queuePosition(v: VideoRow): Promise<number | null> {
   return n + 1;
 }
 
-type EndLookup = { userId: string; characterId: string; thumbKey: string; generationId: string | null };
+type EndLookup = { userId: string; characterId: string | null; thumbKey: string; generationId: string | null };
 
 /**
  * The end frames' live rows, by id, with the owner and character they belong to. settings.end holds ids only, so a
