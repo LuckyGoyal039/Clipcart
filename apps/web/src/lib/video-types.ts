@@ -4,11 +4,14 @@ import type { VideoAspect, VideoCamera, VideoMotion } from "@/lib/video-schemas"
 import type { VoiceId } from "@/lib/voices";
 
 export type VideoStatus = GenerationStatus;
-/** Every stage, in order. `speaking` (V4) belongs to talking videos only; stagesFor(kind) gives one kind's list. */
+/** Every stage, in order. `speaking` (V4) belongs to talking videos (and a story's voiceover); stagesFor(kind) gives one kind's list. */
 export const VIDEO_STAGES = ["queued", "preparing", "speaking", "loading_model", "rendering", "uploading", "done"] as const;
 export type VideoStage = (typeof VIDEO_STAGES)[number];
-export type VideoKind = "animate" | "talking";
-/** The stages one kind of video goes through (animate never speaks, so its stepper is V2's). */
+export type VideoKind = "animate" | "talking" | "story";
+/**
+ * The stages one kind of video goes through (animate never speaks, so its stepper is V2's). A story's stepper is
+ * animate's too: its optional voiceover is made during "Preparing" (the `speaking` stage shows as that step).
+ */
 export const stagesFor = (kind: VideoKind): readonly VideoStage[] =>
   kind === "talking" ? VIDEO_STAGES : VIDEO_STAGES.filter((s) => s !== "speaking");
 export type VideoSourceKind = "generation_image" | "character_photo";
@@ -38,9 +41,12 @@ export type Video = {
     /** null once the source image or photo was deleted. */
     thumbnailUrl: string | null;
   };
-  /** animate (V2: a still image animated from a prompt) or talking (V4: a still image speaking a script). */
+  /**
+   * animate (V2: a still image animated from a prompt), talking (V4: a still image speaking a script) or story
+   * (2-6 scenes joined into one video, with an optional voiceover; `source` is scene 1).
+   */
   kind: VideoKind;
-  /** The text the clip was made from: the animate prompt, or the talking script (exactly as typed). */
+  /** The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none). */
   prompt: string;
   durationS: number;
   /** The legacy column (V2 readers): the nearest of the five motions to `camera`. */
@@ -61,6 +67,8 @@ export type Video = {
   engine: string | null;
   /** Talking videos only (null for animate). */
   talking: { voice: VoiceId; voiceLabel: string; audioDurationMs: number | null; ttsEngine: string | null } | null;
+  /** Story videos only (null otherwise). */
+  story: VideoStory | null;
   timings: { queueMs: number | null; runMs: number | null; totalMs: number | null };
   gpuType: string | null;
   error: { code: string; message: string; retryable: boolean } | null;
@@ -75,6 +83,24 @@ export type VideoEndFrame = {
   imageId: string | null;
   photoId: string | null;
   thumbnailUrl: string | null;
+};
+
+export type VideoStoryScene = {
+  /** null once the scene's image was deleted. */
+  generationId: string | null;
+  imageId: string | null;
+  motion: string;
+  camera: VideoCamera;
+  thumbnailUrl: string | null;
+};
+
+/** A story's scenes in order, and its voiceover voice (null without a voiceover; the script is `prompt`). */
+export type VideoStory = {
+  scenes: VideoStoryScene[];
+  voice: VoiceId | null;
+  voiceLabel: string | null;
+  audioDurationMs: number | null;
+  ttsEngine: string | null;
 };
 
 export type VideoList = { data: Video[]; nextCursor: string | null };

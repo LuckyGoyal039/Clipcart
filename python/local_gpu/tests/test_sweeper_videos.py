@@ -97,11 +97,11 @@ def test_stuck_video_sql_is_stuck_sql_apart_from_the_type_and_the_join():
     for video_sql, image_sql in ((Q.STUCK_VIDEO_SQL, Q.STUCK_SQL), (Q.STUCK_VIDEO_SQL_NO_HB, Q.STUCK_SQL_NO_HB)):
         back = (video_sql.replace("LEFT JOIN videos v ON v.id::text = j.payload->>'videoId'",
                                   "LEFT JOIN generations g ON g.id::text = j.payload->>'generationId'")
-                .replace("j.type IN ('generate_video','generate_talking')", "j.type = 'generate'")
+                .replace("j.type IN ('generate_video','generate_talking','generate_story')", "j.type = 'generate'")
                 .replace("COALESCE(v.updated_at", "COALESCE(g.updated_at"))
         assert back == image_sql
         n = _norm(video_sql)
-        assert "j.type IN ('generate_video','generate_talking')" in n and "NOT LIKE 'modal:%%'" in n and "j.locked_by <> %(me)s" in n
+        assert "j.type IN ('generate_video','generate_talking','generate_story')" in n and "NOT LIKE 'modal:%%'" in n and "j.locked_by <> %(me)s" in n
         assert "COALESCE(v.updated_at, j.locked_at) < now() - interval '10 minutes'" in n
         assert "generations" not in n
 

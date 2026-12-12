@@ -92,6 +92,13 @@
       "when": 1796880000000,
       "tag": "0013_photo_too_small",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796920000000,
+      "tag": "0017_story_videos",
+      "breakpoints": true
     }
   ]
 }

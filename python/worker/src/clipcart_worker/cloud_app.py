@@ -19,8 +19,9 @@ it, the sweep garbage-collects it. Both are wired the same way in dev and main.
 Functions (no keep-warm anywhere: idle costs $0):
 - run_gpu      L4, max 1 container: drains `generate` jobs with the shared worker code (drain.py)
 - run_analyze  CPU 2 cores, max 1 container: drains `analyze_photos` jobs (face models only)
-- run_media    CPU 2 cores + ffmpeg, max 1 container: drains `generate_video` (CLIPCART_VIDEO_ENGINE) and
-               `generate_talking` jobs (CLIPCART_TTS_ENGINE + CLIPCART_TALKING_ENGINE; never SAPI)
+- run_media    CPU 2 cores + ffmpeg, max 1 container: drains `generate_video` (CLIPCART_VIDEO_ENGINE),
+               `generate_talking` jobs (CLIPCART_TTS_ENGINE + CLIPCART_TALKING_ENGINE; never SAPI) and
+               `generate_story` jobs (story mode: the video engine per scene + the voice engine + an ffmpeg join)
 - wake         CPU web endpoint `clipcart-wake`: the web POSTs here after every enqueue; spawns the pools with work
 - sweep        CPU schedule (dev 120 min, main 30 min): stale resets, overdue rules, control row, spawns
 - housekeep    CPU daily cron: stuck laptop jobs, old pending uploads, old heartbeats, orphan files

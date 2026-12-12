@@ -17,7 +17,8 @@ TABLES = ("jobs", "generations", "generation_images", "characters", "character_p
 
 JOB_TYPES = ("generate", "analyze_photos", "generate_video", "generate_talking")
 # Job types whose subject is a `videos` row (payload {videoId, characterId}): reset and release treat them alike.
-VIDEO_JOB_TYPES = ("generate_video", "generate_talking")
+# generate_story (story mode) is claimed by the cloud media pool only, so it is not in JOB_TYPES (the laptop's --types).
+VIDEO_JOB_TYPES = ("generate_video", "generate_talking", "generate_story")
 
 # The video writes of PgRepo.reset_stale and the sweeper (sweeper_sql re-exports them) (generate_video jobs), the same values as for
 # generations, on `videos`.

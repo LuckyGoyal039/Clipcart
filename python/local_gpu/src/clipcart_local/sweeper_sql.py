@@ -107,9 +107,9 @@ UPDATE jobs j SET {_RESET_SET}
 RETURNING j.id, j.status, j.payload
 """
 
-# The same rule for video jobs (generate_video and V4's generate_talking): progress is videos.updated_at. On a DB
-# without the videos table this step fails inside its own try (sweep_step_failed) and the other steps still run.
-_VIDEO_JOB_TYPES_SQL = "('generate_video','generate_talking')"  # == clipcart_local.db.VIDEO_JOB_TYPES
+# The same rule for video jobs (generate_video, V4's generate_talking and story mode's generate_story): progress is
+# videos.updated_at. On a DB without the videos table this step fails inside its own try (sweep_step_failed) and the other steps still run.
+_VIDEO_JOB_TYPES_SQL = "('generate_video','generate_talking','generate_story')"  # == clipcart_local.db.VIDEO_JOB_TYPES
 
 
 def _video_variant(image_sql: str) -> str:

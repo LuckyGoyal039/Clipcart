@@ -74,6 +74,7 @@ export const PRIVATE_PREFIXES = [
   "/home",
   "/oauth-error",
   "/profile",
+  "/story",
   "/videos",
 ];
 

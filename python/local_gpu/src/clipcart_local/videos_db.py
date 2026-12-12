@@ -63,6 +63,16 @@ SELECT gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.
  WHERE gi.id = %(id)s AND g.user_id = %(user)s AND g.character_id = %(char)s
 """
 
+# Story videos (generate_story): the scene list is read on its own, so animate and talking jobs keep working on a DB
+# without the `scenes` column (0017). Scene images are looked up by id, scoped to the video's owner and to
+# generations made with a character (the same rule as the web's POST); the storage key comes from the live row.
+LOAD_SCENES_SQL = "SELECT scenes FROM videos WHERE id = %s"
+
+SCENE_IMAGES_SQL = """
+SELECT gi.id::text AS id, gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
+ WHERE gi.id = ANY(%(ids)s::uuid[]) AND g.user_id = %(user)s AND g.character_id IS NOT NULL
+"""
+
 END_PHOTO_SQL = """
 SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
  WHERE p.id = %(id)s AND c.user_id = %(user)s AND p.character_id = %(char)s
@@ -82,6 +92,16 @@ class VideoRepo:
         sql, ident = (END_IMAGE_SQL, ref.image_id) if ref.kind == "generation_image" else (END_PHOTO_SQL, ref.photo_id)
         row = self.conn.execute(sql, {"id": ident, "user": video["user_id"], "char": video["character_id"]}).fetchone()
         return row["storage_key"] if row else None
+
+    def load_scenes(self, video_id: str) -> Any:
+        """videos.scenes of a story (a list of {generationId, imageId, motion, camera}), or None."""
+        row = self.conn.execute(LOAD_SCENES_SQL, (video_id,)).fetchone()
+        return row["scenes"] if row else None
+
+    def load_scene_sources(self, video: dict[str, Any], image_ids: list[str]) -> dict[str, str]:
+        """{image id (lower case): storage key} of the scene images that still exist and are this user's."""
+        rows = self.conn.execute(SCENE_IMAGES_SQL, {"ids": list(image_ids), "user": video["user_id"]}).fetchall()
+        return {str(r["id"]).lower(): r["storage_key"] for r in rows}
 
     def mark_started(self, video_id: Any, stage: str, progress: int, engine: str, gpu_type: str) -> None:
         self.conn.execute(

@@ -128,12 +128,12 @@ export async function createVideo(u: VidUser, data: Record<string, unknown> = {}
 
 export async function parkJob(videoId: string) {
   await vdb()`update jobs set run_after = now() + interval '1 day'
-    where type in ('generate_video', 'generate_talking') and status = 'waiting' and payload->>'videoId' = ${videoId}`;
+    where type in ('generate_video', 'generate_talking', 'generate_story') and status = 'waiting' and payload->>'videoId' = ${videoId}`;
 }
 
 export async function jobOf(videoId: string): Promise<{ id: string; status: string; last_error: string | null } | undefined> {
   const [j] = await vdb()<{ id: string; status: string; last_error: string | null }[]>`
-    select id, status, last_error from jobs where type in ('generate_video', 'generate_talking') and payload->>'videoId' = ${videoId}
+    select id, status, last_error from jobs where type in ('generate_video', 'generate_talking', 'generate_story') and payload->>'videoId' = ${videoId}
     order by created_at desc limit 1`;
   return j;
 }

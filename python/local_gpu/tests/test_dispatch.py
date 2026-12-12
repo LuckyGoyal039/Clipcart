@@ -26,7 +26,7 @@ def ws(sql: str) -> str:
 def test_handlers_registry():
     assert HANDLERS["generate"] is worker.process_job
     assert HANDLERS["analyze_photos"] is analyze.process_analyze
-    assert set(HANDLERS) <= set(db.JOB_TYPES) | {"train_lora"}
+    assert set(HANDLERS) <= set(db.JOB_TYPES) | {"train_lora", "generate_story"}  # story: cloud media pool only
 
 
 def _rt(repo, storage=None):

@@ -33,7 +33,7 @@ from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
-from clipcart_local import analyze, policy, talking_job, video_job
+from clipcart_local import analyze, policy, story_job, talking_job, video_job
 from clipcart_local.db import JOB_TYPES, LostLock
 from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
@@ -53,7 +53,8 @@ DEFAULT_OFFLOAD = "group"
 DEFAULT_DEADLINE_S = 900.0
 DEFAULT_VIDEO_DEADLINE_S = 600.0
 # A talking video: up to 180 s of speech, then the clip (Kokoro about 110 s + Ditto about 580 s on Modal, plus cold
-# starts). The cloud media pool's MEDIA_JOB_MAX_S (1200) is this plus source, probe, poster and upload.
+# starts). The cloud media pool's MEDIA_CLIP_JOB_S (1200) is this plus source, probe, poster and upload. A story's
+# deadline grows with its scenes (clipcart_local.story_policy.story_deadline_s; MEDIA_JOB_MAX_S covers the longest).
 DEFAULT_TALKING_DEADLINE_S = 1080.0
 STALE_AFTER = timedelta(minutes=10)
 
@@ -365,12 +366,15 @@ HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
     "analyze_photos": analyze.process_analyze,
     "generate_video": video_job.process_video,
     "generate_talking": talking_job.process_talking,
+    # Story mode: run by the cloud media pool only (it passes its own types); the laptop's --types never offers it.
+    "generate_story": story_job.process_story,
 }
 
 # Job types whose subject row is not a generation register their crash handler here (fail_job).
 FAILERS: dict[str, Callable[[Runtime, dict[str, Any], Failure, Any], JobResult]] = {
     "generate_video": video_job.fail,
     "generate_talking": video_job.fail,  # kind-agnostic: fails or retries the job AND its videos row
+    "generate_story": video_job.fail,
 }
 
 

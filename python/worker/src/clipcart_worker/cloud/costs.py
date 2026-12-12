@@ -83,10 +83,12 @@ def _remote_worst(engine: str | None) -> Decimal:
 def media_reserve_usd(engine: str | None, tts_engine: str | None = None, talking_engine: str | None = None) -> Decimal:
     """What one media job may still cost when the media pool claims it: the CPU job at its cap plus the larger of
     a video (one remote call of the video engine at its cap) and a talking video (one voice call plus one talking
-    call, each at its cap). The drain claims a job only while this still fits under both budgets."""
+    call, each at its cap). The drain claims a job only while this still fits under both budgets. A story (2-6
+    clips) is not held back for its whole worst case here, or no story would ever start under a $1 day: the web's
+    enqueue reserve counts every scene (scenes x VIDEO_RESERVE_USD, plus TALKING_RESERVE_USD with a voiceover)."""
     video = _remote_worst(engine)
     talking = _remote_worst(tts_engine) + _remote_worst(talking_engine)
-    return cost_of(c.MEDIA_JOB_MAX_S, c.MEDIA_POOL) + max(video, talking)
+    return cost_of(c.MEDIA_CLIP_JOB_S, c.MEDIA_POOL) + max(video, talking)
 
 
 def lines() -> list[str]:

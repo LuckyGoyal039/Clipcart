@@ -47,9 +47,10 @@ def test_script_limit_and_messages_match():
 
 
 def test_video_kinds_and_job_types_match_the_worker():
-    assert _ts_list(SCHEMA_TS, "VIDEO_KINDS") == ["animate", "talking"]
-    assert _ts_list(SCHEMA_TS, "VIDEO_JOB_TYPES") == ["generate_video", "generate_talking"]
-    assert 'VIDEO_JOB_TYPES = ("generate_video", "generate_talking")' in DB_PY
+    # Story mode (0017) adds the story kind and its generate_story job (test_story_contract.py checks the rest).
+    assert _ts_list(SCHEMA_TS, "VIDEO_KINDS") == ["animate", "talking", "story"]
+    assert _ts_list(SCHEMA_TS, "VIDEO_JOB_TYPES") == ["generate_video", "generate_talking", "generate_story"]
+    assert 'VIDEO_JOB_TYPES = ("generate_video", "generate_talking", "generate_story")' in DB_PY
 
 
 def test_openapi_matches():
@@ -58,7 +59,7 @@ def test_openapi_matches():
     spec = yaml.safe_load((REPO / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8"))
     s = spec["components"]["schemas"]
     assert s["VoiceId"]["enum"] == list(voices.VOICES)
-    assert s["VideoKind"]["enum"] == ["animate", "talking"]
+    assert s["VideoKind"]["enum"] == ["animate", "talking", "story"]
     assert s["VideoStage"]["enum"] == list(api.STAGES)
     assert s["CreateTalkingVideoRequest"]["properties"]["script"]["maxLength"] == api.SCRIPT_MAX
     assert "/api/v1/videos/talking" in spec["paths"]
@@ -79,5 +80,6 @@ def test_the_migration_checks_match():
 def test_the_drizzle_schema_matches():
     assert f"export const MAX_TALKING_S = {api.MAX_AUDIO_MS // 1000};" in SCHEMA_TS
     assert f"BETWEEN 1 AND {api.MAX_AUDIO_MS}`" in SCHEMA_TS
-    assert f"${{t.durationS}} BETWEEN 1 AND {api.MAX_AUDIO_MS // 1000})`" in SCHEMA_TS
-    assert f"char_length(${{t.prompt}}) BETWEEN 1 AND {api.SCRIPT_MAX})`" in SCHEMA_TS
+    # story mode (0017) adds a story branch after the talking one
+    assert f"${{t.kind}} = 'talking' AND ${{t.durationS}} BETWEEN 1 AND {api.MAX_AUDIO_MS // 1000})" in SCHEMA_TS
+    assert f"${{t.kind}} = 'talking' AND char_length(${{t.prompt}}) BETWEEN 1 AND {api.SCRIPT_MAX})" in SCHEMA_TS
