@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { Link2, LogOut, Sun, UserRound } from "lucide-react";
+import { Link2, LogOut, Moon, UserRound } from "lucide-react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { APP_NAV } from "@/lib/ui-config/nav";
 import { Badge } from "../badge/badge";
@@ -17,7 +17,7 @@ const brand = (
 );
 const items: MenuItem[] = [
   { id: "profile", label: "Profile", icon: UserRound, href: "/profile" },
-  { id: "theme", label: "Theme: Light", icon: Sun, onSelect: () => {} },
+  { id: "theme", label: "Switch to dark theme", icon: Moon, onSelect: () => {} },
   { id: "sep", type: "separator" },
   { id: "out", label: "Sign out", icon: LogOut, onSelect: () => {} },
 ];

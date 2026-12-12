@@ -9,7 +9,7 @@ const onTheme = fn();
 const onSignOut = fn();
 const ITEMS: MenuItem[] = [
   { id: "profile", label: "Profile", icon: UserRound, href: "/profile", testId: "menu-profile" },
-  { id: "theme", label: "Theme: Light", icon: Moon, onSelect: onTheme, testId: "menu-theme" },
+  { id: "theme", label: "Switch to dark theme", icon: Moon, onSelect: onTheme, testId: "menu-theme" },
   { id: "s", type: "separator" },
   { id: "out", label: "Sign out", icon: LogOut, onSelect: onSignOut, testId: "menu-sign-out" },
 ];
@@ -32,7 +32,7 @@ export const Default: Story = {
     await userEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     await expect(within(menu).getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Theme: Light" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Switch to dark theme" }));
     await waitFor(() => expect(onTheme).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await expect(trigger).toHaveFocus();

@@ -28,14 +28,16 @@ export type UserMenuProps = TestIdProp &
 export function UserMenu({ name, email, image, items, compact = false, side = "bottom", align = "end", className, slotProps, testId }: UserMenuProps) {
   const shown = name.trim() || email || "";
   const trigger = compact ? (
+    // Named by sr-only text, not aria-label: an aria-label that leaves out the visible initials fails
+    // axe's label-content-name-mismatch. 44 px tap target around the 32 px avatar.
     <button
       type="button"
-      aria-label="Account menu"
       title={shown}
-      className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full focus-ring", className)}
+      className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full focus-ring", className)}
       {...testIdAttr(testId)}
     >
       <Avatar name={shown} src={image} size="sm" decorative className="border-accent/30 bg-accent-subtle text-accent-subtle-fg" />
+      <span className="sr-only">Account menu</span>
     </button>
   ) : (
     <button

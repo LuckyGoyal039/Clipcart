@@ -35,8 +35,9 @@ export function AppShell({ user, status, children }: AppShellProps) {
     { id: "profile", label: "Profile", icon: UserRound, href: PROFILE_HREF, testId: "user-menu-profile" },
     {
       id: "theme",
-      label: theme === "dark" ? "Theme: Dark" : "Theme: Light",
-      icon: theme === "dark" ? Moon : Sun,
+      // Says what a click does, like the public ThemeToggle.
+      label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+      icon: theme === "dark" ? Sun : Moon,
       // Reads the page, not the hook: right after hydration the hook can still hold the default.
       onSelect: () => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark"),
       testId: "user-menu-theme",

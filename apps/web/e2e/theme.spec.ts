@@ -66,14 +66,17 @@ test("the app's avatar menu switches the theme too", async ({ page }) => {
   await signUp(page, email);
   await expect(html(page)).not.toHaveClass(/\bdark\b/);
   await page.getByTestId("user-menu").click();
-  await expect(page.getByTestId("user-menu-theme")).toHaveText("Theme: Light");
+  await expect(page.getByTestId("user-menu-theme")).toHaveText("Switch to dark theme");
   await page.getByTestId("user-menu-theme").click();
   await expect(html(page)).toHaveClass(/\bdark\b/);
   await page.goto("/gallery");
   await expect(html(page)).toHaveClass(/\bdark\b/);
   await page.getByTestId("user-menu").click();
-  await expect(page.getByTestId("user-menu-theme")).toHaveText("Theme: Dark");
+  await expect(page.getByTestId("user-menu-theme")).toHaveText("Switch to light theme");
   await page.keyboard.press("Escape");
+  // Closed and focus back on the avatar before it is opened again.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByTestId("user-menu")).toBeFocused();
   await toggleThemeFromMenu(page);
   await expect(html(page)).not.toHaveClass(/\bdark\b/);
 });

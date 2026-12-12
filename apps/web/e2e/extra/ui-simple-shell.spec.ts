@@ -80,7 +80,7 @@ test("avatar menu: Profile, the theme switch (both ways) and the user's name", a
   await expect(html).not.toHaveClass(/\bdark\b/);
   await page.getByTestId("user-menu").click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Profile", "Theme: Light", "Sign out"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Profile", "Switch to dark theme", "Sign out"]);
   await page.getByTestId("user-menu-theme").click();
   await expect(html).toHaveClass(/\bdark\b/);
   await expect(menu).toHaveCount(0);
@@ -88,7 +88,7 @@ test("avatar menu: Profile, the theme switch (both ways) and the user's name", a
   await page.reload();
   await expect(html).toHaveClass(/\bdark\b/);
   await page.getByTestId("user-menu").click();
-  await expect(page.getByTestId("user-menu-theme")).toHaveText("Theme: Dark");
+  await expect(page.getByTestId("user-menu-theme")).toHaveText("Switch to light theme");
   await page.getByTestId("user-menu-theme").click();
   await expect(html).not.toHaveClass(/\bdark\b/);
   await page.getByTestId("user-menu").click();

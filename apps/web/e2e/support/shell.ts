@@ -9,7 +9,7 @@ export async function openUserMenu(page: Page) {
   await expect(page.getByRole("menu")).toBeVisible();
 }
 
-/** Flips the theme from the account menu ("Theme: Light" / "Theme: Dark"). */
+/** Flips the theme from the account menu ("Switch to dark theme" / "Switch to light theme"). */
 export async function toggleThemeFromMenu(page: Page) {
   await openUserMenu(page);
   await page.getByTestId("user-menu-theme").click();
