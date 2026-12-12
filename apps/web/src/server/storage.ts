@@ -3,6 +3,7 @@
  * presigned URLs. Key layout (design §3):
  *   u/{userId}/c/{characterId}/photos/{photoId}.{ext}
  *   u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)
+ *   u/{userId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)   a generation with no character
  *   u/{userId}/c/{characterId}/vid/{videoId}/video.mp4 (+ poster.webp, poster-thumb.webp)
  */
 import {
@@ -47,8 +48,9 @@ export const keys = {
   characterPrefix: (userId: string, characterId: string) => `u/${userId}/c/${characterId}/`,
   photo: (userId: string, characterId: string, photoId: string, contentType: string) =>
     `u/${userId}/c/${characterId}/photos/${photoId}.${EXT_BY_TYPE[contentType] ?? "bin"}`,
-  generationPrefix: (userId: string, characterId: string, generationId: string) =>
-    `u/${userId}/c/${characterId}/gen/${generationId}/`,
+  /** Written by the worker (python/local_gpu clipcart_local/policy.py image_key, thumb_key). */
+  generationPrefix: (userId: string, characterId: string | null, generationId: string) =>
+    characterId ? `u/${userId}/c/${characterId}/gen/${generationId}/` : `u/${userId}/gen/${generationId}/`,
   /** Written by the worker (python/local_gpu clipcart_local/policy.py video_key, poster_key, poster_thumb_key). */
   videoPrefix: (userId: string, characterId: string, videoId: string) => `u/${userId}/c/${characterId}/vid/${videoId}/`,
 };

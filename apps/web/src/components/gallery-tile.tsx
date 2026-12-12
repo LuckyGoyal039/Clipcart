@@ -30,7 +30,8 @@ export function GalleryTile({ g }: { g: Generation }) {
         className="ring-1 ring-line transition-[box-shadow,transform] duration-base ease-standard group-hover:-translate-y-0.5 group-hover:shadow-raised group-hover:ring-line-control"
         slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
         imgProps={{ loading: "lazy" }}
-        topLeft={badgeImg ? <ImageScoreBadge image={badgeImg} size="sm" /> : <GenerationStatusBadge gen={g} />}
+        // No character (plain text-to-image): nothing to compare a face with, so no score badge.
+        topLeft={badgeImg ? (g.characterId ? <ImageScoreBadge image={badgeImg} size="sm" /> : undefined) : <GenerationStatusBadge gen={g} />}
         bottomLeft={img && isActive(g) ? <GenerationStatusBadge gen={g} /> : undefined}
         bottomRight={
           g.images.length > 1 || g.faceMethod === "prompt_only" ? (
@@ -52,7 +53,7 @@ export function GalleryTile({ g }: { g: Generation }) {
       <div className="mt-2 min-w-0 px-0.5">
         <p className="truncate text-sm text-fg">{g.prompt}</p>
         <p className="truncate text-caption text-muted">
-          {g.characterName ?? "Character"} · {new Date(g.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+          {g.characterName ?? (g.characterId ? "Character" : "No character")} · {new Date(g.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
         </p>
       </div>
     </Link>

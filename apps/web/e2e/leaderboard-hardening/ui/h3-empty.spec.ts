@@ -22,7 +22,7 @@ test("empty: 200 without login, h1, methodology visible, no method table (§6 Em
   const res = await openEmpty(page);
   expect(res?.status()).toBe(200);
   await expect(page).toHaveURL(/\/leaderboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Face-lock leaderboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Face-lock test results" })).toBeVisible();
   await expect(page.getByTestId("leaderboard-empty")).toBeVisible();
   await expect(page.getByTestId("methodology")).toBeVisible();
   await expect(page.getByTestId("method-table")).toHaveCount(0);

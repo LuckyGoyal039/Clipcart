@@ -156,8 +156,8 @@ class FakeEngine:
         self,
         req: GenerationRequest,
         seed: int,
-        cond_emb_raw: np.ndarray,
-        kps_canvas: np.ndarray,
+        cond_emb_raw: np.ndarray | None,
+        kps_canvas: np.ndarray | None,
         deadline: Deadline,
         on_step: Callable[[int, int], None] | None = None,
         *,
@@ -165,9 +165,13 @@ class FakeEngine:
     ) -> np.ndarray:
         s = req.settings
         width, height = int(s.width), int(s.height)
-        emb = np.asarray(cond_emb_raw, dtype=np.float32).reshape(-1)
+        # None: a generation with no reference photo (prompt_only only, like the real engine).
+        if (cond_emb_raw is None or kps_canvas is None) and req.face_method != "prompt_only":
+            raise ValueError(f"{req.face_method} needs cond_emb_raw and kps_canvas")
+        emb = np.asarray(cond_emb_raw, dtype=np.float32).reshape(-1) if cond_emb_raw is not None else None
         self.calls.append(
-            {"seed": seed, "embNorm": float(np.linalg.norm(emb)), "kps": np.asarray(kps_canvas).copy(), "size": (width, height),
+            {"seed": seed, "embNorm": float(np.linalg.norm(emb)) if emb is not None else None,
+             "kps": np.asarray(kps_canvas).copy() if kps_canvas is not None else None, "size": (width, height),
              "faceMethod": req.face_method, "prompt": req.prompt, "lora": lora}
         )
         for i in range(int(s.steps)):
@@ -189,7 +193,7 @@ class FakeEngine:
             img = np.broadcast_to(color, (height, width, 3)).astype(np.float32).copy()
         else:
             canvas = np.full((height, width, 3), 0.5, dtype=np.float64)
-            ref = self.world.lookup(emb)
+            ref = self.world.lookup(emb) if emb is not None else None
             if ref is not None:
                 rh, rw = ref.shape[:2]
                 sc, ox, oy = contain_fit((rw, rh), (width, height))

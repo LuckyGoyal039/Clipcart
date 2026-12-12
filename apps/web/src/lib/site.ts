@@ -18,10 +18,49 @@ export const OG_IMAGE = { url: "/og.png", width: 1200, height: 630, alt: "ClipCa
  */
 export const PUBLIC_PAGES = [
   { path: "/", priority: 1 },
+  { path: "/how-it-works", priority: 0.9 },
   { path: "/leaderboard", priority: 0.8 },
   { path: "/sign-up", priority: 0.5 },
   { path: "/sign-in", priority: 0.3 },
 ] as const;
+
+/** The public source code (GitHub). */
+export const REPO_URL = "https://github.com/LuckyGoyal039/Clipcart";
+
+/**
+ * The 2-minute demo recording: a YouTube or Loom share link. Empty = the landing page hides the
+ * "Watch the 2-minute demo" section. Paste the share URL here once the video exists.
+ */
+export const DEMO_VIDEO_URL = "" as string;
+
+/**
+ * The embeddable player URL for a YouTube or Loom share link, or null (unknown host, bad id, empty).
+ * Only these two hosts are allowed, so the constant can never frame an arbitrary page.
+ */
+export function demoEmbedUrl(shareUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(shareUrl.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  const host = url.hostname.replace(/^www\./, "");
+  const id = (s: string | null | undefined) => (s && /^[A-Za-z0-9_-]{6,64}$/.test(s) ? s : null);
+  let yt: string | null = null;
+  if (host === "youtu.be") yt = id(url.pathname.split("/")[1]);
+  else if (host === "youtube.com" || host === "m.youtube.com") {
+    const [first, second] = url.pathname.split("/").filter(Boolean);
+    yt = first === "watch" ? id(url.searchParams.get("v")) : first === "embed" || first === "shorts" ? id(second) : null;
+  }
+  if (yt) return `https://www.youtube-nocookie.com/embed/${yt}`;
+  if (host === "loom.com") {
+    const [first, second] = url.pathname.split("/").filter(Boolean);
+    const loom = first === "share" || first === "embed" ? id(second) : null;
+    if (loom) return `https://www.loom.com/embed/${loom}`;
+  }
+  return null;
+}
 
 /** Signed-in areas and machine endpoints: kept out of search results. */
 export const PRIVATE_PREFIXES = [

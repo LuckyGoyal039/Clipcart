@@ -96,11 +96,11 @@ test("light by default, dark through the toggle", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" }); // the OS setting is ignored
   await page.goto(`/leaderboard?run=${s.published}`);
   expect(await isDark(page)).toBe(false);
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(246, 245, 242)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(250, 250, 247)");
   await shot(page, "run-light-desktop");
   await page.getByTestId("theme-toggle").click();
   expect(await isDark(page)).toBe(true);
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(8, 8, 11)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(10, 10, 10)");
   await expect(page.getByRole("table", { name: "Method comparison" })).toBeVisible();
   await shot(page, "run-dark-desktop");
 });
@@ -126,7 +126,7 @@ for (const theme of ["light", "dark"] as const) {
 
 test("reachable from the landing page and keyboard-sortable", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("landing-leaderboard-link").click();
+  await page.getByTestId("landing-footer").getByRole("link", { name: "Face-lock test results" }).click();
   await expect(page).toHaveURL(/\/leaderboard$/);
   await expect(page.getByTestId("public-nav-leaderboard")).toHaveAttribute("aria-current", "page");
   const header = page.getByRole("button", { name: /Pose copy/ });

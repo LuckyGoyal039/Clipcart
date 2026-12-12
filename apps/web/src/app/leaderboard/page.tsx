@@ -20,7 +20,7 @@ import { describeDbError, getLatestPublishedRun, getPublishedRun } from "@/serve
 import { log } from "@/server/log";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Leaderboard",
+  title: "Face-lock test results",
   description: "How well each face-lock method keeps a person's face, measured on synthetic and consented people with 95% intervals.",
   path: "/leaderboard",
 });
@@ -54,9 +54,9 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
       <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-page-x pb-section pt-8 md:pt-12">
         <PageHeader
           eyebrow="Test bench"
-          title="Face-lock leaderboard"
+          title="Face-lock test results"
           subtitle="Which method keeps a person's face best? Each method gets the same people, prompts and seeds; every number comes with a 95% interval."
-          breadcrumbs={[{ label: "Home", href: "/" }, { label: "Leaderboard" }]}
+          breadcrumbs={[{ label: "Home", href: "/" }, { label: "Test results" }]}
           actions={
             state.kind === "run" ? (
               <>
@@ -92,7 +92,8 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         brand={<Logo />}
         links={[
           { label: "Home", href: "/" },
-          { label: "Leaderboard", href: "/leaderboard" },
+          { label: "How it works", href: "/how-it-works" },
+          { label: "Test results", href: "/leaderboard" },
           { label: "Sign in", href: "/sign-in" },
         ]}
         note="Synthetic or consented subjects only."

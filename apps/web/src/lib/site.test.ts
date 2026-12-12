@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
-import { PRIVATE_PREFIXES, PUBLIC_PAGES, pageMetadata, siteUrl } from "./site";
+import { PRIVATE_PREFIXES, PUBLIC_PAGES, demoEmbedUrl, pageMetadata, siteUrl } from "./site";
 
 const isPrivate = (p: string) => PRIVATE_PREFIXES.some((prefix) => p === prefix.replace(/\/$/, "") || p.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
 
@@ -47,5 +47,20 @@ describe("pageMetadata", () => {
     expect(m.alternates?.canonical).toBe("/leaderboard");
     expect(m.openGraph).toMatchObject({ title: "Leaderboard · ClipCart", url: "/leaderboard", images: [{ url: "/og.png", width: 1200, height: 630 }] });
     expect(m.twitter).toMatchObject({ card: "summary_large_image", images: [{ url: "/og.png" }] });
+  });
+});
+
+describe("demoEmbedUrl", () => {
+  it("turns YouTube and Loom share links into their players", () => {
+    expect(demoEmbedUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(demoEmbedUrl("https://youtu.be/dQw4w9WgXcQ?t=3")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(demoEmbedUrl("https://youtube.com/shorts/dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(demoEmbedUrl("https://www.loom.com/share/0123456789abcdef0123456789abcdef")).toBe("https://www.loom.com/embed/0123456789abcdef0123456789abcdef");
+  });
+
+  it("refuses anything else, so the section stays hidden", () => {
+    for (const bad of ["", "   ", "not a url", "http://youtu.be/dQw4w9WgXcQ", "https://evil.example/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?v=a\"b", "https://www.loom.com/other/abc123456"]) {
+      expect(demoEmbedUrl(bad), bad).toBeNull();
+    }
   });
 });

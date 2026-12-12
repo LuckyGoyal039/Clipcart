@@ -36,13 +36,13 @@
 
   /* spacing: Tailwind's 4px base (--spacing: 0.25rem) plus two layout names */
   --spacing-page-x: 1.5rem;
-  --spacing-section: 4rem;
+  --spacing-section: 2.5rem;
 
   /* radius by role (Tailwind's rounded-sm … rounded-3xl stay as they are) */
   --radius-chip: 0.5rem;
-  --radius-control: 0.75rem;
-  --radius-card: 1rem;
-  --radius-panel: 1.5rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1.25rem;
   --radius-pill: 9999px;
 
   /* elevation */

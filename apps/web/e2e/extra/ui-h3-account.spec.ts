@@ -371,7 +371,8 @@ test("filesPending 200: the plan's partial-delete message is shown to the user (
   await page.getByTestId("account-delete-email").fill(u.email);
   await page.getByTestId("account-delete-password").fill(PASSWORD);
   await page.getByTestId("account-delete-submit").click();
-  await page.waitForURL((url) => new URL(url).pathname === "/", { timeout: 30_000 });
+  // The DELETE is mocked, so the session is still valid and "/" sends a signed-in person on to /home.
+  await page.waitForURL((url) => ["/", "/home"].includes(new URL(url).pathname), { timeout: 30_000 });
   await expect(page.getByText(msg)).toBeVisible();
   await ctx.close();
 });

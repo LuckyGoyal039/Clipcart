@@ -75,17 +75,19 @@ export type SeedGeneration = {
   identityStrength?: number;
 };
 
-/** Inserts a generation (and its images, each with the fixture uploaded once) without a job. */
-export async function seedGeneration(userId: string, charId: string, o: SeedGeneration = {}): Promise<{ id: string; seed: number }> {
+/** Inserts a generation (and its images, each with the fixture uploaded once) without a job. `charId` null = a
+ * generation with no character (plain text-to-image, keys under u/{userId}/gen/, as the worker writes them). */
+export async function seedGeneration(userId: string, charId: string | null, o: SeedGeneration = {}): Promise<{ id: string; seed: number }> {
   const id = randomUUID();
   const status = o.status ?? "succeeded";
   const seed = o.seed ?? 1000;
   const images = o.images ?? [];
   const settings = { steps: 20, guidanceScale: 5, width: 768, height: 768, identityStrength: o.identityStrength ?? 0.8, loraStrength: 0.9 };
+  const prefix = charId ? `u/${userId}/c/${charId}/gen/${id}/` : `u/${userId}/gen/${id}/`;
   const imageKeys = images.map((im) => ({
     ...im,
-    key: `u/${userId}/c/${charId}/gen/${id}/${im.position}.webp`,
-    thumb: `u/${userId}/c/${charId}/gen/${id}/${im.position}-thumb.webp`,
+    key: `${prefix}${im.position}.webp`,
+    thumb: `${prefix}${im.position}-thumb.webp`,
   }));
   for (const im of imageKeys) {
     await putFixture(im.key);

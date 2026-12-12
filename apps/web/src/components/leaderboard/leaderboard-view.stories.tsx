@@ -99,7 +99,8 @@ export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getByRole("heading", { name: "No published run yet" })).toBeInTheDocument();
-    await expect(c.getByText(/^First results coming soon/)).toBeInTheDocument();
+    await expect(c.getByText(/^The full comparison is not on this site yet/)).toBeInTheDocument();
+    await expect(c.getByRole("link", { name: "See how it works" })).toHaveAttribute("href", "/how-it-works");
     await expect(c.getByRole("heading", { name: "What will be measured" })).toBeInTheDocument();
     await expect(c.getByText("Identity pass rate")).toBeInTheDocument();
   },

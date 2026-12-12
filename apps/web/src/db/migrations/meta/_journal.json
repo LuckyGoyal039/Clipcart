@@ -71,6 +71,13 @@
       "when": 1796850000000,
       "tag": "0010_usage_media_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796860000000,
+      "tag": "0011_generation_optional_character",
+      "breakpoints": true
     }
   ]
 }
