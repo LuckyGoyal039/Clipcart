@@ -43,7 +43,11 @@ test("O3 signed in with Google off: no sidebar 'Google sign-in' entry (plan R4; 
   await signUp(context);
   await page.goto("/create");
   await expect(page.getByTestId("user-name")).toBeVisible();
-  await expect(page.getByTestId("nav-connect-google")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Google sign-in" })).toHaveCount(0);
+  // Google sign-in lives on the Profile page now: not there either.
+  await page.goto("/profile");
+  await expect(page.getByTestId("account-email")).toBeVisible();
+  await expect(page.getByTestId("profile-connect-google")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Google sign-in" })).toHaveCount(0);
 });
 

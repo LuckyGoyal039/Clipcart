@@ -204,7 +204,7 @@ test.describe("photo analysis regressions", () => {
     await page.getByTestId("auth-email").fill(email);
     await page.getByTestId("auth-password").fill("password123");
     await page.getByTestId("auth-submit").click();
-    await page.waitForURL("**/create", { timeout: 30_000 });
+    await page.waitForURL("**/home", { timeout: 30_000 });
     const c = await characterWithA(page, "Failed check");
     await fake.failCheck(c.id, c.photoId, "STORAGE_ERROR");
     await page.goto(`/characters/${c.id}`);

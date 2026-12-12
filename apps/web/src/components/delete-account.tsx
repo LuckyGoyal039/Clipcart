@@ -109,7 +109,7 @@ export function DeleteAccount({ email, check: initialCheck = "password", googleE
       setBusy(false);
       setError("status" in res.error && res.error.status === 429 ? TOO_MANY_REQUESTS_MESSAGE : "Could not reach Google sign-in. Try again.");
     }
-    // Otherwise the auth client is taking the browser to Google; it comes back to the Account page.
+    // Otherwise the auth client is taking the browser to Google; it comes back to the Profile page.
   }
 
   return (

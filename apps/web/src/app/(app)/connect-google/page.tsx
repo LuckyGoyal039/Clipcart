@@ -15,7 +15,7 @@ export const metadata = { title: "Google sign-in" };
 
 /**
  * Where every "connect Google" round trip ends (success or ?error=...), and the place a password user goes
- * to add Google sign-in (linked from the account card in the sidebar). The (app) layout already requires a
+ * to add Google sign-in (linked from the Profile page). The (app) layout already requires a
  * session. Without Google keys this page does not exist.
  */
 export default async function ConnectGooglePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -72,8 +72,8 @@ export default async function ConnectGooglePage({ searchParams }: { searchParams
             <ConnectGoogleButton loginHint={email} label={message ? "Try connecting Google again" : "Connect Google"} />
           </>
         )}
-        <LinkButton href="/create" variant="ghost" fullWidth>
-          Back to Create
+        <LinkButton href="/profile" variant="ghost" fullWidth>
+          Back to Profile
         </LinkButton>
       </Card>
     </div>

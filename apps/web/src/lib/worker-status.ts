@@ -77,3 +77,18 @@ export const WORKER_STATUS_TITLE: Record<WorkerState, string> = {
   paused_owner: "The site owner paused image making for now.",
   unavailable: "The cloud GPU cannot start right now. Try again in about 15 minutes.",
 };
+
+/**
+ * The one line a queued job shows about the cloud GPU (generation card, video progress). Only the states where
+ * the wait is the GPU's, not the queue's: waking up, asleep, or nothing can start. Everything else shows nothing.
+ */
+export const WORKER_JOB_NOTE: Partial<Record<WorkerState, string>> = {
+  starting: "Waking the GPU, about 1-2 min. Your job starts right after.",
+  on_demand: "Waking the GPU, about 1-2 min. The first job after a quiet spell waits for it.",
+  paused_budget: WORKER_STATUS_TITLE.paused_budget,
+  paused_owner: WORKER_STATUS_TITLE.paused_owner,
+  unavailable: WORKER_STATUS_TITLE.unavailable,
+};
+
+/** A note that says nothing can start now (shown as a warning, not as a hint). */
+export const WORKER_JOB_PROBLEM: ReadonlySet<WorkerState> = new Set(["paused_budget", "paused_owner", "unavailable"]);

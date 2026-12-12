@@ -6,6 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { deleteTestUsers } from "../support/cleanup";
 import { seedGeneration } from "../support/seed";
+import { toggleThemeFromMenu } from "../support/shell";
 import { PAGE_LOAD, YESTERDAY, card, css, newUser, openCharacter, themedContext } from "./ui-support";
 
 test.describe.configure({ mode: "default" });
@@ -107,7 +108,7 @@ test("switching theme mid-flow keeps the selections and recolours the chips", as
   await page.getByTestId("num-images-3").click();
   const chip = page.getByTestId("num-images-2");
   const before = await css(chip, "color");
-  await page.getByTestId("theme-toggle").click();
+  await toggleThemeFromMenu(page);
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");

@@ -15,11 +15,11 @@ export type AppShellProps = TestIdProp & {
   /** Logo / wordmark, linked to `homeHref`. */
   brand: ReactNode;
   homeHref?: string;
-  /** Bottom of the sidebar (user name, sign out, theme toggle). Also shown in the mobile drawer. */
+  /** Bottom of the sidebar (e.g. a UserMenu). Also shown in the mobile drawer. */
   user?: ReactNode;
-  /** What the mobile drawer shows for the user (defaults to `user`). Use it to leave out controls that the top bar already has. */
+  /** What the mobile drawer shows for the user (defaults to `user`; `null` hides it, e.g. when the top bar has its own menu). */
   mobileUser?: ReactNode;
-  /** Right side of the mobile top bar, OUTSIDE the drawer (e.g. `theme-toggle-mobile`). */
+  /** Right side of the mobile top bar, OUTSIDE the drawer (e.g. the account menu). */
   mobileActions?: ReactNode;
   /** Under the nav links: extra actions that are not pages (e.g. "Connect Google"). */
   navFooter?: ReactNode;
@@ -98,7 +98,7 @@ export function AppShell({
     <>
       <NavLinks items={nav.primary} active={active} onNavigate={onNavigate} />
       {nav.secondary && nav.secondary.length > 0 && (
-        <div className="mt-6 border-t border-line pt-4">
+        <div className="mt-4 border-t border-line pt-4">
           <NavLinks items={nav.secondary} active={active} onNavigate={onNavigate} />
         </div>
       )}
@@ -126,11 +126,11 @@ export function AppShell({
           <Link href={homeHref} className="self-start rounded-lg px-2 focus-ring">
             {brand}
           </Link>
-          <nav aria-label="Main" className="mt-8 flex-1 overflow-y-auto px-1">
+          <nav aria-label="Main" className="mt-6 flex-1 overflow-y-auto px-1">
             {sections()}
           </nav>
           {(status || user) && (
-            <div className="space-y-3 pt-4">
+            <div className="space-y-3 border-t border-line pt-3">
               {status}
               {user}
             </div>
@@ -154,14 +154,16 @@ export function AppShell({
           >
             {(mobileStatus !== undefined ? mobileStatus : status) && <div className="mb-4">{mobileStatus !== undefined ? mobileStatus : status}</div>}
             <nav aria-label="Main">{sections(() => setOpen(false), mobileNavFooter ?? navFooter)}</nav>
-            {(mobileUser ?? user) && <div className="mt-6 border-t border-line pt-4">{mobileUser ?? user}</div>}
+            {(mobileUser !== undefined ? mobileUser : user) && (
+              <div className="mt-6 border-t border-line pt-4">{mobileUser !== undefined ? mobileUser : user}</div>
+            )}
           </Drawer>
         </div>
       </header>
 
       <div className="min-w-0 flex-1">
         {header && <div className="sticky top-0 z-header hidden border-b border-line bg-bg/90 backdrop-blur md:block">{header}</div>}
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl px-page-x py-6 focus:outline-none md:px-10 md:py-10">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl px-page-x py-5 focus:outline-none md:px-8 md:py-7">
           {children}
         </main>
       </div>

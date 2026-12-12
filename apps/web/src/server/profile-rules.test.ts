@@ -26,6 +26,13 @@ describe("profileProblem (QA round 1: Better Auth stored any name or image)", ()
     }
   });
 
+  it("also takes the profile-photo path of a character photo (lib/avatar.ts), and nothing else relative", () => {
+    expect(profileProblem({ image: "/api/v1/photos/0b9f3a52-6c1e-4d2a-9f3e-2a1b3c4d5e6f/avatar" })).toBeNull();
+    for (const image of ["/api/v1/photos/x/avatar", "/api/v1/photos/0b9f3a52-6c1e-4d2a-9f3e-2a1b3c4d5e6f/avatar?x=1", "//evil.example/a.png", "/etc/passwd"]) {
+      expect(profileProblem({ image }), image).not.toBeNull();
+    }
+  });
+
   it("guards sign-up and profile updates only", () => {
     expect([...PROFILE_PATHS].sort()).toEqual(["/sign-up/email", "/update-user"]);
   });

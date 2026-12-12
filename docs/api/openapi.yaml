@@ -934,6 +934,28 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/photos/{photoId}/avatar:
+    parameters:
+      - name: photoId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [photos]
+      summary: The profile photo (one of your own accepted character photos)
+      description: |
+        `user.image` stores this fixed same-origin path when the person picks one of their character photos on
+        /profile (Better Auth `update-user`). 302 to a presigned link of the photo's thumbnail, valid 1 hour. Only
+        the owner's accepted photos; anything else is 404 and the avatar falls back to initials.
+      responses:
+        '302':
+          description: Redirect to the photo.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Cache-Control: { schema: { type: string, example: 'private, max-age=600' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ---------------------------------------------------------------- benchmarks
   /api/v1/benchmarks/runs:
     get:

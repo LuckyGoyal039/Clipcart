@@ -58,7 +58,7 @@ describe("which re-check the dialog shows", () => {
     expect(deleteCheckFor(false, null, NOW)).toBe("sign-in-again");
   });
   it("Google sends the person back to the Account page with the dialog open", () => {
-    expect(REAUTH_RETURN_PATH).toBe("/account?deleting=1");
+    expect(REAUTH_RETURN_PATH).toBe("/profile?deleting=1");
   });
 });
 
