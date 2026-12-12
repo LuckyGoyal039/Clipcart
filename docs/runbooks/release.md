@@ -14,7 +14,7 @@ A push to `main` (normally the `dev` -> `main` merge), or **Actions > Release > 
 |---|---|---|
 | `build (staged, not live)` | Runs the migration guard, then `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod --skip-domain`. Result: a production deployment that is **not on the domain yet** (Vercel calls it "Staged"). The old deployment keeps serving. Its URL is in the job summary. | Vercel token and ids (environment `production-deploy`) |
 | `migrate (prod DB, needs approval)` | Waits for your **Approve**. Then `pnpm --filter web db:migrate` against the prod DB (Neon direct URL). Forward-only. | `PROD_DATABASE_URL_DIRECT` only (environment `production`) |
-| `promote + smoke` | `vercel promote <staged url> --yes`: the domain now serves the new code. Then it calls `/` and `/api/v1/worker-status` on the domain and goes red on any 5xx (it retries for about a minute first). | Vercel token and ids (environment `production-deploy`) |
+| `promote + smoke` | Promotes the staged deployment through the Vercel REST API (`POST /v10/projects/<id>/promote/<deployment>?teamId=`) and waits until the project's production target is it: the domain now serves the new code. Then it calls `/` and `/api/v1/worker-status` on the domain and goes red on any 5xx (it retries for about a minute first). | Vercel token and ids (environment `production-deploy`) |
 
 - If `build` fails, nothing changed: no DB change, the domain still serves the old deployment.
 - If `migrate` fails, the domain still serves the old code. Old code + a half-applied expand-only migration is fine.
@@ -146,7 +146,7 @@ the previous code still works on the new schema.
 2. Fix forward: a PR into `dev` with the fix (and, if a migration was wrong, a NEW migration that repairs it), then
    `dev` -> `main` and release as usual.
 3. After an Instant Rollback Vercel may stop assigning the domain to new production deployments by itself. That
-   does not matter here: the pipeline always promotes explicitly with `vercel promote`.
+   does not matter here: the pipeline always promotes explicitly (Vercel REST API promote).
 
 Never "roll back" a migration by hand on prod. Never edit a shipped migration file (the guard refuses).
 
