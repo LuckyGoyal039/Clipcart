@@ -91,7 +91,7 @@ The deeper walkthrough, with the job state machine, the video pipeline and the r
 - The same budget sums over the `usage_events` ledger are checked in three places. The web app refuses new work (429 `GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`, and the Generate button is disabled first). Wake and sweep do not spawn. Each pool re-checks before every claim. Waiting jobs fail with `BUDGET_EXHAUSTED`.
 - A video also needs $0.10 of headroom (`VIDEO_RESERVE_USD`). A LoRA training reserves its worst-case cost before it is queued.
 - A kill switch (`ops pause --env …`) fails waiting jobs with `SERVICE_PAUSED`, and the API answers 503 until `resume`.
-- Every pool runs at most 1 container, with no keep-warm and a short scale-down (60 s on the GPU, 30 s on the CPU pools). Real-model classes have no retries and strict timeouts (LTX 420 s, Ditto 300 s, Kokoro 120 s). On a deadline, a stop or Ctrl-C, the caller cancels the remote call, so the GPU stops billing.
+- Every pool runs at most 1 container, with no keep-warm and a short scale-down (60 s on the GPU, 30 s on the CPU pools). Real-model classes have no retries and strict timeouts (LTX 420 s, Ditto 900 s, Kokoro 300 s). On a deadline, a stop or Ctrl-C, the caller cancels the remote call, so the GPU stops billing.
 - A container refuses a Secret whose environment does not match its own, so a dev deploy can never use production credentials.
 - Per-user caps: 50 images and 10 videos a day, 3 queued or running generations, 2 queued or running videos, 5 characters.
 

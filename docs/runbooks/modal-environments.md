@@ -92,7 +92,7 @@ Web app (Vercel project `clipcart`, Production; and `.env.local` for a local dev
 | `CLIPCART_VIDEO_ENGINE` | same as the Modal Secret (`kenburns` unless you chose `ltx_modal`) | same as the dev Secret |
 | `VIDEO_RESERVE_USD` | unset (defaults to $0.30 with `ltx_modal`, else $0.10) | unset |
 | `CLIPCART_TALKING_ENGINE` | same as the Modal Secret (`audiopulse` unless you chose `ditto_modal`) | same as the dev Secret |
-| `TALKING_RESERVE_USD` | unset (defaults to $0.15 with `ditto_modal`, else $0.10) | unset |
+| `TALKING_RESERVE_USD` | unset (defaults to $0.45 with `ditto_modal`, else $0.10) | unset |
 | `TALKING_ENABLED` | `true` when talking videos should be on | `true` |
 
 A Vercel production deploy (`VERCEL_ENV=production`) refuses to boot in modal mode without `MODAL_WAKE_URL`,

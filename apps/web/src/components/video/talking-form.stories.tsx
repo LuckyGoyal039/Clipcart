@@ -19,12 +19,12 @@ export const Defaults: Story = {
     await expect(c.getByTestId("talk-script")).toHaveValue("");
     await expect(c.getByTestId("talk-script")).toHaveAttribute("dir", "auto");
     await expect(c.getByTestId("talk-script")).not.toHaveAttribute("maxlength");
-    await expect(c.getByTestId("talk-count")).toHaveTextContent("0 / 500");
+    await expect(c.getByTestId("talk-count")).toHaveTextContent("0 / 2500");
     await expect(c.getByTestId("voice-option-en_us_female")).toBeChecked();
     await expect(checked(c.getByTestId("talk-aspect"))).toHaveTextContent("Source");
     await expect(c.getByText(/English only for now/)).toBeInTheDocument();
     await expect(c.getByTestId("talk-submit")).toBeDisabled();
-    await expect(c.queryByText("Must be 1-500 characters")).toBeNull(); // no error before the user types
+    await expect(c.queryByText("Must be 1-2500 characters")).toBeNull(); // no error before the user types
   },
 };
 
@@ -57,16 +57,16 @@ export const NonEnglishIsBlocked: Story = {
   },
 };
 
-/** 499 emoji + "a" is 500 code points (1000 UTF-16 units): allowed. One more emoji is 501: blocked. */
+/** 2499 emoji + "a" is 2500 code points (4999 UTF-16 units): allowed. One more emoji is 2501: blocked. */
 export const CountsCodePoints: Story = {
-  args: { defaults: { script: "\u{1F600}".repeat(499) + "a" } },
+  args: { defaults: { script: "\u{1F600}".repeat(2499) + "a" } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByTestId("talk-count")).toHaveTextContent("500 / 500");
+    await expect(c.getByTestId("talk-count")).toHaveTextContent("2500 / 2500");
     await expect(c.getByTestId("talk-submit")).toBeEnabled();
     await userEvent.type(c.getByTestId("talk-script"), "\u{1F600}");
-    await expect(c.getByTestId("talk-count")).toHaveTextContent("501 / 500");
-    await expect(c.getByText("Must be 1-500 characters")).toBeInTheDocument();
+    await expect(c.getByTestId("talk-count")).toHaveTextContent("2501 / 2500");
+    await expect(c.getByText("Must be 1-2500 characters")).toBeInTheDocument();
     await expect(c.getByTestId("talk-submit")).toBeDisabled();
   },
 };

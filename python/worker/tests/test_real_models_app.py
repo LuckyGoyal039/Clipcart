@@ -71,7 +71,7 @@ def test_every_remote_has_cost_guards() -> None:
         assert isinstance(kw.get("timeout"), int) and kw["timeout"] <= 3600, name
         if kind == "cls":
             assert isinstance(kw.get("scaledown_window"), int) and kw["scaledown_window"] <= 120, name
-            assert kw.get("timeout") <= 600, name
+            assert kw.get("timeout") <= 900, name  # Ditto on 3 minutes of speech is the longest (900 s)
         if "gpu" in kw:
             assert kw["gpu"] in ("L4", "A10G", "A10"), name
             assert kind == "cls", name  # only runtime classes get a GPU; setup functions are CPU

@@ -74,7 +74,7 @@ export function TalkingForm({ source, defaults, onSubmit, busy = false, error, c
         <Field
           label="Script"
           required
-          hint={`What the photo says. The voices speak English only for now. About ${estimateSpeechSeconds(script)} s.`}
+          hint={`What the photo says, up to about 3 minutes. The voices speak English only for now. About ${estimateSpeechSeconds(script)} s.`}
           error={showProblem ? SCRIPT_MESSAGES[problem] : undefined}
           aside={
             <span className={cn("text-caption tabular-nums", len > SCRIPT_MAX ? "text-bad" : "text-muted")} data-testid="talk-count">

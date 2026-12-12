@@ -78,6 +78,13 @@
       "when": 1796860000000,
       "tag": "0011_generation_optional_character",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796870000000,
+      "tag": "0012_talking_3min",
+      "breakpoints": true
     }
   ]
 }

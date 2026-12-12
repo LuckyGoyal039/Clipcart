@@ -34,8 +34,8 @@ def _corpus() -> list[str]:
             list(range(0x1E4D0, 0x1E500)) + list(range(0x11F00, 0x11F60)) + list(range(0x16100, 0x16140)) + \
             [0xE0001, 0xE0041, 0xE007F, 0xF0000, 0x10FFFD, 0x20000, 0x2A6DF, 0x31350]:
         out += [chr(cp), "a" + chr(cp)]
-    out += ["a" * 500, "a" * 501, "\U0001F600" * 499 + "a", "\U0001F600" * 500 + "a", "é" * 250, "é" * 251,
-            "9 " * 250, " " * 499 + "a", "　" * 10 + "a", "﻿a", "a﻿", "᠎", "᠎a", "\u0085a",
+    out += ["a" * 2500, "a" * 2501, "\U0001F600" * 2499 + "a", "\U0001F600" * 2500 + "a", "é" * 1250, "é" * 1251,
+            "9 " * 1250, " " * 2499 + "a", "　" * 10 + "a", "﻿a", "a﻿", "᠎", "᠎a", "\u0085a",
             " ", " ", "a b", " a", "​", "⁠", "⁠a"]
     return out
 
@@ -91,7 +91,7 @@ def test_everything_the_api_accepts_is_prepared_or_no_speech(js_results) -> None
             continue
         try:
             out = prepare_script(s)
-            assert out and len(out) <= 500
+            assert out and len(out) <= 2500
         except NoSpeech:
             pass
         except InvalidScript as e:

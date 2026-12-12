@@ -52,6 +52,9 @@ EXIT_INTERRUPTED = 41
 DEFAULT_OFFLOAD = "group"
 DEFAULT_DEADLINE_S = 900.0
 DEFAULT_VIDEO_DEADLINE_S = 600.0
+# A talking video: up to 180 s of speech, then the clip (Kokoro about 110 s + Ditto about 580 s on Modal, plus cold
+# starts). The cloud media pool's MEDIA_JOB_MAX_S (1200) is this plus source, probe, poster and upload.
+DEFAULT_TALKING_DEADLINE_S = 1080.0
 STALE_AFTER = timedelta(minutes=10)
 
 log = get_logger(component="clipcart-local-worker")
@@ -74,6 +77,7 @@ class Runtime:
     loras: LoraStore = field(default_factory=NoLoraStore)  # LoRA files: none on the laptop, the Volume on Modal
     video_engine: Any = None  # clipcart_core.video engine (generate_video), checked and loaded at startup
     video_deadline_s: float = DEFAULT_VIDEO_DEADLINE_S
+    talking_deadline_s: float = DEFAULT_TALKING_DEADLINE_S  # generate_talking jobs (voice + clip)
     video_repo: Callable[[Any], Any] | None = None  # tests: Runtime -> VideoRepo-like; default VideoRepo(repo.conn)
     alive: Callable[[], None] | None = None  # called after each progress write (Heartbeat.touch)
     tts_engine: Any = None  # clipcart_core.talking TTS engine (generate_talking), checked at startup

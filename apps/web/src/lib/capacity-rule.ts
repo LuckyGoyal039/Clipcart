@@ -67,6 +67,9 @@ export function talkingReserveUsd(e: { TALKING_RESERVE_USD?: number; CLIPCART_TA
   return e.CLIPCART_TALKING_ENGINE === "ditto_modal" ? DITTO_TALKING_RESERVE_USD : DEFAULT_TALKING_RESERVE_USD;
 }
 
-/** One worst-case ditto_modal clip (60 s of speech): Ditto's L4 at its cap + idle tail, Kokoro and the media pool. */
-export const DITTO_TALKING_RESERVE_USD = 0.15;
+/**
+ * One worst-case ditto_modal clip (180 s of speech): Ditto's L4 at its 1260 s cap + idle tail (about $0.39), Kokoro
+ * (about $0.015) and the media pool's 1200 s CPU job (about $0.04). The worker's own reserve is the same sum (costs.py).
+ */
+export const DITTO_TALKING_RESERVE_USD = 0.45;
 export const DEFAULT_TALKING_RESERVE_USD = 0.1;

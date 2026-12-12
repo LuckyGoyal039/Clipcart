@@ -358,13 +358,13 @@ export const VIDEO_ASPECTS = ["source", "landscape", "portrait", "square"] as co
 export const MAX_VIDEO_BYTES = 52_428_800;
 /**
  * V4: a video is an `animate` clip (V2) or a `talking` clip (a script spoken over the image). A talking row keeps
- * its script in `prompt` (1-500 code points, the same CHECK), stores motion 'auto', and adds voice,
- * audio_duration_ms and tts_engine (`engine` keeps the animator, e.g. audiopulse@1). Voice ids are checked for
+ * its script in `prompt` (1-2500 code points since 0012; an animate prompt stays 1-500), stores motion 'auto', and
+ * adds voice, audio_duration_ms and tts_engine (`engine` keeps the animator, e.g. audiopulse@1). Voice ids are checked for
  * format only; the catalogue (src/lib/voices.ts) is enforced by the API and the worker.
  */
 export const VIDEO_KINDS = ["animate", "talking"] as const;
 /** Longest talking clip (seconds); clipcart_core.talking.api.MAX_AUDIO_MS / 1000. */
-export const MAX_TALKING_S = 60;
+export const MAX_TALKING_S = 180;
 
 export const videos = pgTable(
   "videos",
@@ -430,14 +430,17 @@ export const videos = pgTable(
       "videos_source_check",
       sql`(${t.sourceKind} = 'generation_image' AND ${t.sourcePhotoId} IS NULL) OR (${t.sourceKind} = 'character_photo' AND ${t.sourceImageId} IS NULL AND ${t.sourceGenerationId} IS NULL)`,
     ),
-    check("videos_prompt_check", sql`char_length(${t.prompt}) BETWEEN 1 AND 500`),
+    check(
+      "videos_prompt_check",
+      sql`(${t.kind} = 'animate' AND char_length(${t.prompt}) BETWEEN 1 AND 500) OR (${t.kind} = 'talking' AND char_length(${t.prompt}) BETWEEN 1 AND 2500)`,
+    ),
     check(
       "videos_duration_s_check",
-      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 60)`,
+      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 180)`,
     ),
     check("videos_kind_check", sql`${t.kind} IN ('animate','talking')`),
     check("videos_voice_check", sql`${t.voice} IS NULL OR ${t.voice} ~ '^[a-z][a-z0-9_]{0,39}$'`),
-    check("videos_audio_duration_ms_check", sql`${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} BETWEEN 1 AND 60000`),
+    check("videos_audio_duration_ms_check", sql`${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} BETWEEN 1 AND 180000`),
     check(
       "videos_kind_fields_check",
       sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL)`,

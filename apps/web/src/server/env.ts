@@ -63,8 +63,8 @@ const schema = z.object({
   // or ditto_modal. Here it only sets the default talking reserve below.
   CLIPCART_TALKING_ENGINE: z.preprocess(trimToUndefined, z.string().optional()),
   // The same as VIDEO_RESERVE_USD for one talking video (V4: Kokoro on a Modal CPU, then audiopulse on the media
-  // pool or a Ditto clip on an L4). Unset: 0.15 with ditto_modal (up to 60 s of speech: Ditto's 300 s cap + idle
-  // tail on an L4 is about $0.11, plus Kokoro and the media pool), else 0.10. 0 turns it off.
+  // pool or a Ditto clip on an L4). Unset: 0.45 with ditto_modal (up to 180 s of speech: Ditto's 1260 s cap + idle
+  // tail on an L4 is about $0.39, plus Kokoro and the media pool), else 0.10. 0 turns it off.
   TALKING_RESERVE_USD: z.preprocess(emptyToUndefined, z.coerce.number().nonnegative().optional()),
   // WORKER_MODE, MODAL_WAKE_URL, MODAL_WAKE_TOKEN, the Modal proxy token pair and VERCEL_ENV (see modal-env.ts).
   ...modalShape,

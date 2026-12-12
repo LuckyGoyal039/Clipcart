@@ -86,9 +86,10 @@ MEDIA_LEDGER_KIND: Final[str] = "generate_video"  # needs migration 0010 (usage_
 TALKING_LEDGER_KIND: Final[str] = "generate_talking"  # a talking job's own rows (0010 allows it too)
 MEDIA_CPU: Final[float] = 2.0
 MEDIA_MEMORY_MIB: Final[int] = 4096
-MEDIA_JOB_MAX_S: Final[int] = 720  # the worker's 600 s video deadline + source, probe, poster, upload
+MEDIA_JOB_MAX_S: Final[int] = 1200  # the worker's 1080 s talking deadline (600 s for a video) + source, probe,
+# poster, upload
 MEDIA_DRAIN_STOP_S: Final[int] = 900
-MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 1680
+MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 2160
 MEDIA_SCALEDOWN_S: Final[int] = 30
 # A real-model engine (ltx_modal, kokoro_modal, ditto_modal) runs on the `clipcart-real-models` app of the same
 # environment. Its container time is charged to the job as its own ledger row at that container's price (the
@@ -97,8 +98,8 @@ MEDIA_SCALEDOWN_S: Final[int] = 30
 # cap_s = the engine module's REMOTE_CAP_S: the longest one remote call can take (startup + timeout + slack).
 REMOTE_ENGINES: Final[dict[str, dict[str, float | str | None]]] = {
     "ltx_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
-    "kokoro_modal": {"gpu": None, "label": "cpu", "cpu": 2.0, "memory_mib": 2048, "tail_s": 30, "cap_s": 270},
-    "ditto_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60, "cap_s": 660},
+    "kokoro_modal": {"gpu": None, "label": "cpu", "cpu": 2.0, "memory_mib": 2048, "tail_s": 30, "cap_s": 450},
+    "ditto_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60, "cap_s": 1260},
 }
 VIDEO_ENGINE_DEFAULT: Final[str] = "kenburns"
 # Talking (V4): the Secret's CLIPCART_TTS_ENGINE / CLIPCART_TALKING_ENGINE pick one of these. Only engines that run

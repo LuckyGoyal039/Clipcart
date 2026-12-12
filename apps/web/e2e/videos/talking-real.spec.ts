@@ -69,9 +69,9 @@ test("a markup script is spoken as text: the audio stays short", async ({ playwr
   expect(v.talking!.audioDurationMs).toBeLessThan(10_000);
 });
 
-test("separated digits over a minute of speech fail SCRIPT_TOO_LONG on the first attempt", async ({ playwright, baseURL }) => {
+test("separated digits over 3 minutes of speech fail SCRIPT_TOO_LONG on the first attempt", async ({ playwright, baseURL }) => {
   const u = await newTalkUser(playwright, baseURL!, "long");
-  const res = await createTalking(u, { script: "9 ".repeat(250).trim() });
+  const res = await createTalking(u, { script: "9 ".repeat(1000).trim() });
   const id = (await res.json()).id as string;
   const job = (await jobOf(id))!;
   const run = await runTalkingWorker(job.id);

@@ -67,9 +67,9 @@ def test_too_short_is_no_speech(tmp_path):
         check_wav(p)
 
 
-def test_over_60_seconds_is_script_too_long(tmp_path):
+def test_over_180_seconds_is_script_too_long(tmp_path):
     p = tmp_path / "long.wav"
-    write_pcm16(p, (b"\x10\x27\xf0\xd8") * (8000 * 61 // 2), 8000)  # 61 s at 8 kHz, loud square wave
+    write_pcm16(p, (b"\x10\x27\xf0\xd8") * (8000 * 181 // 2), 8000)  # 181 s at 8 kHz, loud square wave
     with pytest.raises(ScriptTooLong, match="audio_too_long") as e:
         check_wav(p)
     assert e.value.code == "SCRIPT_TOO_LONG" and not e.value.retryable

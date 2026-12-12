@@ -25,10 +25,11 @@ if TYPE_CHECKING:  # Pillow is only needed by callers; keep the import light
 # videos.stage values of a talking video, in order (apps/web/src/lib/talking-schemas.ts TALKING_STAGES).
 STAGES: Final[tuple[str, ...]] = ("queued", "preparing", "speaking", "loading_model", "rendering", "uploading", "done")
 
-SCRIPT_MAX: Final[int] = 500  # code points; == TS SCRIPT_MAX == the videos.prompt CHECK
-MAX_AUDIO_MS: Final[int] = 60_000  # a hard cap on the spoken audio
+SCRIPT_MAX: Final[int] = 2500  # code points; == TS SCRIPT_MAX == the talking branch of the videos.prompt CHECK
+MAX_AUDIO_MS: Final[int] = 180_000  # a hard cap on the spoken audio (3 minutes)
 MIN_AUDIO_MS: Final[int] = 300  # shorter than this is not speech
-MAX_WAV_BYTES: Final[int] = 16 * 2**20  # checked before the wav is parsed
+MAX_WAV_BYTES: Final[int] = 16 * 2**20  # checked before the wav is parsed; 180 s of mono 16-bit up to 44.1 kHz fits
+# (Kokoro 24 kHz = 8.6 MB, tones and SAPI 22.05 kHz = 7.9 MB)
 SILENCE_DBFS: Final[float] = -50.0  # RMS below this is silence
 
 
@@ -107,7 +108,7 @@ class NoSpeech(VideoError):
 class ScriptTooLong(VideoError):
     code = "SCRIPT_TOO_LONG"
     default_reason = "audio_too_long"
-    default_message = "This script takes longer than 60 seconds to say. Shorten it."
+    default_message = "This script takes longer than 3 minutes to say. Shorten it."
     retryable = False
 
 
