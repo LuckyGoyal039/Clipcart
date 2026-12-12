@@ -7,13 +7,16 @@ import { Progress } from "@/components/ds/progress/progress";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { Stepper } from "@/components/ds/stepper/stepper";
 import { WorkerJobNote } from "@/components/worker-job-note";
+import { storySceneOf } from "@/lib/story-schemas";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import { stepsFor } from "@/lib/ui-config/video-options";
 import { stagesFor, type VideoKind, type VideoStage, type VideoStatus } from "@/lib/video-types";
 
 export type VideoProgressProps = {
-  /** talking adds the "Making the voice" step (default animate: V2's steps). */
+  /** talking adds the "Making the voice" step (default animate: V2's steps; a story uses animate's). */
   kind?: VideoKind;
+  /** A story's scene count: adds "Scene k of n" while its clips render. */
+  sceneCount?: number;
   status: VideoStatus;
   stage: VideoStage;
   progress: number;
@@ -30,6 +33,8 @@ export type VideoProgressProps = {
 
 export const QUEUED_HINT =
   "Videos are made on a cloud GPU that starts when needed. If none picks this up in 30 minutes it fails and does not count against your limit.";
+export const STORY_QUEUED_HINT =
+  "A cloud worker makes each scene in turn, then joins them. If none picks this up in 30 minutes it fails and does not count against your limit.";
 export const TALKING_QUEUED_HINT =
   "A cloud worker makes the voice first, then the clip. If none picks this up in 30 minutes it fails and does not count against your limit.";
 
@@ -39,7 +44,7 @@ function elapsed(fromIso: string, now: number): string {
 }
 
 /** Live progress of a queued or running video: status, stage stepper, bar, queue position, timer, Cancel. */
-export function VideoProgress({ kind = "animate", status, stage, progress, queuePosition, createdAt, onCancel, canceling, now: fixedNow, className }: VideoProgressProps) {
+export function VideoProgress({ kind = "animate", sceneCount, status, stage, progress, queuePosition, createdAt, onCancel, canceling, now: fixedNow, className }: VideoProgressProps) {
   const [tick, setTick] = useState(() => fixedNow ?? Date.now());
   useEffect(() => {
     if (fixedNow !== undefined) return;
@@ -47,7 +52,10 @@ export function VideoProgress({ kind = "animate", status, stage, progress, queue
     return () => clearInterval(t);
   }, [fixedNow]);
   const now = fixedNow ?? tick;
-  const current = Math.max(0, stagesFor(kind).indexOf(stage));
+  const stages = stagesFor(kind);
+  // A story's voiceover is made during "Preparing" (its stepper has no voice step).
+  const current = Math.max(0, stages.indexOf(stage === "speaking" && !stages.includes(stage) ? "preparing" : stage));
+  const scene = kind === "story" && status === "running" && sceneCount ? storySceneOf(progress, sceneCount) : null;
   const queued = status === "queued";
   const caption = queued
     ? `${queuePosition ? `Position ${queuePosition} in the queue · ` : ""}waiting ${elapsed(createdAt, now)}`
@@ -64,7 +72,14 @@ export function VideoProgress({ kind = "animate", status, stage, progress, queue
       </div>
       <Stepper steps={stepsFor(kind)} current={current} state={stage === "done" ? "done" : "active"} label="Video progress" testId="video-stepper" />
       <Progress label="Video progress" value={queued ? undefined : progress} caption={caption} testId="video-progress-bar" />
-      {queued && <p className="text-caption text-muted">{kind === "talking" ? TALKING_QUEUED_HINT : QUEUED_HINT}</p>}
+      {scene && (
+        <p className="text-sm text-fg" data-testid="video-story-scene-note">
+          Scene {scene} of {sceneCount}
+        </p>
+      )}
+      {queued && (
+        <p className="text-caption text-muted">{kind === "talking" ? TALKING_QUEUED_HINT : kind === "story" ? STORY_QUEUED_HINT : QUEUED_HINT}</p>
+      )}
       <WorkerJobNote active={queued} />
     </div>
   );

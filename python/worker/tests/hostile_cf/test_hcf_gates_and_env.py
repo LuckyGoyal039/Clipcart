@@ -193,7 +193,7 @@ def test_drain_keeps_a_worst_case_clip_in_reserve_before_claiming_a_video():
     """Fixed (was: the drain gate was plain `spent >= budget`, so a queued video was claimed with $0.001 left).
     The media drain now claims only while one worst-case clip of its engine still fits under the budget."""
     spec = c.REMOTE_ENGINES["ltx_modal"]
-    worst_clip = costs.remote_cost_of(780 + float(spec["tail_s"]), spec) + costs.cost_of(c.MEDIA_JOB_MAX_S, c.MEDIA_POOL)
+    worst_clip = costs.remote_cost_of(780 + float(spec["tail_s"]), spec) + costs.cost_of(c.MEDIA_CLIP_JOB_S, c.MEDIA_POOL)
     assert costs.media_reserve_usd("ltx_modal") >= worst_clip
     assert Decimal("0.28") < costs.media_reserve_usd("ltx_modal") < Decimal("0.32")
     assert costs.media_reserve_usd("kenburns") < Decimal("0.05")

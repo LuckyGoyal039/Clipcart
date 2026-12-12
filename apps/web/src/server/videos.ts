@@ -4,8 +4,8 @@
  */
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { characterPhotos, characters, generationImages, generations, jobs, VIDEO_JOB_TYPES, videos } from "@/db/schema";
-import { readVideoSettings, type CreateVideoBody, type StoredEndFrame } from "@/lib/video-schemas";
-import { VIDEO_STAGES, type Video, type VideoEndFrame, type VideoStage } from "@/lib/video-types";
+import { VIDEO_CAMERAS, readVideoSettings, type CreateVideoBody, type StoredEndFrame, type VideoCamera } from "@/lib/video-schemas";
+import { VIDEO_STAGES, type Video, type VideoEndFrame, type VideoStage, type VideoStory } from "@/lib/video-types";
 import { voiceLabel, type VoiceId } from "@/lib/voices";
 import { db } from "./db";
 import { ApiError, notFound } from "./http";
@@ -84,6 +84,41 @@ export async function resolveSource(userId: string, source: VideoSource, role: "
   return { kind: source.kind, characterId: row.characterId, generationId: null, imageId: null, photoId: row.photoId, storageKey: row.storageKey };
 }
 
+/**
+ * Story mode: each scene's image, owned by `userId` (404 otherwise) and made with a character (422 at
+ * scenes.<i>.imageId). Returns them in scene order; scene 1 is the video's source.
+ */
+export async function resolveSceneImages(userId: string, imageIds: string[]): Promise<ResolvedSource[]> {
+  const ids = [...new Set(imageIds.map((id) => id.toLowerCase()))];
+  const rows = await db
+    .select({
+      imageId: generationImages.id,
+      storageKey: generationImages.storageKey,
+      generationId: generations.id,
+      characterId: generations.characterId,
+    })
+    .from(generationImages)
+    .innerJoin(generations, eq(generations.id, generationImages.generationId))
+    .where(and(inArray(generationImages.id, ids), eq(generations.userId, userId)));
+  const byId = new Map(rows.map((r) => [r.imageId.toLowerCase(), r]));
+  const out: ResolvedSource[] = [];
+  const noCharacter: { path: string; message: string }[] = [];
+  for (const [i, id] of imageIds.entries()) {
+    const row = byId.get(id.toLowerCase());
+    if (!row) throw notFound("Image");
+    if (!row.characterId) {
+      noCharacter.push({ path: `scenes.${i}.imageId`, message: "This image was made without a character. Stories need images of a character." });
+      continue;
+    }
+    out.push({ kind: "generation_image", characterId: row.characterId, generationId: row.generationId, imageId: row.imageId, photoId: null, storageKey: row.storageKey });
+  }
+  if (noCharacter.length) {
+    const n = noCharacter.length;
+    throw new ApiError(422, "VALIDATION_FAILED", "Request validation failed", `${n} field${n === 1 ? " is" : "s are"} invalid.`, { errors: noCharacter });
+  }
+  return out;
+}
+
 /** 1 = next to run. Counts waiting video jobs (both kinds share one worker queue) created before this video. */
 async function queuePosition(v: VideoRow): Promise<number | null> {
   if (v.status !== "queued") return null;
@@ -142,15 +177,54 @@ async function endFrameOf(v: VideoRow, end: StoredEndFrame | null, live: Map<str
   };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A story's scenes as the API shows them. videos.scenes holds ids only; a scene whose image was deleted (or is not
+ * this user's) reads null ids and thumbnail, like an end frame. A malformed stored entry is skipped, never a 500.
+ */
+async function storyOf(v: VideoRow, imgs: Map<string, { id: string; thumbKey: string; userId: string }>): Promise<VideoStory> {
+  const raw = Array.isArray(v.scenes) ? v.scenes : [];
+  const scenes = await Promise.all(
+    raw.flatMap((sc) => {
+      if (!sc || typeof sc !== "object" || typeof sc.motion !== "string") return [];
+      const camera = (VIDEO_CAMERAS as readonly string[]).includes(sc.camera) ? (sc.camera as VideoCamera) : "auto";
+      const live = typeof sc.imageId === "string" ? imgs.get(sc.imageId.toLowerCase()) : undefined;
+      const mine = live && live.userId === v.userId ? live : undefined;
+      return [
+        (async () => ({
+          generationId: mine && typeof sc.generationId === "string" ? sc.generationId : null,
+          imageId: mine ? mine.id : null,
+          motion: sc.motion,
+          camera,
+          thumbnailUrl: mine ? await presignGet(mine.thumbKey) : null,
+        }))(),
+      ];
+    }),
+  );
+  return {
+    scenes,
+    voice: (v.voice as VoiceId | null) ?? null,
+    voiceLabel: v.voice ? voiceLabel(v.voice) : null,
+    audioDurationMs: v.audioDurationMs,
+    ttsEngine: v.ttsEngine,
+  };
+}
+
 export async function serializeVideos(rows: VideoRow[], opts: { withQueuePosition?: boolean } = {}): Promise<Video[]> {
   if (rows.length === 0) return [];
   const controls = new Map(rows.map((r) => [r.id, readVideoSettings(r.settings, r.motion)]));
   const ends = [...controls.values()].flatMap((c) => (c.end ? [c.end] : []));
-  const imageIds = [...new Set(rows.map((r) => r.sourceImageId).filter((x): x is string => !!x))];
+  const sceneIds = rows.flatMap((r) => (r.kind === "story" && Array.isArray(r.scenes) ? r.scenes.map((sc) => sc?.imageId) : []));
+  const imageIds = [...new Set([...rows.map((r) => r.sourceImageId), ...sceneIds].filter((x): x is string => typeof x === "string" && UUID.test(x)))];
   const photoIds = [...new Set(rows.map((r) => r.sourcePhotoId).filter((x): x is string => !!x))];
   const [imgs, photos, chars, endRows] = await Promise.all([
     imageIds.length
-      ? db.select({ id: generationImages.id, thumbKey: generationImages.thumbKey }).from(generationImages).where(inArray(generationImages.id, imageIds))
+      ? db
+          .select({ id: generationImages.id, thumbKey: generationImages.thumbKey, userId: generations.userId })
+          .from(generationImages)
+          .innerJoin(generations, eq(generations.id, generationImages.generationId))
+          .where(inArray(generationImages.id, imageIds))
       : Promise.resolve([]),
     photoIds.length
       ? db
@@ -165,6 +239,7 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
     ends.length ? loadEndFrames(ends) : Promise.resolve(new Map<string, EndLookup>()),
   ]);
   const imgThumb = new Map(imgs.map((i) => [i.id, i.thumbKey]));
+  const imgOwner = new Map(imgs.map((i) => [i.id.toLowerCase(), i]));
   const photoThumb = new Map(photos.map((p) => [p.id, p.analysis?.thumbKey ?? p.storageKey]));
   const nameById = new Map(chars.map((c) => [c.id, c.name]));
 
@@ -173,12 +248,13 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
       const sourceKey = v.sourceImageId ? imgThumb.get(v.sourceImageId) : v.sourcePhotoId ? photoThumb.get(v.sourcePhotoId) : undefined;
       const done = v.status === "succeeded" && v.storageKey && v.posterKey && v.thumbKey;
       const c = controls.get(v.id)!;
-      const [url, posterUrl, thumbnailUrl, sourceThumb, endFrame] = await Promise.all([
+      const [url, posterUrl, thumbnailUrl, sourceThumb, endFrame, story] = await Promise.all([
         done ? presignGet(v.storageKey!) : null,
         done ? presignGet(v.posterKey!) : null,
         done ? presignGet(v.thumbKey!) : null,
         sourceKey ? presignGet(sourceKey) : null,
         endFrameOf(v, c.end, endRows),
+        v.kind === "story" ? storyOf(v, imgOwner) : null,
       ]);
       const stage = (VIDEO_STAGES as readonly string[]).includes(v.stage) ? (v.stage as VideoStage) : "queued";
       return {
@@ -229,6 +305,7 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
                 ttsEngine: v.ttsEngine,
               }
             : null,
+        story,
         timings: {
           queueMs: v.queueMs ?? (v.startedAt ? v.startedAt.getTime() - v.createdAt.getTime() : null),
           runMs: v.runMs,

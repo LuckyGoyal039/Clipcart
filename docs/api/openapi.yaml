@@ -929,6 +929,55 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/videos/story:
+    post:
+      tags: [videos]
+      summary: Make a story (queues a generate_story job)
+      description: |
+        Story mode: 2-6 of the user's generated images, each made with a character, become one video. Each scene is
+        one 4 s clip (its image, a motion line and a camera); the clips are joined in order with 0.4 s crossfades
+        (`durationS` = ceil(4n - 0.4(n-1)): 8, 12, 15, 19, 22 s). An optional voiceover (`script` + `voice`, the
+        talking script rules) is read over the whole story: cut where the video ends if longer, padded with
+        silence if shorter. Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then
+        `VIDEO_DISABLED`; no other switch), request body, then the same steps as `POST /api/v1/videos`:
+        Idempotency-Key replay (one key space with every video kind), each scene's camera against the live
+        engines (422 at `scenes.<i>.camera`), each image owned (404) and made with a character (422 at
+        `scenes.<i>.imageId`), lazy expiry, and the caps (a story counts as one video: 2 queued or running, 10 per
+        UTC day), then the cloud gate with one `VIDEO_RESERVE_USD` per scene, plus `TALKING_RESERVE_USD` with a
+        voiceover. The video row has `kind: story`, scene 1 as its `source`, the voiceover in `prompt` ('' without
+        one) and the scenes in `story.scenes`. The Modal media pool renders the scenes one by one (`progress`
+        10-90 spans the scenes evenly), then joins them; if one scene fails the whole story fails, with the scene
+        named in the message. A story still waiting 30 minutes fails with `TIMEOUT`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateStoryVideoRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original video (of any kind).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '202':
+          description: Queued. Poll `GET /api/v1/videos/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   /api/v1/videos/{videoId}:
     parameters:
       - $ref: '#/components/parameters/VideoId'
@@ -1809,11 +1858,11 @@ components:
     VideoStage:
       type: string
       enum: [queued, preparing, speaking, loading_model, rendering, uploading, done]
-      description: '`speaking` (making the voice) belongs to talking videos only.'
+      description: '`speaking` (making the voice) belongs to talking videos and a story with a voiceover.'
     VideoKind:
       type: string
-      enum: [animate, talking]
-      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4).'
+      enum: [animate, talking, story]
+      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4). story: 2-6 scenes joined into one video.'
     VoiceId:
       type: string
       enum: [en_us_female, en_us_male]
@@ -1926,9 +1975,37 @@ components:
         voice: { $ref: '#/components/schemas/VoiceId' }
         aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+    CreateStoryVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [scenes]
+      properties:
+        scenes:
+          type: array
+          minItems: 2
+          maxItems: 6
+          description: In order. The same image may appear more than once.
+          items:
+            type: object
+            additionalProperties: false
+            required: [imageId, motion]
+            properties:
+              imageId: { type: string, format: uuid, description: A generated image of the caller's, made with a character. }
+              motion: { type: string, minLength: 1, maxLength: 200, description: 'Code points; how the scene moves. Not blank, no control characters.' }
+              camera: { allOf: [{ $ref: '#/components/schemas/VideoCamera' }], default: auto }
+        script:
+          type: string
+          minLength: 0
+          maxLength: 500
+          description: Optional voiceover ('' or absent = none). The talking script rules. Stored as the video's `prompt`.
+        voice:
+          allOf: [{ $ref: '#/components/schemas/VoiceId' }]
+          description: Required with a non-empty `script`; refused (422) without one.
+        aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
+        seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
     Video:
       type: object
-      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, error, createdAt]
+      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, story, error, createdAt]
       properties:
         id: { type: string, format: uuid }
         characterId: { type: string, format: uuid }
@@ -1943,8 +2020,8 @@ components:
             photoId: { type: [string, 'null'], format: uuid }
             thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
         kind: { $ref: '#/components/schemas/VideoKind' }
-        prompt: { type: string, description: 'The text the clip was made from: the animate prompt, or the talking script.' }
-        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up.' }
+        prompt: { type: string, description: "The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none)." }
+        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up. Story: the planned length (2-40) until done, then the real one rounded up.' }
         motion:
           allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
           description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
@@ -1991,6 +2068,26 @@ components:
             voiceLabel: { type: string, example: Female }
             audioDurationMs: { type: [integer, 'null'], maximum: 180000 }
             ttsEngine: { type: [string, 'null'], example: tones@1 }
+        story:
+          type: [object, 'null']
+          description: Story videos only (null otherwise). `source` is scene 1.
+          required: [scenes, voice, voiceLabel, audioDurationMs, ttsEngine]
+          properties:
+            scenes:
+              type: array
+              items:
+                type: object
+                required: [generationId, imageId, motion, camera, thumbnailUrl]
+                properties:
+                  generationId: { type: [string, 'null'], format: uuid, description: null once the image was deleted }
+                  imageId: { type: [string, 'null'], format: uuid }
+                  motion: { type: string }
+                  camera: { $ref: '#/components/schemas/VideoCamera' }
+                  thumbnailUrl: { type: [string, 'null'], format: uri }
+            voice: { anyOf: [{ $ref: '#/components/schemas/VoiceId' }, { type: 'null' }], description: null without a voiceover }
+            voiceLabel: { type: [string, 'null'], example: Female }
+            audioDurationMs: { type: [integer, 'null'], maximum: 60000 }
+            ttsEngine: { type: [string, 'null'], example: kokoro@1 }
         timings:
           type: object
           properties:
@@ -2007,6 +2104,8 @@ components:
             TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
             GPU_OUT_OF_MEMORY, INTERNAL. Talking only (all final): NO_SPEECH (the voice made no sound),
             SCRIPT_TOO_LONG (over 3 minutes of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).
+            Story: a failed scene fails the whole story with that scene's code, and the message starts with
+            "Scene k of n:".
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }

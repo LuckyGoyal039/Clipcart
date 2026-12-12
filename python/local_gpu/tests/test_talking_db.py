@@ -9,7 +9,7 @@ from clipcart_local.sweeper_sql import FAIL_VIDEO_SQL, REQUEUE_VIDEO_SQL
 
 
 def test_video_job_types():
-    assert VIDEO_JOB_TYPES == ("generate_video", "generate_talking")
+    assert VIDEO_JOB_TYPES == ("generate_video", "generate_talking", "generate_story")
 
 
 def test_release_requeues_a_talking_video_and_restores_the_attempt():

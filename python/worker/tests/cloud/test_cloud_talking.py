@@ -31,7 +31,8 @@ VID = "00000000-0000-4000-8000-0000000000aa"
 
 # ---------------------------------------------------------------------------- constants
 def test_media_pool_claims_videos_and_talking_videos_with_their_own_ledger_kind():
-    assert c.MEDIA_POOL.types == ("generate_video", "generate_talking")
+    assert c.MEDIA_POOL.types == ("generate_video", "generate_talking", "generate_story")
+    assert c.MEDIA_POOL.ledger_kind_of("generate_story") == "generate_video"  # a story is a video in the ledger
     assert c.MEDIA_POOL.ledger_kind_of("generate_talking") == "generate_talking"
     assert c.MEDIA_POOL.ledger_kind_of("generate_video") == "generate_video"
     assert c.MEDIA_POOL.ledger_kind_of(None) == c.MEDIA_POOL.ledger_kind
@@ -282,7 +283,8 @@ def test_fail_overdue_videos_fails_the_jobs_and_their_queued_videos():
     repo, conn = _recording_repo([{"id": "j1", "payload": {"videoId": VID}}])
     assert repo.fail_overdue_videos(30) == ["j1"]
     first, second = conn.log[0], conn.log[1]
-    assert list(first["params"]["types"]) == ["generate_video", "generate_talking"] and first["params"]["mins"] == 30
+    assert list(first["params"]["types"]) == ["generate_video", "generate_talking", "generate_story"]
+    assert first["params"]["mins"] == 30
     assert second["sql"] == queue_sql.FAIL_WAITING_VIDEOS_SQL and second["params"]["ids"] == [VID]
     assert second["params"]["msg"] == queue_sql.VIDEO_QUEUE_TIMEOUT_MESSAGE and second["params"]["code"] == "TIMEOUT"
 
