@@ -66,6 +66,7 @@ export function demoEmbedUrl(shareUrl: string): string | null {
 export const PRIVATE_PREFIXES = [
   "/api/",
   "/account",
+  "/ad",
   "/characters",
   "/connect-google",
   "/create",
