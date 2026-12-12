@@ -40,15 +40,21 @@ const updatedAt = () =>
 // ------------------------------------------------------------------ Better Auth
 // Better Auth owns these four (singular names). Its drizzle adapter maps by JS property names.
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    // A guest ("Try it free", Better Auth's anonymous plugin). Migration 0019; the Modal sweep deletes guests after 24 h.
+    isAnonymous: boolean("is_anonymous").default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("user_anonymous_created_idx").on(t.createdAt).where(sql`${t.isAnonymous} = true`)],
+);
 
 export const session = pgTable(
   "session",
@@ -239,6 +245,8 @@ export const generations = pgTable(
     errorCode: text("error_code"),
     errorMessage: text("error_message"),
     lastWakeAt: tz("last_wake_at"),
+    // Set only on a guest's generation: a keyed hash of the client IP (server/guests.ts). Migration 0019.
+    guestIpHash: text("guest_ip_hash"),
     createdAt: createdAt(),
     startedAt: tz("started_at"),
     completedAt: tz("completed_at"),
@@ -249,6 +257,7 @@ export const generations = pgTable(
     index("generations_user_idx").on(t.userId, t.createdAt.desc()),
     index("generations_char_idx").on(t.characterId, t.createdAt.desc()),
     index("generations_lora_idx").on(t.loraId),
+    index("generations_guest_day_idx").on(t.createdAt).where(sql`${t.guestIpHash} IS NOT NULL`),
     check(
       "generations_face_method_check",
       sql`${t.faceMethod} IN ('prompt_only','instantid','lora','lora_instantid')`,

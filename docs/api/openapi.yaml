@@ -21,6 +21,12 @@ info:
       `Origin`, or `Sec-Fetch-Site: cross-site`) are refused with `403 INVALID_ORIGIN` before the session is read,
       the same rule Better Auth applies to `/api/auth/*`. Clients that send no `Origin` (not browsers) are unaffected.
     - Upload URLs sign the declared `Content-Type` and size, so the store refuses (403) any other body.
+    - Guests ("Try it free"): `POST /api/auth/sign-in/anonymous` gives a visitor a session without an account
+      (`user.isAnonymous`). A guest may read, make ONE image (`POST /api/v1/generations`, `numImages` forced to 1)
+      and use the hidden "One photo" character (create 1 character with 1 photo, its upload, complete, analyze and
+      delete, cancel or delete its generation). Every other write is `403 SIGN_UP_REQUIRED`. Signing up or in
+      while a guest moves the guest's character, photo and image to the account. Guests not linked within 24 h are
+      deleted with their data.
 servers:
   - url: http://localhost:3000
     description: Local development
@@ -103,6 +109,20 @@ paths:
       responses:
         '200':
           description: Session and user, or null when signed out.
+  /api/auth/sign-in/anonymous:
+    post:
+      tags: [auth]
+      summary: Try it free (start a guest session)
+      description: |
+        Creates a guest user (`isAnonymous: true`, name "Guest") and sets the session cookie. A guest who is
+        already signed in as a guest gets 400. Rate limited per client IP like the other sign-in routes. Signing up
+        (`/api/auth/sign-up/email`) or signing in (email or Google) with a guest session moves the guest's data to
+        that account and deletes the guest.
+      security: []
+      responses:
+        '200': { description: Guest session started. }
+        '400': { description: Already a guest (`ANONYMOUS_USERS_CANNOT_SIGN_IN_AGAIN_ANONYMOUSLY`). }
+        '429': { description: Too many sign-ins from this client IP. }
   /api/auth/sign-out:
     post:
       tags: [auth]
@@ -177,7 +197,7 @@ paths:
               schema: { $ref: '#/components/schemas/DeleteAccountResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: INVALID_PASSWORD (answered after a 1 s delay). Nothing was deleted.
+          description: INVALID_PASSWORD (answered after a 1 s delay), or SIGN_UP_REQUIRED for a guest. Nothing was deleted.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -273,6 +293,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Character' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '409':
           description: A character with this name already exists (`CHARACTER_NAME_TAKEN`).
           content:
@@ -383,6 +404,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CreateUploadsResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: Photo limit for this character reached (`PHOTO_LIMIT_REACHED`).
@@ -558,6 +580,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Lora' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: |
@@ -648,6 +671,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Generation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: |
@@ -777,6 +801,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Video' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: The photo (or the end frame photo) has not passed the face check (`SOURCE_NOT_READY`).
@@ -853,6 +878,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Video' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: The photo has not passed the face check (`SOURCE_NOT_READY`).
@@ -1185,6 +1211,22 @@ components:
             status: 429
             code: USER_DAILY_LIMIT
             detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
+            requestId: req_01JEXAMPLE
+    SignUpRequired:
+      description: |
+        A guest ("Try it free") tried something only accounts can do (`SIGN_UP_REQUIRED`). Every write except the
+        free image and its "One photo" character answers this for a guest, and so do the guest caps: one image per
+        guest, one guest image per client IP per UTC day, 30 guest images per UTC day site-wide, one character with
+        one photo. Signing up keeps the guest's image and lifts every guest cap.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://clipcart.dev/errors/sign-up-required
+            title: Sign up required
+            status: 403
+            code: SIGN_UP_REQUIRED
+            detail: You have made your free image. Sign up to keep it and make more.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
       description: |

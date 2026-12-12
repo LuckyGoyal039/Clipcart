@@ -109,6 +109,8 @@ generation-feed
 google-linked
 google-linked-detail
 google-logo
+guest-banner
+guest-banner-sign-up
 headline
 home-action-image
 home-action-talking
@@ -136,6 +138,7 @@ landing-demo
 landing-footer
 landing-how-link
 landing-start
+landing-try-free
 layout-select
 leaderboard
 leaderboard-empty
@@ -212,6 +215,8 @@ samples-*
 score-badge
 score-explainer
 seed-input
+sign-up-notice
+sign-up-notice-link
 source-change
 source-option
 source-picker
@@ -242,6 +247,7 @@ user-menu
 user-menu-mobile
 user-menu-profile
 user-menu-sign-out
+user-menu-sign-up
 user-menu-theme
 user-name
 video-camera

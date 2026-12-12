@@ -11,6 +11,7 @@ SerialFakeFunction  a Modal Function with max_containers=1: inputs queue and run
 from __future__ import annotations
 
 import copy
+import fnmatch
 import uuid
 from contextlib import contextmanager
 from datetime import timedelta
@@ -39,6 +40,8 @@ class MemDB:
         self.images: dict[tuple[str, int], dict[str, Any]] = {}
         self.usage: list[dict[str, Any]] = []
         self.control: dict[str, Any] | None = None
+        # "Try it free" guests: id -> {"is_anonymous": bool, "created_at": clock seconds, "email": str}
+        self.users: dict[str, dict[str, Any]] = {}
         self.seq = 0
 
     def add_job(self, *, gen: dict[str, Any] | None = None, job: dict[str, Any] | None = None,
@@ -335,6 +338,21 @@ class MemPg(QueueOps):
                 if g and g["status"] == "queued":
                     g.update(status="failed", error_code=code)
                 out.append(j["id"])
+        return out
+
+    def delete_expired_guests(self, hours: int = 24, limit: int = 200) -> list[str]:
+        now = self._now()
+        old = sorted((u["created_at"], uid) for uid, u in self.db.users.items()
+                     if u.get("is_anonymous") and u["created_at"] < now - hours * 3600
+                     and (not self.email_like or fnmatch.fnmatchcase(u.get("email", ""), self.email_like.replace("%", "*"))))
+        out = [uid for _, uid in old[:limit]]
+        gone_gens = {gid for gid, g in self.db.generations.items() if g["user_id"] in out}
+        for jid in [j for j, job in self.db.jobs.items() if (job["payload"] or {}).get("generationId") in gone_gens]:
+            del self.db.jobs[jid]
+        for gid in gone_gens:
+            del self.db.generations[gid]
+        for uid in out:
+            del self.db.users[uid]
         return out
 
     def write_control(self, paused_reason: str | None, stage: str = "") -> None:

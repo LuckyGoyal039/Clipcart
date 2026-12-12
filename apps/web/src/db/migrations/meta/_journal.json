@@ -99,6 +99,13 @@
       "when": 1796910000000,
       "tag": "0016_face_compare",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796940000000,
+      "tag": "0019_guest_users",
+      "breakpoints": true
     }
   ]
 }

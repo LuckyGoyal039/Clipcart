@@ -276,8 +276,8 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
 
     unknown    the key matches no known layout: never deleted
     young      under 24 h old: skipped (a worker may be about to insert its row)
-    alive      its row exists
-    user_gone  older than 24 h and the user no longer exists
+    alive      its row exists (also when the user in the key is gone: a guest's rows moved to their new account)
+    user_gone  older than 24 h, the row is gone and the user no longer exists
     orphan     older than 24 h, the user exists, the photo/generation/video row is gone
 
     mode "cli" deletes user_gone + orphan; mode "timer" (the worker's daily pass) deletes user_gone only.
@@ -340,14 +340,21 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
 
     dead: list[tuple[str, str]] = []  # (key, category)
     for key, kind, parts in parsed:
-        if parts["user"] not in live_users:
-            cat = "user_gone"
-        elif kind == "photo":
-            cat = "alive" if (parts["photo"], parts["char"]) in live_photos else "orphan"
+        if kind == "photo":
+            row_alive = (parts["photo"], parts["char"]) in live_photos
         elif kind == "video":  # explicit: a video key must never be looked up as a generation
-            cat = "alive" if (parts["video"], parts["char"]) in live_videos else "orphan"
+            row_alive = (parts["video"], parts["char"]) in live_videos
         else:  # parts has no "char" for a no-character key; its row's char is None (character_id NULL)
-            cat = "alive" if (parts["gen"], parts.get("char")) in live_gens else "orphan"
+            row_alive = (parts["gen"], parts.get("char")) in live_gens
+        # A live row keeps its file even when the user in the key is gone: a guest who signed up had their rows
+        # moved to the new account (apps/web src/server/guests.ts), and a file the worker wrote mid-move keeps
+        # the guest's prefix.
+        if row_alive:
+            cat = "alive"
+        elif parts["user"] not in live_users:
+            cat = "user_gone"
+        else:
+            cat = "orphan"
         if cat == "alive":
             rep.alive += 1
             continue

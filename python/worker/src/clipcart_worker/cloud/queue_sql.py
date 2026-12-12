@@ -21,6 +21,8 @@ from clipcart_worker.cloud.constants import (
     CONTROL_WORKER_ID,
     DB_CONNECT_TIMEOUT_S,
     GPU_POOL,
+    GUEST_DELETE_BATCH,
+    GUEST_TTL_HOURS,
     MEDIA_POOL,
     POOLS,
     QUEUE_TIMEOUT_MIN,
@@ -110,6 +112,29 @@ UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, lock
  WHERE j.id = o.id
 RETURNING j.id, j.payload
 """
+# "Try it free" guests (user.is_anonymous, migration 0019) older than GUEST_TTL_HOURS: their jobs (no foreign key) go,
+# then the user row, which cascades to sessions, characters, photos, generations and images. Their stored files
+# are removed by the daily housekeep orphan pass (files of users that no longer exist). A guest who signed up is
+# already gone (Better Auth deletes it after moving its rows), so only unlinked guests match.
+DELETE_EXPIRED_GUESTS_SQL = """
+WITH gone AS (
+    SELECT id FROM "user"
+     WHERE is_anonymous = true AND created_at < now() - make_interval(hours => %(hours)s){scope}
+     ORDER BY created_at
+     LIMIT %(limit)s
+     FOR UPDATE SKIP LOCKED
+), gone_jobs AS (
+    DELETE FROM jobs
+     WHERE payload->>'generationId' IN (SELECT g.id::text FROM generations g WHERE g.user_id IN (SELECT id FROM gone))
+        OR payload->>'characterId' IN (SELECT c.id::text FROM characters c WHERE c.user_id IN (SELECT id FROM gone))
+    RETURNING 1
+)
+DELETE FROM "user" u USING gone WHERE u.id = gone.id
+RETURNING u.id
+"""
+# Dev with a claim scope (CLAIM_EMAIL_LIKE): only guests whose email matches (none, in practice).
+GUEST_SCOPE_SQL = " AND email LIKE %(email)s::text"
+
 VIDEO_QUEUE_TIMEOUT_MESSAGE = "No video worker picked this up within 30 minutes. Try again."
 
 RESET_PHOTOS_SQL = """
@@ -395,6 +420,13 @@ class QueueOps(PgRepo):
                 self.conn.execute(
                     FAIL_OVERDUE_GENERATIONS_SQL, {"code": QUEUE_TIMEOUT_CODE, "msg": QUEUE_TIMEOUT_MESSAGE, "ids": gids}
                 )
+        return [str(r["id"]) for r in rows]
+
+    def delete_expired_guests(self, hours: int = GUEST_TTL_HOURS, limit: int = GUEST_DELETE_BATCH) -> list[str]:
+        """Delete "Try it free" guests older than `hours` with their data (oldest first, at most `limit`)."""
+        sql = DELETE_EXPIRED_GUESTS_SQL.format(scope=GUEST_SCOPE_SQL if self.email_like else "")
+        with self.conn.transaction():
+            rows = self.conn.execute(sql, {"hours": int(hours), "limit": int(limit), "email": self.email_like}).fetchall()
         return [str(r["id"]) for r in rows]
 
     def write_control(self, paused_reason: str | None, stage: str = "") -> None:

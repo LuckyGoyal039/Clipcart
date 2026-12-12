@@ -9,6 +9,7 @@
  *                                           deletes any older than 1 h)
  */
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
@@ -163,4 +164,22 @@ export async function countPrefix(prefix: string, max = 10_000): Promise<number>
     token = page.IsTruncated && count < max ? page.NextContinuationToken : undefined;
   } while (token);
   return count;
+}
+
+/** Every key under a prefix (at most `max`). */
+export async function listKeys(prefix: string, max = 1000): Promise<string[]> {
+  const out: string[] = [];
+  let token: string | undefined;
+  do {
+    const page = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }));
+    for (const o of page.Contents ?? []) if (o.Key) out.push(o.Key);
+    token = page.IsTruncated && out.length < max ? page.NextContinuationToken : undefined;
+  } while (token);
+  return out;
+}
+
+/** Server-side copy inside the bucket (no bytes pass through the app). */
+export async function copyObject(from: string, to: string): Promise<void> {
+  const source = `${bucket()}/${from.split("/").map(encodeURIComponent).join("/")}`;
+  await s3().send(new CopyObjectCommand({ Bucket: bucket(), Key: to, CopySource: source }));
 }

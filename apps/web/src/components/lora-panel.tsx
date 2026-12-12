@@ -12,6 +12,8 @@ import { isTraining, useLora } from "@/hooks/use-lora";
 import { api, toastError } from "@/lib/api";
 import type { Character, Lora, Me } from "@/lib/api-types";
 import { LORA_CONFIG, LORA_PRESETS, type LoraPresetName } from "@/lib/lora";
+import { useGuest } from "@/components/guest";
+import { GUEST_COPY } from "@/lib/ui-config/guest";
 
 const STATUS_TONE = { queued: "info", training: "accent", ready: "ok", failed: "bad", canceled: "neutral" } as const;
 const PRESET_LABEL: Record<LoraPresetName, string> = { quick: "Quick", standard: "Standard" };
@@ -25,7 +27,8 @@ const PRESET_OPTIONS: Option<LoraPresetName>[] = LORA_PRESETS.map((p) => {
 });
 
 /** Why the Train button is off, or null when it can be pressed. */
-function trainBlockedReason(me: Me | undefined, c: Character, latest: Lora | null): string | null {
+function trainBlockedReason(me: Me | undefined, c: Character, latest: Lora | null, guest: boolean): string | null {
+  if (guest) return GUEST_COPY.noticeTitle("train a LoRA");
   if (!me) return "Checking…";
   if (!me.features?.loraTraining) return "LoRA training is locked until the cloud GPU is switched on";
   if (!me.generationEnabled) return "GPU work is switched off right now";
@@ -51,7 +54,7 @@ export function LoraPanel({ character, onChanged }: { character: Character; onCh
     onChanged?.();
   });
 
-  const blocked = trainBlockedReason(me, character, lora);
+  const blocked = trainBlockedReason(me, character, lora, useGuest());
 
   async function train() {
     if (blocked || submitting) return;
