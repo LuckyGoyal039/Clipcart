@@ -136,9 +136,9 @@ test("/create: the Who's in it? picker keeps focus when arrows switch", async ({
   const picker = page.getByRole("radiogroup", { name: "Who's in it?" });
   await expect(picker).toBeVisible({ timeout: PAGE_LOAD });
   const radios = picker.getByRole("radio");
-  await expect(radios).toHaveCount(4);
-  await expect(radios.nth(0)).toHaveAttribute("data-testid", "who-nobody");
-  await expect(radios.nth(1)).toHaveAttribute("data-testid", "who-photo");
+  await expect(radios).toHaveCount(3);
+  await expect(radios.nth(0)).toHaveAttribute("data-testid", "who-photo");
+  await expect(picker.getByTestId("who-nobody")).toHaveCount(0);
   await expect(picker.getByTestId("character-chip")).toHaveCount(2);
   const checked = picker.locator('[role="radio"][aria-checked="true"]');
   const onA = new RegExp(`character=${charA}`);
@@ -156,7 +156,7 @@ test("/create: the Who's in it? picker keeps focus when arrows switch", async ({
   await page.keyboard.press("Home");
   await expect(radios.first()).toHaveAttribute("aria-checked", "true");
   await expect(radios.first()).toBeFocused();
-  await expect(page).toHaveURL(/who=nobody/);
+  await expect(page).toHaveURL(/who=photo/);
 });
 
 test("new character: consent is a checkbox input", async ({ page }) => {

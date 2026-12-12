@@ -22,7 +22,7 @@ import { createTabs } from "@/lib/ui-config/create-tabs";
 
 const WHO_ICON = { nobody: Ban, photo: ImagePlus } as const;
 
-/** Create > Image: "Who's in it?" (nobody, one photo, or a saved character), the composer and the feed. */
+/** Create > Image: "Who's in it?" (one photo or a saved character), the composer and the feed. */
 function ImagePanel() {
   const router = useRouter();
   const params = useSearchParams();
@@ -30,8 +30,8 @@ function ImagePanel() {
   const list = data?.data ?? [];
   const who = params.get("who");
   const picked = list.find((c) => c.id === params.get("character")) ?? null;
-  // ?who=nobody|photo, else ?character=<id>, else the first character, else nobody.
-  const subject: Subject = who === "nobody" || who === "photo" ? who : (picked ?? list[0]) ? "character" : "nobody";
+  // ?who=photo, else ?character=<id>, else the first character, else One photo. (Old ?who=nobody links land on One photo.)
+  const subject: Subject = who === "photo" || who === "nobody" ? "photo" : (picked ?? list[0]) ? "character" : "photo";
   const selected = subject === "character" ? (picked ?? list[0] ?? null) : null;
   const value = subject === "character" ? selected?.id : subject;
 
@@ -39,7 +39,7 @@ function ImagePanel() {
   if (loading && !data) return <Skeleton className="h-64 w-full rounded-panel" />;
 
   const go = (v: string) => {
-    const q = v === "nobody" || v === "photo" ? `who=${v}` : `character=${v}`;
+    const q = v === "photo" ? "who=photo" : `character=${v}`;
     router.replace(`/create?${q}`, { scroll: false });
   };
 

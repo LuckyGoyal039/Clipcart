@@ -40,7 +40,7 @@ function Block({ id, title, description, children }: { id: string; title: string
 export function ContactLinks({ where, size = "md" }: { where: "top" | "end"; size?: "md" | "lg" }) {
   return (
     <div className="flex flex-wrap gap-2.5">
-      <LinkButton href={REPO_URL} external size={size} leadingIcon={CodeXml} testId={where === "end" ? "how-repo-link" : "how-repo-link-top"}>
+      <LinkButton href={REPO_URL} external size={size} leadingIcon={CodeXml} testId={`how-repo-link-${where}`}>
         {CONTACT.repoLabel}
       </LinkButton>
       <LinkButton href={`mailto:${AUTHOR.email}`} variant="secondary" size={size} leadingIcon={Mail} testId={`how-email-${where}`}>

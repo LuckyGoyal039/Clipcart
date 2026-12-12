@@ -3,8 +3,8 @@
  * can make one image; everything else asks them to sign up.
  */
 
-/** Where "Try it free" lands: Create, with Nobody picked (no photo needed). */
-export const GUEST_START_HREF = "/create?who=nobody";
+/** Where "Try it free" lands: Create, with One photo picked (upload a photo of yourself, tick consent, make the image). */
+export const GUEST_START_HREF = "/create?who=photo";
 export const SIGN_UP_HREF = "/sign-up";
 
 export const GUEST_COPY = {

@@ -13,7 +13,7 @@ import { Select } from "@/components/ds/select/select";
 import { Spinner } from "@/components/ds/spinner/spinner";
 import { Textarea } from "@/components/ds/textarea/textarea";
 import { ConsentCheckbox } from "@/components/consent-checkbox";
-import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
+import { PhotoDropzone, QuickPhotoPreview } from "@/components/photo-uploader";
 import { QUICK_PHASE_TEXT, useQuickPhoto } from "@/hooks/use-quick-photo";
 import { api, toastError } from "@/lib/api";
 import type { Character, FaceMethod, Generation, GenerationSettings } from "@/lib/api-types";
@@ -258,7 +258,7 @@ export function Composer({
       {subject === "photo" && (
         <div className="space-y-3 border-b border-line px-4 py-4 @xl:px-5" data-testid="quick-photo">
           {quick.item ? (
-            <PhotoUploadGrid items={quick.items} onRemove={submitting ? undefined : quick.remove} />
+            <QuickPhotoPreview item={quick.item} onRemove={submitting ? undefined : quick.remove} />
           ) : (
             <PhotoDropzone multiple={false} onFiles={quick.pick} disabled={submitting} />
           )}

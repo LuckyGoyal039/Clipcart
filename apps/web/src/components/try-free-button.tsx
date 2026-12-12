@@ -7,7 +7,7 @@ import { notify } from "@/components/ds/toast/toast";
 import { authClient } from "@/lib/auth-client";
 import { GUEST_COPY, GUEST_START_HREF } from "@/lib/ui-config/guest";
 
-/** "Try it free": a guest session (no account), then Create with Nobody picked. server/guests.ts has the rules. */
+/** "Try it free": a guest session (no account), then Create with One photo picked. server/guests.ts has the rules. */
 export function TryFreeButton() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);

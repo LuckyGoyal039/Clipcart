@@ -1,5 +1,9 @@
 "use client";
+import { AlertCircle, Check, X } from "lucide-react";
+import { cn } from "@/components/ds/_internal/cn";
+import { Button } from "@/components/ds/button/button";
 import { Dropzone, UploadGrid, type UploadItem as GridItem } from "@/components/ds/dropzone/dropzone";
+import { Spinner } from "@/components/ds/spinner/spinner";
 import { notify } from "@/components/ds/toast/toast";
 import type { UploadItem } from "@/hooks/use-photo-uploads";
 
@@ -67,5 +71,47 @@ export function PhotoUploadGrid({ items, onRemove }: { items: UploadItem[]; onRe
         removable: it.status !== "uploading" && it.status !== "uploaded",
       }))}
     />
+  );
+}
+
+const QUICK_STATUS_TEXT: Record<UploadItem["status"], string> = {
+  resizing: "Preparing…",
+  ready: "Ready",
+  uploading: "Uploading…",
+  uploaded: "Uploaded",
+  failed: "Can't use this photo",
+};
+
+/**
+ * The one photo of Create's "One photo" choice, as a compact row: thumbnail, name, status, Remove.
+ * Nothing sits on top of the photo. Keeps the grid's hooks (upload-grid > li[data-status]) for the tests.
+ */
+export function QuickPhotoPreview({ item, onRemove }: { item: UploadItem; onRemove?: (key: string) => void }) {
+  const failed = item.status === "failed";
+  const busy = item.status === "resizing" || item.status === "uploading";
+  const size = item.status === "ready" && item.prepared ? fmtKb(item.prepared.blob.size) : null;
+  return (
+    <ul data-testid="upload-grid" aria-label="Your photo">
+      <li data-status={STATUS[item.status]} className="flex items-center gap-3 rounded-card border border-line p-2 pr-3">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a local blob: preview */}
+        <img src={item.previewUrl} alt="" className="h-14 w-14 shrink-0 rounded-control object-cover" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-fg">{item.name}</p>
+          <p className={cn("flex items-center gap-1.5 text-caption", failed ? "text-bad" : "text-muted")}>
+            {busy ? <Spinner size="sm" label="" /> : failed ? <AlertCircle aria-hidden className="h-3.5 w-3.5" /> : <Check aria-hidden className="h-3.5 w-3.5 text-ok" />}
+            <span>
+              {failed && item.error ? item.error : QUICK_STATUS_TEXT[item.status]}
+              {item.status === "uploading" && item.progress > 0 ? ` ${Math.round(item.progress)}%` : ""}
+              {size ? ` · ${size}` : ""}
+            </span>
+          </p>
+        </div>
+        {onRemove && item.status !== "uploading" && item.status !== "uploaded" && (
+          <Button variant="ghost" size="sm" leadingIcon={X} onClick={() => onRemove(item.key)} testId="quick-photo-remove">
+            Remove
+          </Button>
+        )}
+      </li>
+    </ul>
   );
 }

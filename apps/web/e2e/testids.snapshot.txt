@@ -146,13 +146,15 @@ home-recent-empty
 home-recent-grid
 home-use-cases
 how-*
+how-author
+how-contact
 how-diagram
+how-email-*
 how-feature-table
+how-linkedin-*
 how-number-*
-how-repo-link
+how-repo-link-*
 how-results-link
-how-try
-how-try-link
 image-count
 image-count-picker
 landing-demo
@@ -189,7 +191,6 @@ nav-characters
 nav-create
 nav-gallery
 nav-home
-nav-how-it-works
 negative-prompt-input
 notice-*
 num-images-*
@@ -230,6 +231,7 @@ public-nav-leaderboard
 queue-position
 quick-photo
 quick-photo-problem
+quick-photo-remove
 quick-photo-status
 readiness-counts
 readiness-note
@@ -253,7 +255,6 @@ share-copy
 share-create
 share-cta
 share-dialog
-share-how-it-works
 share-image
 share-make-your-own
 share-open
@@ -362,7 +363,6 @@ videos-empty
 videos-load-more
 videos-off
 voice-option-*
-who-nobody
 who-photo
 who-picker
 worker-job-note

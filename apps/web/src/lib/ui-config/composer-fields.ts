@@ -18,8 +18,9 @@ export const COUNT_CHOICES: number[] = [1, 2, 4];
 export type Subject = "character" | "nobody" | "photo";
 
 /** The "Who's in it?" picker's fixed choices (saved characters follow as chips, test id character-chip). */
+// "Nobody" (plain text-to-image) is no longer offered in the UI: every image has a person in it. The API still
+// accepts a generation without a character (prompt_only), so old links and scripts keep working.
 export const WHO_CHOICES: { value: Exclude<Subject, "character">; label: string; testId: string }[] = [
-  { value: "nobody", label: "Nobody", testId: "who-nobody" },
   { value: "photo", label: "One photo", testId: "who-photo" },
 ];
 

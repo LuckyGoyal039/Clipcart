@@ -1,5 +1,5 @@
 /**
- * The simpler Create page: Image | Video | Talking tabs (?tab=), "Who's in it?" (Nobody · One photo · saved
+ * The simpler Create page: Image | Video | Talking tabs (?tab=), "Who's in it?" (One photo · saved
  * characters), How many / Layout reaching the request, the result card's Details disclosure, "Make another like
  * this" (new seed), the one-screen new-character page and the too-small photo label. No worker: generations stay
  * queued, the face check is the fake analyzer.
@@ -92,35 +92,23 @@ test("tabs: Image by default, ?tab= picks Video / Talking, clicking a tab update
   await ctx.close();
 });
 
-test("no characters: Create still renders with Nobody picked; How many and Layout reach the request; the card appears", async ({ browser, baseURL }) => {
+test("no characters: Create renders with One photo picked (no Nobody choice); Generate waits for a photo", async ({ browser, baseURL }) => {
   const ctx = await themedContext(browser, baseURL!, N.state, "dark");
   const page = await ctx.newPage();
   await page.goto("/create");
   await expect(page.getByTestId("composer")).toBeVisible({ timeout: PAGE_LOAD });
   await expect(page.getByText("Create a character first")).toHaveCount(0);
   const who = page.getByRole("radiogroup", { name: "Who's in it?" });
-  await expect(who.getByRole("radio")).toHaveText(["Nobody", "One photo"]);
-  await expect(page.getByTestId("who-nobody")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("composer")).toHaveAttribute("data-subject", "nobody");
-
-  // Nobody has no face to lock: the method override is not offered at all.
-  await page.getByTestId("advanced-toggle").click();
-  await expect(page.getByTestId("method-picker")).toHaveCount(0);
-
-  await page.getByTestId("num-images-2").click();
-  await page.getByLabel("Layout", { exact: true }).selectOption("Wide");
+  await expect(who.getByRole("radio")).toHaveText(["One photo"]);
+  await expect(page.getByTestId("who-nobody")).toHaveCount(0);
+  await expect(page.getByTestId("who-photo")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-subject", "photo");
+  // An old ?who=nobody link lands on One photo too.
+  await page.goto("/create?who=nobody");
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-subject", "photo", { timeout: PAGE_LOAD });
   await page.getByTestId("prompt-input").fill("a lighthouse at dusk, long exposure");
-  const [res] = await Promise.all([postedGeneration(page), page.getByTestId("generate-button").click()]);
-  const body = res.request().postDataJSON() as Record<string, unknown>;
-  expect(body).not.toHaveProperty("characterId");
-  expect(body).toMatchObject({ faceMethod: "prompt_only", numImages: 2, settings: { width: 1216, height: 768 } });
-  expect(res.status()).toBe(202);
-  const gen = (await res.json()) as Generation;
-  expect(gen.characterId).toBeNull();
-  const c = card(page, gen.id);
-  await expect(c).toBeVisible();
-  await expect(c.getByTestId("result-pending")).toHaveCount(2);
-  await page.request.post(`/api/v1/generations/${gen.id}/cancel`);
+  await expect(page.getByTestId("generate-button")).toBeDisabled();
+  await expect(page.getByTestId("composer")).toContainText("Add a photo");
   await ctx.close();
 });
 

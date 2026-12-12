@@ -1,18 +1,16 @@
 /**
  * "Try it free" in the browser (src/server/guests.ts): the landing page's button starts a guest session and opens
- * Create with Nobody picked; the guest makes one image, sees the sign-up banner, gets "Sign up" instead of Profile
+ * Create with One photo picked; the guest makes one image (sent through the API with no character, which it still accepts), sees the sign-up banner, gets "Sign up" instead of Profile
  * and a "Sign up to …" notice on Video; signing up keeps the image, which then shows in the account's Gallery.
  * No worker runs on CI, so the image is finished by hand (a fixture under the guest's prefix, as the worker writes it).
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { deleteTestUsers } from "../support/cleanup";
 import { userIdByEmail } from "../support/seed";
 import { PAGE_LOAD, h2Email, putFixture, withSql } from "./ui-support";
 
-const postedGeneration = (page: Page) =>
-  page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/generations" && r.request().method() === "POST", { timeout: PAGE_LOAD });
 
-test("Try it free → Create (Nobody) → one image → banner → sign up → the image is in the account's Gallery", async ({ browser, baseURL }) => {
+test("Try it free → Create (One photo) → one image → banner → sign up → the image is in the account's Gallery", async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const email = h2Email("guest");
   const ctx = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
@@ -21,13 +19,18 @@ test("Try it free → Create (Nobody) → one image → banner → sign up → t
   try {
     await page.goto("/");
     await page.getByTestId("landing-try-free").click();
-    await page.waitForURL(/\/create\?who=nobody$/, { timeout: PAGE_LOAD });
+    await page.waitForURL(/\/create\?who=photo$/, { timeout: PAGE_LOAD });
     await expect(page.getByTestId("guest-banner")).toBeVisible({ timeout: PAGE_LOAD });
     await expect(page.getByTestId("composer")).toBeVisible({ timeout: PAGE_LOAD });
-    await expect(page.getByTestId("who-nobody")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("who-photo")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("who-nobody")).toHaveCount(0);
 
-    await page.getByTestId("prompt-input").fill("a lighthouse at dusk, long exposure");
-    const [res] = await Promise.all([postedGeneration(page), page.getByTestId("generate-button").click()]);
+    // The UI's One photo path needs the photo check (a worker); the guest's one image is sent straight to the API
+    // here (no character: prompt_only), with the guest's own session.
+    const res = await page.request.post("/api/v1/generations", {
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      data: { baseModel: "sdxl", faceMethod: "prompt_only", numImages: 1, prompt: "a lighthouse at dusk, long exposure" },
+    });
     expect(res.status(), await res.text()).toBe(202);
     const gen = (await res.json()) as { id: string; numImages: number };
     expect(gen.numImages).toBe(1);

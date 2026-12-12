@@ -53,7 +53,7 @@ test("/how-it-works: every section renders signed out, with the repo's numbers a
   await expect(page.getByRole("region", { name: "Engineering decisions" })).toContainText("SKIP LOCKED");
 
   await expect(page.getByTestId("how-try-link")).toHaveCount(0);
-  const repo = page.getByTestId("how-repo-link");
+  const repo = page.getByTestId("how-repo-link-end");
   await expect(repo).toHaveAttribute("href", "https://github.com/LuckyGoyal039/Clipcart");
   await expect(repo).toHaveAttribute("target", "_blank");
 
