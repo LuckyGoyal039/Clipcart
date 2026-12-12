@@ -17,6 +17,7 @@ from typing import Any
 from clipcart_local.db import PgRepo
 
 from clipcart_worker.cloud.constants import (
+    ANALYZE_POOL,
     CONTROL_WORKER_ID,
     DB_CONNECT_TIMEOUT_S,
     GPU_POOL,
@@ -78,10 +79,11 @@ RETURNING j.id, j.payload
 
 # A waiting analyze_photos job that no analyzer picked up for this long fails, and its character's photos still
 # `uploaded`/`analyzing` show "Check failed" with Re-check (never "being checked" forever).
+# The same rule for the analyze pool's other type, face_compare: its face_compares row fails with TIMEOUT.
 FAIL_OVERDUE_ANALYZE_SQL = """
 WITH overdue AS (
     SELECT id FROM jobs
-     WHERE status = 'waiting' AND type = 'analyze_photos' AND run_after < now() - make_interval(mins => %(mins)s)
+     WHERE status = 'waiting' AND type = ANY(%(types)s) AND run_after < now() - make_interval(mins => %(mins)s)
      ORDER BY run_after
      FOR UPDATE SKIP LOCKED
 )
@@ -89,7 +91,7 @@ UPDATE jobs j SET status = 'failed', finished_at = now(), locked_at = NULL, lock
        last_error = %(err)s, result = %(result)s::jsonb, updated_at = now()
   FROM overdue o
  WHERE j.id = o.id
-RETURNING j.id, j.payload
+RETURNING j.id, j.type, j.payload
 """
 
 # Waiting video jobs (generate_video, generate_talking) no media worker picked up for this long fail, and their
@@ -146,6 +148,11 @@ UPDATE videos SET status = 'failed', error_code = %(code)s, error_message = %(ms
  WHERE id = ANY(%(ids)s::uuid[]) AND status = 'queued'
 """
 
+FAIL_FACE_COMPARES_SQL = """
+UPDATE face_compares SET status = 'failed', error = %(code)s, finished_at = now()
+ WHERE id = ANY(%(ids)s::uuid[]) AND status IN ('waiting', 'running')
+"""
+
 FAIL_WAITING_LORAS_SQL = """
 UPDATE loras SET status = 'failed', error_code = %(code)s, error_message = %(msg)s,
        completed_at = now(), updated_at = now()
@@ -195,6 +202,11 @@ def video_id_of(payload: Any) -> str | None:
         return None
 
 
+def face_compare_id_of(payload: Any) -> str | None:
+    """A face_compare job payload's faceCompareId when it is a valid UUID, else None."""
+    return _uuid_of(payload, "faceCompareId")
+
+
 def character_id_of(payload: Any) -> str | None:
     cid = payload.get("characterId") if isinstance(payload, dict) else None
     if not cid:
@@ -214,7 +226,9 @@ SCOPE_SQL = """EXISTS (SELECT 1 FROM "user" u
                         UNION ALL
                         SELECT g.user_id FROM generations g WHERE g.id::text = jobs.payload->>'generationId'
                         UNION ALL
-                        SELECT v.user_id FROM videos v WHERE v.id::text = jobs.payload->>'videoId'))"""
+                        SELECT v.user_id FROM videos v WHERE v.id::text = jobs.payload->>'videoId'
+                        UNION ALL
+                        SELECT f.user_id FROM face_compares f WHERE f.id::text = jobs.payload->>'faceCompareId'))"""
 
 
 def scoped(sql: str, email_like: str | None) -> str:
@@ -305,17 +319,23 @@ class QueueOps(PgRepo):
         return self.reset_stale(self.pool.prefix, timedelta(seconds=STALE_AFTER_S))
 
     def fail_overdue_analyze(self, minutes: int = ANALYZE_OVERDUE_MIN) -> list[str]:
-        """Fail waiting analyze_photos jobs older than `minutes`; their photos show "Check failed" (Re-check)."""
+        """Fail waiting analyze-pool jobs older than `minutes`: photo checks (their photos show "Check failed" with
+        Re-check) and face compares (their face_compares row fails with TIMEOUT)."""
         err = f"{ANALYZE_TIMEOUT_CODE}/{QUEUE_TIMEOUT_REASON}: no photo checker picked this up in time."
         result = json.dumps({"error": {"code": ANALYZE_TIMEOUT_CODE, "reason": QUEUE_TIMEOUT_REASON}})
         with self.conn.transaction():
             rows = self.conn.execute(
                 self._sql(FAIL_OVERDUE_ANALYZE_SQL),
-                {"mins": int(minutes), "err": err, "result": result, "email": self.email_like},
+                {"types": list(ANALYZE_POOL.types), "mins": int(minutes), "err": err, "result": result,
+                 "email": self.email_like},
             ).fetchall()
-            cids = sorted({c for c in (character_id_of(r.get("payload")) for r in rows) if c})
+            cids = sorted({c for c in (character_id_of(r.get("payload")) for r in rows
+                                       if r.get("type", "analyze_photos") == "analyze_photos") if c})
             if cids:
                 self.conn.execute(RESET_PHOTOS_SQL, {"code": ANALYZE_TIMEOUT_CODE, "ids": cids})
+            fids = [f for f in (face_compare_id_of(r.get("payload")) for r in rows if r.get("type") == "face_compare") if f]
+            if fids:
+                self.conn.execute(FAIL_FACE_COMPARES_SQL, {"code": ANALYZE_TIMEOUT_CODE, "ids": fids})
         return [str(r["id"]) for r in rows]
 
     def fail_waiting(self, why: tuple[str, str, str], types: tuple[str, ...]) -> list[str]:
@@ -340,6 +360,9 @@ class QueueOps(PgRepo):
             lids = [x for x in (_uuid_of(r.get("payload"), "loraId") for r in rows if r.get("type") == "train_lora") if x]
             if lids:
                 self.conn.execute(FAIL_WAITING_LORAS_SQL, {"code": code, "msg": message, "ids": lids})
+            fids = [x for x in (face_compare_id_of(r.get("payload")) for r in rows if r.get("type") == "face_compare") if x]
+            if fids:
+                self.conn.execute(FAIL_FACE_COMPARES_SQL, {"code": code, "ids": fids})
         return [str(r["id"]) for r in rows]
 
     def fail_overdue_videos(self, minutes: int = QUEUE_TIMEOUT_MIN) -> list[str]:

@@ -9,6 +9,7 @@ import { VIDEO_STAGES, type Video, type VideoEndFrame, type VideoStage } from "@
 import { voiceLabel, type VoiceId } from "@/lib/voices";
 import { db } from "./db";
 import { ApiError, notFound } from "./http";
+import { shareUrlOf } from "./share-url";
 import { presignGet } from "./storage";
 
 export type VideoRow = typeof videos.$inferSelect;
@@ -245,6 +246,7 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
         createdAt: v.createdAt.toISOString(),
         startedAt: v.startedAt?.toISOString() ?? null,
         completedAt: v.completedAt?.toISOString() ?? null,
+        shareUrl: shareUrlOf(v.shareToken),
       } satisfies Video;
     }),
   );

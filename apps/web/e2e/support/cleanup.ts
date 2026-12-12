@@ -52,6 +52,10 @@ export async function deleteTestUsers(emails?: string[], opts: { olderThanHours?
       update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
       where type in ('generate_video', 'generate_talking') and status in ('waiting', 'running') and payload->>'characterId' in (
         select id::text from characters where user_id in ${sql(ids)})`;
+    // Face match: a compare job names its user in the payload (its row goes with the user).
+    await sql`
+      update jobs set status = 'failed', last_error = 'test user deleted', finished_at = now()
+      where type = 'face_compare' and status in ('waiting', 'running') and payload->>'userId' in ${sql(ids)}`;
     for (const id of ids) {
       try {
         await deletePrefix(`u/${id}/`);

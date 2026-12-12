@@ -3,6 +3,7 @@ import { characters, generationImages, generations, jobs } from "@/db/schema";
 import { IDENTITY_THRESHOLD, type Generation, type GenerationStage } from "@/lib/api-types";
 import { db } from "./db";
 import { notFound } from "./http";
+import { shareUrlOf } from "./share-url";
 import { presignGet } from "./storage";
 
 type GenRow = typeof generations.$inferSelect;
@@ -116,6 +117,7 @@ export async function serializeGenerations(
         createdAt: g.createdAt.toISOString(),
         startedAt: g.startedAt?.toISOString() ?? null,
         completedAt: g.completedAt?.toISOString() ?? null,
+        shareUrl: shareUrlOf(g.shareToken),
       } satisfies Generation;
     }),
   );

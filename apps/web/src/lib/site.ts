@@ -70,6 +70,7 @@ export const PRIVATE_PREFIXES = [
   "/characters",
   "/connect-google",
   "/create",
+  "/face-match",
   "/gallery",
   "/generations",
   "/home",

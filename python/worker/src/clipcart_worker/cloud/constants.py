@@ -10,7 +10,8 @@ lives once, in `main`, and both environments mount it read-only from there.
 
 Pools: one Modal function per kind of work, each with its own lock prefix (jobs.locked_by) and ledger kind:
 - gpu      `run_gpu`      L4  -> generate
-- analyze  `run_analyze`  CPU -> analyze_photos
+- analyze  `run_analyze`  CPU -> analyze_photos and face_compare (the Face match game: two photos, one ArcFace score,
+                                    with the same face models; its ledger rows are analyze_photos rows)
 - media    `run_media`    CPU + ffmpeg -> generate_video (Ken Burns locally; ltx_modal calls the real-models app)
                                       and generate_talking (tones/audiopulse locally; kokoro_modal and
                                       ditto_modal call the real-models app). SAPI never runs on Modal.
@@ -144,7 +145,7 @@ GPU_POOL: Final[Pool] = Pool(
     drain_stop_s=DRAIN_STOP_S, timeout_s=RUN_WORKER_TIMEOUT_S, job_max_s=JOB_MAX_S, linger_s=LINGER_S,
 )
 ANALYZE_POOL: Final[Pool] = Pool(
-    name="analyze", function="run_analyze", types=("analyze_photos",), prefix=ANALYZE_PREFIX,
+    name="analyze", function="run_analyze", types=("analyze_photos", "face_compare"), prefix=ANALYZE_PREFIX,
     ledger_kind=ANALYZE_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=ANALYZE_CPU, cpu_limit=ANALYZE_CPU,
     memory_mib=ANALYZE_MEMORY_MIB, scaledown_s=ANALYZE_SCALEDOWN_S, drain_stop_s=ANALYZE_DRAIN_STOP_S,
     timeout_s=ANALYZE_TIMEOUT_S, job_max_s=ANALYZE_JOB_MAX_S, linger_s=ANALYZE_LINGER_S,
