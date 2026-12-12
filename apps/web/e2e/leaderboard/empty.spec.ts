@@ -11,10 +11,11 @@ test("no published run: an honest empty state, the method still explained, no lo
   const res = await page.goto("/leaderboard");
   expect(res?.status()).toBe(200);
   await expect(page).toHaveURL(/\/leaderboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Face-lock leaderboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Face-lock test results" })).toBeVisible();
   const empty = page.getByTestId("leaderboard-empty");
   await expect(empty.getByRole("heading", { name: "No published run yet" })).toBeVisible();
-  await expect(empty.getByText(/^First results coming soon/)).toBeVisible();
+  await expect(empty.getByText(/^The full comparison is not on this site yet/)).toBeVisible();
+  await expect(empty.getByTestId("leaderboard-empty-how-link")).toHaveAttribute("href", "/how-it-works");
   await expect(empty.getByRole("heading", { name: "What will be measured" })).toBeVisible();
   for (const m of ["Identity pass rate", "ArcFace mean", "SFace mean", "Face-detect rate", "CLIP score", "Pose-copy rate", "Diversity"]) {
     await expect(empty.getByText(m, { exact: true })).toBeVisible();

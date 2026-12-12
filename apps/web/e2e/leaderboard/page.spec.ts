@@ -126,7 +126,7 @@ for (const theme of ["light", "dark"] as const) {
 
 test("reachable from the landing page and keyboard-sortable", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("landing-leaderboard-link").click();
+  await page.getByTestId("landing-footer").getByRole("link", { name: "Face-lock test results" }).click();
   await expect(page).toHaveURL(/\/leaderboard$/);
   await expect(page.getByTestId("public-nav-leaderboard")).toHaveAttribute("aria-current", "page");
   const header = page.getByRole("button", { name: /Pose copy/ });

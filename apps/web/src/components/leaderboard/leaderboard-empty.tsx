@@ -1,6 +1,7 @@
-import { FlaskConical } from "lucide-react";
+import { ArrowRight, FlaskConical } from "lucide-react";
 import { Card } from "@/components/ds/card/card";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
+import { LinkButton } from "@/components/ds/link-button/link-button";
 import { MEASURED } from "@/lib/leaderboard/metrics";
 
 /** No published run yet: say so plainly and list what will be measured. */
@@ -10,7 +11,12 @@ export function LeaderboardEmpty() {
       <EmptyState
         icon={FlaskConical}
         title="No published run yet"
-        body="First results coming soon. Once a test-bench run is published, this page compares the face-lock methods on the same people, prompts and seeds, with 95% intervals."
+        body="The full comparison is not on this site yet. How it works has the first test numbers and explains how the face lock is measured."
+        action={
+          <LinkButton href="/how-it-works" variant="secondary" trailingIcon={ArrowRight} testId="leaderboard-empty-how-link">
+            See how it works
+          </LinkButton>
+        }
       />
       <section aria-labelledby="will-measure" className="space-y-3">
         <h2 id="will-measure" className="text-h3">

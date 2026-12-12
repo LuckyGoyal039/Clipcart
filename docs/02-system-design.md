@@ -28,7 +28,7 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 | D3 | Queue | `jobs` table + `FOR UPDATE SKIP LOCKED`, behind `addJob / takeNextJob / finishJob / failJob` |
 | D3b | Waking the worker | API calls Modal wake endpoint after insert; poll-time re-wake; Modal scheduled sweeper every 30 min (not Vercel Cron — Hobby cron runs once/day only) |
 | D4 | Live progress | Polling every 2 s → 4 s after 30 s; stop on terminal; pause on hidden tab |
-| D5 | Files | Neon Object Storage (S3-compatible, no card) in the **same Neon project** as the database for now. Risk: files and Postgres share 5 GB/month egress; going over suspends the database. Watch network transfer weekly; at ~3 GB move files to a separate project `clipcart-files` (new `S3_*` values + one copy script). Private buckets, presigned PUT/GET, direct browser upload. Plan B: Cloudflare R2 (needs a card) |
+| D5 | Files | **Production now uses Backblaze B2 through the S3 API (moved 2026-12-11 after a Neon Object Storage quota error; only the `S3_*` values changed).** Original choice: Neon Object Storage (S3-compatible, no card) in the **same Neon project** as the database for now. Risk: files and Postgres share 5 GB/month egress; going over suspends the database. Watch network transfer weekly; at ~3 GB move files to a separate project `clipcart-files` (new `S3_*` values + one copy script). Private buckets, presigned PUT/GET, direct browser upload. Plan B: Cloudflare R2 (needs a card) |
 | D6 | Auth | Better Auth (option A) + Google OAuth. No Apple ($99/yr). Google Cloud client created at M1 |
 | D7 | GPU | Modal Starter ($30/month credits) |
 | D8 | Models | V1: SDXL + 4 face methods. V1.5: + Z-Image or FLUX.1 dev (decide with data) |
