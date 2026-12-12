@@ -46,9 +46,6 @@ export type StoryBuilderProps = {
 
 type Row = SceneDraft & { key: number };
 const blank = (): SceneDraft => ({ image: null, motion: "", camera: "auto" });
-// A stable React key per scene row (moving a scene keeps its inputs; an index key would swap them).
-let seq = 0;
-const row = (d: SceneDraft): Row => ({ ...d, key: seq++ });
 
 /**
  * Build a story: 2-6 scenes (an image of a character, a motion line and a camera each) in order, with an optional
@@ -56,7 +53,9 @@ const row = (d: SceneDraft): Row => ({ ...d, key: seq++ });
  * lines and the script are checked with the API's own rules, so the form refuses what the API would 422.
  */
 export function StoryBuilder({ images, cameras = VIDEO_CAMERAS, defaults, onSubmit, busy = false, error, className }: StoryBuilderProps) {
-  const [scenes, setScenes] = useState<Row[]>(() => (defaults?.scenes?.length ? defaults.scenes : [blank(), blank()]).map(row));
+  // A stable React key per scene row (moving a scene keeps its inputs; an index key would swap them).
+  const [scenes, setScenes] = useState<Row[]>(() => (defaults?.scenes?.length ? defaults.scenes : [blank(), blank()]).map((d, i) => ({ ...d, key: i })));
+  const nextKey = useRef(STORY_MAX_SCENES); // above every initial key
   const [script, setScript] = useState(defaults?.script ?? "");
   const [voice, setVoice] = useState<VoiceId>(defaults?.voice ?? DEFAULT_VOICE);
   const [aspect, setAspect] = useState<VideoAspect>(defaults?.aspect ?? "source");
@@ -195,7 +194,10 @@ export function StoryBuilder({ images, cameras = VIDEO_CAMERAS, defaults, onSubm
         variant="secondary"
         leadingIcon={Plus}
         disabled={n >= STORY_MAX_SCENES}
-        onClick={() => setScenes((xs) => [...xs, row(blank())])}
+        onClick={() => {
+          const key = nextKey.current++;
+          setScenes((xs) => [...xs, { ...blank(), key }]);
+        }}
         testId="story-add-scene"
       >
         Add scene

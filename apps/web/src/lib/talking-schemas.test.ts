@@ -129,9 +129,9 @@ describe("talking constants", () => {
   });
 
   it("video kinds and job types, and the SQL list built from them", () => {
-    expect(VIDEO_KINDS).toEqual(["animate", "talking"]);
-    expect(VIDEO_JOB_TYPES).toEqual(["generate_video", "generate_talking"]);
-    expect(VIDEO_JOB_TYPES_SQL).toBe("('generate_video','generate_talking')");
-    expect(EXPIRE_OVERDUE_VIDEOS_SQL).toContain("j.type in ('generate_video','generate_talking')");
+    expect(VIDEO_KINDS).toEqual(["animate", "talking", "story"]);
+    expect(VIDEO_JOB_TYPES).toEqual(["generate_video", "generate_talking", "generate_story"]);
+    expect(VIDEO_JOB_TYPES_SQL).toBe("('generate_video','generate_talking','generate_story')");
+    expect(EXPIRE_OVERDUE_VIDEOS_SQL).toContain("j.type in ('generate_video','generate_talking','generate_story')");
   });
 });

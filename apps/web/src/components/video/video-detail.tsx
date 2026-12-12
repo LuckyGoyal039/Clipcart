@@ -71,8 +71,8 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             ["Voiceover", story.voiceLabel ?? "None"],
           ] as [string, string][])
         : ([
-          ["Camera", CAMERA_LABEL[v.camera]],
-          ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
+            ["Camera", CAMERA_LABEL[v.camera]],
+            ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
             ["End frame", !v.endFrame ? "None" : endFrameGone(v) ? "Deleted" : v.endFrame.kind === "generation_image" ? "Generated image" : "Photo"],
           ] as [string, string][])),
     ["Aspect", ASPECT_LABEL[v.aspect]],
