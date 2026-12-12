@@ -72,7 +72,9 @@ export const PRIVATE_PREFIXES = [
   "/face-match",
   "/gallery",
   "/generations",
+  "/home",
   "/oauth-error",
+  "/profile",
   "/videos",
 ];
 

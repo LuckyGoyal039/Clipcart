@@ -229,12 +229,30 @@ test("delete asks in an alertdialog with the exact message; Cancel keeps the gen
   await expect(card).toBeVisible();
 });
 
-test("theme toggle names the theme it switches to", async ({ page }) => {
-  await page.goto("/sign-in");
-  const toggle = page.getByTestId("theme-toggle").first();
-  await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/);
+test("theme switches name the theme they switch to (public toggle and the avatar menu)", async ({ page, browser, baseURL }) => {
+  // Signed out (a signed-in visit to /sign-in goes to the app): the public pages' sun/moon button.
+  const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const pub = await ctx.newPage();
+  await pub.goto("/sign-in");
+  const toggle = pub.getByTestId("theme-toggle").first();
+  await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/, { timeout: PAGE_LOAD });
   const before = await toggle.getAttribute("aria-label");
   await toggle.click();
   await expect(toggle).not.toHaveAttribute("aria-label", before!);
   await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/);
+  await ctx.close();
+
+  // Signed in: the theme item in the avatar menu.
+  await page.goto("/home");
+  const avatar = page.getByTestId("user-menu");
+  await avatar.click();
+  const item = page.getByTestId("user-menu-theme");
+  await expect(item).toHaveAccessibleName(/^Switch to (dark|light) theme$/, { timeout: PAGE_LOAD });
+  const was = (await item.textContent())!.trim();
+  await item.click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(avatar).toBeFocused();
+  await avatar.click();
+  await expect(item).toHaveAccessibleName(/^Switch to (dark|light) theme$/);
+  await expect(item).not.toHaveAccessibleName(was);
 });

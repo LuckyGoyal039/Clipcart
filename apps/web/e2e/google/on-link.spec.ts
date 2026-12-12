@@ -93,7 +93,7 @@ test.describe("account_not_linked", () => {
     await fakeGoogle(gp, { mode: "allow", claims: { sub, email, email_verified: true, name: "H3 G" } });
     await gp.goto("/sign-in");
     await gp.getByTestId("auth-google").click();
-    await gp.waitForURL(/\/create$/);
+    await gp.waitForURL(/\/home$/);
     await g.close();
     const [after] = await userRow(email);
     expect(after.id).toBe(before.id);
@@ -106,7 +106,7 @@ test.describe("account_not_linked", () => {
     await pp.getByTestId("auth-password").fill(PASSWORD);
     await expect(pp.getByTestId("auth-submit")).toHaveText("Sign in");
     await pp.getByTestId("auth-submit").click();
-    await pp.waitForURL(/\/create$/);
+    await pp.waitForURL(/\/home$/);
     await pw.close();
   });
 
@@ -190,7 +190,7 @@ test.describe("account_not_linked", () => {
     await fakeGoogle(op, { mode: "allow", claims: { sub, email: ownerEmail, email_verified: true, name: "Owner" } });
     await op.goto("/sign-in");
     await op.getByTestId("auth-google").click();
-    await op.waitForURL(/\/create$/);
+    await op.waitForURL(/\/home$/);
     await oc.close();
     const [owner] = await userRow(ownerEmail);
 

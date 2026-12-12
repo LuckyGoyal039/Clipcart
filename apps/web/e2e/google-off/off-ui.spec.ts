@@ -7,7 +7,7 @@
  *    connect-google-error, google-linked; label "Continue with Google").
  *  - FINAL-PLAN §3 auth-form: the post-password linkSocial runs only for account_not_linked when Google is on
  *    (auth-form.tsx: linkAfterSignIn = googleEnabled && ...); USER_ALREADY_EXISTS hint only when Google is on.
- *  - app-shell.tsx (this branch): sidebar link nav-connect-google + mobile "Google sign-in" link only when googleEnabled.
+ *  - profile page: the "Google sign-in" link (profile-connect-google) only when googleEnabled; the app shell never links /connect-google.
  *  - src/app/oauth-error/route.ts: signed in + Google off -> /create; signed out -> /sign-in?error=code.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -33,7 +33,7 @@ async function uiSignUp(page: Page, tag: string) {
   await page.getByTestId("auth-email").fill(email);
   await page.getByTestId("auth-password").fill(PASSWORD);
   await page.getByTestId("auth-submit").click();
-  await page.waitForURL("**/create", { timeout: 30_000 });
+  await page.waitForURL("**/home", { timeout: 30_000 });
   return email;
 }
 
@@ -65,11 +65,14 @@ test("sign-up page: no Google button in light and dark theme", async ({ page }) 
   }
 });
 
-test("UI sign-up lands on /create; the desktop sidebar has no Google sign-in link", async ({ page }) => {
+test("UI sign-up lands on /home; neither the sidebar nor the Profile page has a Google sign-in link", async ({ page }) => {
   const hits = watchGoogle(page);
   await uiSignUp(page, "ui-up");
   await expect(page.getByTestId("user-name")).toBeVisible();
-  await expect(page.getByTestId("nav-connect-google")).toHaveCount(0);
+  await expect(page.locator('a[href="/connect-google"]')).toHaveCount(0);
+  await page.goto("/profile");
+  await expect(page.getByTestId("account-email")).toBeVisible();
+  await expect(page.getByTestId("profile-connect-google")).toHaveCount(0);
   await expect(page.locator('a[href="/connect-google"]')).toHaveCount(0);
   await expect(page.getByText("Google sign-in", { exact: true })).toHaveCount(0);
   expect(hits).toEqual([]);
@@ -79,7 +82,7 @@ test("mobile header (390px) has no 'Google sign-in' link", async ({ browser }) =
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: BASE });
   const page = await ctx.newPage();
   await uiSignUp(page, "ui-mobile");
-  await expect(page.getByTestId("theme-toggle-mobile")).toBeVisible();
+  await expect(page.getByTestId("user-menu-mobile")).toBeVisible();
   await expect(page.getByRole("link", { name: "Google sign-in" })).toHaveCount(0);
   await expect(page.locator('a[href="/connect-google"]')).toHaveCount(0);
   await ctx.close();
@@ -87,8 +90,9 @@ test("mobile header (390px) has no 'Google sign-in' link", async ({ browser }) =
 
 test("sign out from the sidebar, then sign back in with email+password", async ({ page }) => {
   const email = await uiSignUp(page, "ui-out");
-  // app-shell.tsx (unchanged by this branch) sends people to "/" after signOut().
-  await page.getByRole("button", { name: /sign out/i }).first().click();
+  // app-shell.tsx sends people to "/" after signOut() (the avatar menu's "Sign out").
+  await page.getByTestId("user-menu").click();
+  await page.getByTestId("user-menu-sign-out").click();
   await page.waitForURL((u) => u.pathname === "/", { timeout: 30_000 });
   await expect(page.getByText("Continue with Google")).toHaveCount(0);
   // Signed out for real: the app area bounces to /sign-in.
@@ -96,11 +100,11 @@ test("sign out from the sidebar, then sign back in with email+password", async (
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByTestId("auth-google")).toHaveCount(0);
   await uiSignIn(page, email);
-  await page.waitForURL("**/create", { timeout: 30_000 });
-  await expect(page.getByTestId("nav-connect-google")).toHaveCount(0);
+  await page.waitForURL("**/home", { timeout: 30_000 });
+  await expect(page.locator('a[href="/connect-google"]')).toHaveCount(0);
 });
 
-test("?error=account_not_linked with Google off: plain 'Sign in', no linkSocial after the password, lands on /create", async ({ page, playwright }) => {
+test("?error=account_not_linked with Google off: plain 'Sign in', no linkSocial after the password, lands on /home", async ({ page, playwright }) => {
   const u = await signUp(playwright, "ui-nl");
   const hits = watchGoogle(page);
   await page.goto("/sign-in?error=account_not_linked");
@@ -110,7 +114,7 @@ test("?error=account_not_linked with Google off: plain 'Sign in', no linkSocial 
   await page.getByTestId("auth-email").fill(u.email);
   await page.getByTestId("auth-password").fill(PASSWORD);
   await page.getByTestId("auth-submit").click();
-  await page.waitForURL("**/create", { timeout: 30_000 });
+  await page.waitForURL("**/home", { timeout: 30_000 });
   expect(hits).toEqual([]);
 });
 

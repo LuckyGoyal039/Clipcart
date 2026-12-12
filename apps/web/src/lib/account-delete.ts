@@ -16,7 +16,7 @@ export const FRESH_SIGN_IN_MS = FRESH_SIGN_IN_MINUTES * 60_000;
 const CLOCK_SKEW_MS = 60_000;
 
 /** Where the dialog sends a Google-only user to sign in again (and where Google errors land, with ?error=). */
-export const REAUTH_RETURN_PATH = "/account?deleting=1";
+export const REAUTH_RETURN_PATH = "/profile?deleting=1";
 
 /** How this user proves it is them: their password, a fresh sign-in, or they must sign in again first. */
 export type DeleteCheck = "password" | "fresh-session" | "sign-in-again";

@@ -6,6 +6,7 @@ import { Button } from "@/components/ds/button/button";
 import { notify } from "@/components/ds/toast/toast";
 import { linkSocial, signIn } from "@/lib/auth-client";
 import { TOO_MANY_REQUESTS_MESSAGE } from "@/lib/oauth-errors";
+import { HOME_HREF } from "@/lib/ui-config/nav";
 
 /** Google's four-colour "G" (brand colours on purpose; readable on light and dark surfaces). */
 export function GoogleLogo({ className }: { className?: string }) {
@@ -82,7 +83,7 @@ export function GoogleSignInButton({ onError }: { onError?: (message: string) =>
   async function onClick() {
     if (!start()) return;
     const res = await signIn
-      .social({ provider: "google", callbackURL: "/create", errorCallbackURL: "/sign-in" })
+      .social({ provider: "google", callbackURL: HOME_HREF, errorCallbackURL: "/sign-in" })
       .catch((e: unknown) => ({ error: { message: String(e) } }));
     if (res.error) {
       stop();

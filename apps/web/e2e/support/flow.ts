@@ -10,7 +10,7 @@ export async function signUp(page: Page, email: string, password = "password123"
   await page.getByTestId("auth-email").fill(email);
   await page.getByTestId("auth-password").fill(password);
   await page.getByTestId("auth-submit").click();
-  await page.waitForURL("**/create", { timeout: 30_000 });
+  await page.waitForURL("**/home", { timeout: 30_000 });
 }
 
 export async function createCharacter(page: Page, name: string) {

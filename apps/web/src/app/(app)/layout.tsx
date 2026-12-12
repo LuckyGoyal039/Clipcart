@@ -4,7 +4,6 @@ import { AppShell } from "@/components/app-shell";
 import { VideoFeatureProvider } from "@/components/video/video-feature";
 import { getSession } from "@/server/auth";
 import { env } from "@/server/env";
-import { isGoogleEnabled } from "@/server/google-auth";
 
 /** Signed-in pages: never in search results (robots.txt also disallows them). */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -14,7 +13,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!session) redirect("/sign-in");
   const e = env();
   return (
-    <AppShell user={{ name: session.user.name, email: session.user.email }} googleEnabled={isGoogleEnabled(e)}>
+    // Google sign-in is offered on /profile now, not in the shell.
+    <AppShell user={{ name: session.user.name, email: session.user.email, image: session.user.image ?? null }}>
       {/* Only these booleans reach the browser: Animate / Make it talk are hidden and the forms explain it when off. */}
       <VideoFeatureProvider enabled={e.GENERATION_ENABLED && e.VIDEO_ENABLED} talking={e.TALKING_ENABLED}>
         {children}

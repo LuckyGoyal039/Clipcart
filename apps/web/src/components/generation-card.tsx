@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { Stepper } from "@/components/ds/stepper/stepper";
 import { notify } from "@/components/ds/toast/toast";
 import { ImageScoreBadge } from "@/components/score";
+import { WorkerJobNote } from "@/components/worker-job-note";
 import { fmtDuration, isActive, useElapsed, useGeneration } from "@/hooks/use-generation";
 import { api, toastError } from "@/lib/api";
 import { FACE_METHOD_LABEL, type Generation, type GenerationStage } from "@/lib/api-types";
@@ -114,6 +115,7 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
         orientation="vertical"
         className="grid grid-cols-2 gap-x-4 gap-y-2 @md:grid-cols-3"
       />
+      <WorkerJobNote active={gen.status === "queued" || gen.stage === "starting_gpu"} />
       <div className="flex items-center justify-between gap-3">
         <p className="text-caption text-muted">{hint}</p>
         {gen.status === "queued" && onCancel && (

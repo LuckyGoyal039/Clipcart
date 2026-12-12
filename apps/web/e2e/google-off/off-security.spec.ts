@@ -247,7 +247,7 @@ test.describe("P4 ?error= on the sign-in/sign-up pages (C4, 5b, §3 'never reads
     expect(await page.locator("a[href*='evil.example']").count()).toBe(0);
   });
 
-  test("P4 password sign-in from /sign-in?error=account_not_linked with hostile redirect params lands on on-site /create", async ({ page, playwright }) => {
+  test("P4 password sign-in from /sign-in?error=account_not_linked with hostile redirect params lands on on-site /home", async ({ page, playwright }) => {
     const { ctx, email } = await signedInContext(playwright);
     await ctx.dispose();
     await page.goto("/sign-in?error=account_not_linked&callbackURL=https%3A%2F%2Fevil.example&redirectTo=%2F%2Fevil.example&next=%2F%2Fevil.example");
@@ -257,7 +257,7 @@ test.describe("P4 ?error= on the sign-in/sign-up pages (C4, 5b, §3 'never reads
     await page.getByTestId("auth-email").fill(email);
     await page.getByTestId("auth-password").fill("password-h1-123");
     await page.getByTestId("auth-submit").click();
-    await page.waitForURL((u) => u.pathname === "/create", { timeout: 20_000 });
+    await page.waitForURL((u) => u.pathname === "/home", { timeout: 20_000 });
     expect(new URL(page.url()).origin).toBe(BASE);
   });
 });

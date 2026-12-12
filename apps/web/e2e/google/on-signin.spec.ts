@@ -25,14 +25,14 @@ test.afterAll(async () => {
 });
 
 test.describe("new and returning Google users", () => {
-  test("G1 new Google user from /sign-in lands on /create, signed in, verified, one google row with sub (plan §1.1, L1)", async ({ page }) => {
+  test("G1 new Google user from /sign-in lands on /home, signed in, verified, one google row with sub (plan §1.1, L1)", async ({ page }) => {
     const email = h3Email("new-");
     created.push(email);
     const sub = randomSub();
     await fakeGoogle(page, { mode: "allow", claims: { sub, email, email_verified: true, name: "H3 Google Person" } });
     await page.goto("/sign-in");
     await page.getByTestId("auth-google").click();
-    await page.waitForURL(/\/create$/);
+    await page.waitForURL(/\/home$/);
     await expect(page.getByTestId("user-name")).toHaveText("H3 Google Person");
     const [u] = await userRow(email);
     expect(u, "user row created").toBeTruthy();
@@ -43,13 +43,13 @@ test.describe("new and returning Google users", () => {
     expect(rows[0].access_token).not.toBe("h3-plain-access"); // encryptOAuthTokens (R7)
   });
 
-  test("G2 new Google user from /sign-up lands on /create (plan §1.1, §3 GoogleSignInButton callbackURL /create)", async ({ page }) => {
+  test("G2 new Google user from /sign-up lands on /home (plan §1.1, §3 GoogleSignInButton callbackURL /home)", async ({ page }) => {
     const email = h3Email("newup-");
     created.push(email);
     await fakeGoogle(page, { mode: "allow", claims: { sub: randomSub(), email, email_verified: true, name: "H3 Up" } });
     await page.goto("/sign-up");
     await page.getByTestId("auth-google").click();
-    await page.waitForURL(/\/create$/);
+    await page.waitForURL(/\/home$/);
     await expect(page.getByTestId("user-name")).toHaveText("H3 Up");
   });
 
@@ -63,7 +63,7 @@ test.describe("new and returning Google users", () => {
       await fakeGoogle(page, { mode: "allow", claims: { sub, email, email_verified: true, name: "H3 Returning" } });
       await page.goto("/sign-in");
       await page.getByTestId("auth-google").click();
-      await page.waitForURL(/\/create$/);
+      await page.waitForURL(/\/home$/);
       await ctx.close();
     }
     const users = await userRow(email);
@@ -78,7 +78,7 @@ test.describe("new and returning Google users", () => {
     await fakeGoogle(page, { mode: "allow", claims: { sub, email, email_verified: true, name: "H3 Tok" } });
     await page.goto("/sign-in");
     await page.getByTestId("auth-google").click();
-    await page.waitForURL(/\/create$/);
+    await page.waitForURL(/\/home$/);
     const entry = readTokenLog().find((e) => e.sub === sub);
     expect(entry, "token endpoint was called for this sign-in").toBeTruthy();
     expect(entry!.client_id).toBe(FAKE_ID);
@@ -154,7 +154,7 @@ test.describe("cancel and failures are always explained", () => {
     });
     await page.goto("/sign-in");
     await page.getByTestId("auth-google").click();
-    await page.waitForURL(/\/create$/);
+    await page.waitForURL(/\/home$/);
     await ctx.close();
     const fresh = await newCtx(browser);
     const p2 = await fresh.newPage();
@@ -248,7 +248,7 @@ test.describe("button behaviour", () => {
     await fakeGoogle(p, { mode: "allow", claims: { sub: randomSub(), email, email_verified: true, name: "G Only" } });
     await p.goto("/sign-in");
     await p.getByTestId("auth-google").click();
-    await p.waitForURL(/\/create$/);
+    await p.waitForURL(/\/home$/);
     await ctx.close();
     await page.goto("/sign-up");
     await page.getByTestId("auth-name").fill("Someone");
