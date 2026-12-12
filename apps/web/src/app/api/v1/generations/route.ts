@@ -45,6 +45,7 @@ export const GET = authed(async ({ req, user, requestId }) => {
         eq(generations.userId, user.id),
         q.characterId ? eq(generations.characterId, q.characterId) : undefined,
         q.status ? eq(generations.status, q.status) : undefined,
+        q.packId ? eq(generations.packId, q.packId) : undefined,
         olderThan(generations.createdAt, generations.id, cur),
       ),
     )

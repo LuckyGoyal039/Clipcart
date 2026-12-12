@@ -73,3 +73,9 @@ export function talkingReserveUsd(e: { TALKING_RESERVE_USD?: number; CLIPCART_TA
  */
 export const DITTO_TALKING_RESERVE_USD = 0.45;
 export const DEFAULT_TALKING_RESERVE_USD = 0.1;
+
+/**
+ * What one image of a photoshoot pack reserves under the budgets when the pack is queued (5 images at once): about an
+ * L4 minute per image with slack. A single Create image reserves nothing (it starts one job, like before packs).
+ */
+export const PACK_IMAGE_RESERVE_USD = 0.01;

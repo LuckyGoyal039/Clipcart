@@ -160,6 +160,8 @@ export type Generation = {
   stage: GenerationStage;
   progress: number;
   queuePosition: number | null;
+  /** Set when the generation is one scene of a photoshoot pack (POST /api/v1/packs). */
+  pack: { id: string; name: string } | null;
   images: GeneratedImage[];
   timings: { queueMs: number | null; coldStartMs: number | null; runMs: number | null; totalMs: number | null };
   gpuType: string | null;

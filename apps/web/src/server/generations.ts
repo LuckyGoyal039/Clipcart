@@ -96,6 +96,7 @@ export async function serializeGenerations(
         stage,
         progress: g.progress,
         queuePosition: opts.withQueuePosition ? await queuePosition(g) : null,
+        pack: g.packId ? { id: g.packId, name: g.packName ?? "Pack" } : null,
         images,
         timings: {
           queueMs: g.queueMs ?? (g.startedAt ? g.startedAt.getTime() - g.createdAt.getTime() : null),

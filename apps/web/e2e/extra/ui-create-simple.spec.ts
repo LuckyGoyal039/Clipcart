@@ -52,7 +52,7 @@ test("tabs: Image by default, ?tab= picks Video / Talking, clicking a tab update
   await page.goto("/create");
   const tabs = page.getByRole("tablist", { name: "What to make" });
   await expect(tabs).toBeVisible({ timeout: PAGE_LOAD });
-  await expect(tabs.getByRole("tab")).toHaveText(["Image", "Video", "Talking"]);
+  await expect(tabs.getByRole("tab")).toHaveText(["Image", "Video", "Talking", "Photoshoot pack"]);
   await expect(page.getByTestId("create-tab-image")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("composer")).toBeVisible();
 
