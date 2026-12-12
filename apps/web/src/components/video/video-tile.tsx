@@ -9,7 +9,7 @@ import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import type { Video } from "@/lib/video-types";
 
 export type VideoTileProps = {
-  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName" | "kind">>;
+  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName" | "kind" | "shareUrl">>;
   href?: string;
   className?: string;
   style?: CSSProperties;
