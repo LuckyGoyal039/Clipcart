@@ -85,6 +85,13 @@
       "when": 1796870000000,
       "tag": "0012_talking_3min",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796910000000,
+      "tag": "0016_face_compare",
+      "breakpoints": true
     }
   ]
 }

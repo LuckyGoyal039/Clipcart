@@ -136,3 +136,35 @@ export const expireAnalyzeParams = (characterId: string) => [
   QUEUE_TIMEOUT_RESULT,
   QUEUE_TIMEOUT_CODE,
 ];
+
+// ---------------------------------------------------------------- Face match game
+// The same 30-minute rule for face_compare jobs (the Modal sweep has it too: queue_sql.FAIL_OVERDUE_ANALYZE_SQL covers
+// the analyze pool's types). The web applies it on every face compare read and create, so a round never says
+// "comparing" forever and the one-at-a-time cap frees itself.
+export const FACE_COMPARE_QUEUE_TIMEOUT_MESSAGE = "No worker picked this up within 30 minutes. Try again.";
+
+/** $1 = user id, $2 = last_error, $3 = result json, $4 = error code. Returns the failed face compare ids. */
+export const EXPIRE_OVERDUE_FACE_COMPARES_SQL = `
+with overdue as (
+  select j.id from jobs j
+   where j.status = 'waiting' and j.type = 'face_compare'
+     and j.run_after < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
+     and j.id in (select f.id from face_compares f where f.user_id = $1 and f.status in ('waiting', 'running'))
+   for update of j skip locked
+), failed as (
+  update jobs j set status = 'failed', finished_at = now(), locked_at = null, locked_by = null,
+         last_error = $2, result = $3::text::jsonb, updated_at = now()
+    from overdue o
+   where j.id = o.id
+  returning j.id
+)
+update face_compares set status = 'failed', error = $4, finished_at = now()
+ where user_id = $1 and status in ('waiting', 'running') and id in (select id from failed)
+returning id`;
+
+export const expireFaceCompareParams = (userId: string) => [
+  userId,
+  `${QUEUE_TIMEOUT_CODE}/${QUEUE_TIMEOUT_REASON}: ${FACE_COMPARE_QUEUE_TIMEOUT_MESSAGE}`,
+  QUEUE_TIMEOUT_RESULT,
+  QUEUE_TIMEOUT_CODE,
+];

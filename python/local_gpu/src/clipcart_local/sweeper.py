@@ -8,7 +8,8 @@ Steps (each in its own try, with its own short-lived DB connection, so one failu
 - pending_uploads  photo rows still `pending_upload` after a day: delete the object, then the row
 - heartbeats       worker_heartbeats rows not seen for 7 days
 - orphans          stored files under u/ whose row (or whole user) is gone (see `sweep_orphans`); knows the
-                   photo, generation and video (vid/) key layouts
+                   photo, generation and video (vid/) key layouts. Face match photos (fm/) are temporary: any
+                   older than 1 h is deleted in every mode (the worker deletes them after scoring; this is the backstop)
 
 CLI: `clipcart-local-sweep [all|jobs|uploads|orphans]`. It is a DRY RUN unless `--apply` (DB steps run in a
 transaction that is rolled back; nothing is deleted from storage). Orphan files are deleted only with
@@ -64,7 +65,11 @@ KEY_OWNERS: list[tuple[re.Pattern[str], str]] = [
     # A generation with no character (plain text-to-image): no `char` part, its row has character_id NULL.
     (re.compile(rf"^u/(?P<user>{UID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/vid/(?P<video>{ID})/(video\.mp4|poster(-thumb)?\.webp)$"), "video"),
+    # The Face match game's two uploads (apps/web/src/server/storage.ts keys.faceMatch): temporary, never looked up.
+    (re.compile(rf"^u/(?P<user>{UID})/fm/(?P<compare>{ID})/[ab]\.(jpg|png|webp)$"), "face_match"),
 ]
+# Face match photos live at most this long: the worker deletes them after scoring, the orphan pass after this.
+FACE_MATCH_TTL = timedelta(hours=1)
 
 ORPHAN_GRACE = timedelta(hours=24)
 ORPHAN_MAX_LIST = 20_000
@@ -238,6 +243,7 @@ class OrphanReport:
     orphan: int = 0
     deleted: int = 0
     delete_errors: int = 0
+    face_match_expired: int = 0  # fm/ files older than FACE_MATCH_TTL (deleted in every mode, outside the breaker)
     breaker: str | None = None
     truncated: bool = False
     samples: dict[str, list[str]] = field(default_factory=dict)
@@ -246,7 +252,8 @@ class OrphanReport:
         return {
             "listed": self.listed, "unknown": self.unknown, "young": self.young, "alive": self.alive,
             "userGone": self.user_gone, "orphan": self.orphan, "deleted": self.deleted,
-            "deleteErrors": self.delete_errors, "breaker": self.breaker, "truncated": self.truncated,
+            "deleteErrors": self.delete_errors, "faceMatchExpired": self.face_match_expired,
+            "breaker": self.breaker, "truncated": self.truncated,
             "samples": self.samples,
         }
 
@@ -280,6 +287,7 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     rep = OrphanReport()
     now = now or datetime.now(timezone.utc)
     parsed: list[tuple[str, str, dict[str, str]]] = []
+    expired: list[str] = []  # face match uploads past FACE_MATCH_TTL
     for obj in storage.list_prefix(prefix, max_list):
         rep.listed += 1
         key = obj["key"]
@@ -290,11 +298,28 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
             if len(unknown) < SAMPLE_KEYS:
                 unknown.append(key)
             continue
-        if now - _as_utc(obj["last_modified"]) < ORPHAN_GRACE:
+        age = now - _as_utc(obj["last_modified"])
+        if p[0] == "face_match":  # temporary uploads: kept for an hour, then deleted whatever the database says
+            if age < FACE_MATCH_TTL:
+                rep.young += 1
+            else:
+                rep.face_match_expired += 1
+                expired.append(key)
+            continue
+        if age < ORPHAN_GRACE:
             rep.young += 1
             continue
         parsed.append((key, p[0], p[1]))
     rep.truncated = rep.listed >= max_list
+    if delete:
+        # Before the breaker: these never depend on a row lookup, so a wrong database cannot make them look dead.
+        for key in expired[:max_delete]:
+            try:
+                storage.delete(key)
+                rep.deleted += 1
+            except Exception as exc:  # noqa: BLE001 - retried on the next pass
+                rep.delete_errors += 1
+                log.warning("orphan_delete_failed", error=type(exc).__name__)
 
     users = sorted({parts["user"] for _, _, parts in parsed})
     photo_ids = sorted({parts["photo"] for _, kind, parts in parsed if kind == "photo"})

@@ -26,15 +26,22 @@ from clipcart_local.db import LostLock
 from clipcart_worker.cloud import costs
 from clipcart_worker.cloud.constants import GPU_POOL, PIPELINE, Pool
 from clipcart_worker.cloud.logs import emit
-from clipcart_worker.cloud.queue_sql import QueueOps, character_id_of, generation_id_of, video_id_of
+from clipcart_worker.cloud.queue_sql import (
+    QueueOps,
+    character_id_of,
+    face_compare_id_of,
+    generation_id_of,
+    video_id_of,
+)
 
-# The user is the owner of the generation (generate), the character (analyze_photos) or the video (generate_video,
-# generate_talking).
+# The user is the owner of the generation (generate), the character (analyze_photos), the video (generate_video,
+# generate_talking) or the face compare (face_compare).
 INSERT_USAGE_SQL = """
 INSERT INTO usage_events (user_id, job_id, kind, gpu_type, gpu_seconds, cost_usd)
 VALUES (coalesce((SELECT user_id FROM generations WHERE id = %(gid)s::uuid),
                  (SELECT user_id FROM characters WHERE id = %(cid)s::uuid),
-                 (SELECT user_id FROM videos WHERE id = %(vid)s::uuid)),
+                 (SELECT user_id FROM videos WHERE id = %(vid)s::uuid),
+                 (SELECT user_id FROM face_compares WHERE id = %(fid)s::uuid)),
         %(job)s, %(kind)s, %(gpu)s, %(secs)s, %(cost)s)
 """
 
@@ -99,6 +106,19 @@ class CloudRepo(QueueOps):
                 return outer._finish(job, lambda: PhotoRepo.finalize(self, job, *args, **kwargs), lambda _r: False)
 
         return _LedgerPhotoRepo(self.conn, self.worker_id)
+
+    def face_repo(self) -> Any:
+        """The face_compare handler's FaceCompareRepo on this connection; its finish (the job's "done") charges the
+        attempt in the same transaction, like finish_success does for a generate job."""
+        from clipcart_local.face_compare import FaceCompareRepo
+
+        outer = self
+
+        class _LedgerFaceRepo(FaceCompareRepo):
+            def finish(self, job: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+                return outer._finish(job, lambda: FaceCompareRepo.finish(self, job, *args, **kwargs), lambda _r: True)
+
+        return _LedgerFaceRepo(self.conn, self.worker_id)
 
     def video_repo(self) -> Any:
         """The video handler's VideoRepo on this connection; its finishes charge the attempt (and any remote GPU
@@ -182,7 +202,7 @@ class CloudRepo(QueueOps):
             self.conn.execute(
                 INSERT_USAGE_SQL,
                 {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
-                 "job": job["id"], "kind": kind, "gpu": costs.remote_label(spec),
+                 "fid": face_compare_id_of(payload), "job": job["id"], "kind": kind, "gpu": costs.remote_label(spec),
                  "secs": costs.seconds_3dp(rsecs), "cost": costs.remote_cost_of(rsecs, spec)},
             )
 
@@ -199,7 +219,7 @@ class CloudRepo(QueueOps):
         self.conn.execute(
             INSERT_USAGE_SQL,
             {"gid": generation_id_of(payload), "cid": character_id_of(payload), "vid": video_id_of(payload),
-             "job": job["id"], "kind": self.pool.ledger_kind_of(job.get("type")), "gpu": self.pool.label,
+             "fid": face_compare_id_of(payload), "job": job["id"], "kind": self.pool.ledger_kind_of(job.get("type")), "gpu": self.pool.label,
              "secs": costs.seconds_3dp(secs),
              "cost": costs.cost_of(secs, self.pool)},
         )

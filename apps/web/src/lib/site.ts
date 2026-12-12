@@ -63,7 +63,18 @@ export function demoEmbedUrl(shareUrl: string): string | null {
 }
 
 /** Signed-in areas and machine endpoints: kept out of search results. */
-export const PRIVATE_PREFIXES = ["/api/", "/account", "/characters", "/connect-google", "/create", "/gallery", "/generations", "/oauth-error", "/videos"];
+export const PRIVATE_PREFIXES = [
+  "/api/",
+  "/account",
+  "/characters",
+  "/connect-google",
+  "/create",
+  "/face-match",
+  "/gallery",
+  "/generations",
+  "/oauth-error",
+  "/videos",
+];
 
 /**
  * The public origin (absolute links in the sitemap and share cards). BETTER_AUTH_URL is that origin

@@ -29,7 +29,7 @@ const REWAKE_PRECHECK_MS = 50_000;
 const PHOTO_REWAKE_MS = 60_000;
 
 export type WakeReason = "created" | "rewake";
-export type WakeKind = "generation" | "photos" | "video" | "lora";
+export type WakeKind = "generation" | "photos" | "video" | "lora" | "face_compare";
 
 export function workerMode(): "local" | "modal" {
   return env().WORKER_MODE;
