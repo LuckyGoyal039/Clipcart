@@ -4,8 +4,8 @@ import { signUp } from "./support/flow";
 import { toggleThemeFromMenu } from "./support/shell";
 
 // Page background (--bg) in each theme.
-const LIGHT_BG = "rgb(250, 250, 247)";
-const DARK_BG = "rgb(10, 10, 10)";
+const LIGHT_BG = "rgb(242, 242, 238)";
+const DARK_BG = "rgb(20, 20, 22)";
 
 const html = (page: Page) => page.locator("html");
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
