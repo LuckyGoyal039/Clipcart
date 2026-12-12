@@ -7,7 +7,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Generation } from "../../src/lib/api-types";
 import { deleteTestUsers } from "../support/cleanup";
-import { settleAnalysis } from "../support/fake-analyzer";
+import { FakeAnalyzer, type Outcome } from "../support/fake-analyzer";
 import { FIXTURE } from "../support/flow";
 import { seedGeneration } from "../support/seed";
 import { PAGE_LOAD, YESTERDAY, card, newUser, themedContext } from "./ui-support";
@@ -32,6 +32,16 @@ test.beforeAll(async ({ browser, baseURL }) => {
 test.afterAll(async () => {
   await deleteTestUsers([U?.email, N?.email].filter(Boolean) as string[]);
 });
+
+/** The face check of the hidden "One photo" character, by the fake analyzer (no page of that character is open). */
+async function settle(characterId: string, decide: () => Outcome = () => ({ status: "accepted" })) {
+  const fake = new FakeAnalyzer();
+  try {
+    await fake.release(await fake.claim(characterId), decide);
+  } finally {
+    await fake.close();
+  }
+}
 
 const postedGeneration = (page: Page) =>
   page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/generations" && r.request().method() === "POST", { timeout: PAGE_LOAD });
@@ -136,7 +146,7 @@ test("One photo: the photo becomes a character behind the scenes, is checked, th
   expect(charRes.status()).toBe(201);
   const charId = (await charRes.json()).id as string;
   await expect(page.getByTestId("quick-photo-status")).toHaveText("Checking the photo…", { timeout: PAGE_LOAD });
-  await settleAnalysis(page, charId);
+  await settle(charId);
 
   const res = await generated;
   expect(res.status()).toBe(202);
@@ -167,7 +177,7 @@ test("One photo: a photo under 256 px is refused in plain words and nothing is g
   const created = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/characters" && r.request().method() === "POST");
   await page.getByTestId("generate-button").click();
   const charId = (await (await created).json()).id as string;
-  await settleAnalysis(page, charId, () => ({ status: "rejected", reason: "too_small" }));
+  await settle(charId, () => ({ status: "rejected", reason: "too_small" }));
 
   const problem = page.getByTestId("quick-photo-problem");
   await expect(problem).toContainText("Photo too small (at least 256 × 256 px)", { timeout: PAGE_LOAD });
