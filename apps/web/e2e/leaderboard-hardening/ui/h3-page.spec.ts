@@ -286,7 +286,7 @@ test("light is the default (OS dark ignored); dark via the toggle persists acros
   await expect(toggle).toHaveAccessibleName("Switch to light theme");
   await page.reload();
   expect(await isDark(page)).toBe(true);
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(8, 8, 11)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(10, 10, 10)");
 });
 
 for (const theme of ["light", "dark"] as const) {
