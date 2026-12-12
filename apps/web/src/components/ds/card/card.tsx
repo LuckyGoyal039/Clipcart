@@ -33,7 +33,9 @@ export type CardProps = ComponentProps<"div"> &
 
 export function Card({ variant, padding, interactive, asChild, className, testId, ...rest }: CardProps) {
   const Comp = asChild ? Slot.Root : "div";
-  return <Comp className={cn(cardVariants({ variant, padding, interactive }), className)} {...testIdAttr(testId)} {...rest} />;
+  // asChild usually wraps a <Link> (an inline <a>): without `block` its border and radius wrap each line of text
+  // instead of the box (the broken Home "Use cases" cards). A caller's `flex`/`grid` still wins through cn().
+  return <Comp className={cn(cardVariants({ variant, padding, interactive }), asChild && "block", className)} {...testIdAttr(testId)} {...rest} />;
 }
 
 /** Title row with optional actions on the right. */

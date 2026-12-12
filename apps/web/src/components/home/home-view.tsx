@@ -53,14 +53,14 @@ function UseCaseCard({ u }: { u: UseCase }) {
   );
   if (u.ready)
     return (
-      <Card asChild padding="sm" interactive>
+      <Card asChild padding="sm" interactive className="h-full">
         <Link href={u.href} data-testid={u.testId} data-ready="true">
           {body}
         </Link>
       </Card>
     );
   return (
-    <Card padding="sm" variant="dashed" aria-disabled="true" data-ready="false" testId={u.testId} className="cursor-not-allowed opacity-75">
+    <Card padding="sm" variant="dashed" aria-disabled="true" data-ready="false" testId={u.testId} className="h-full cursor-not-allowed opacity-75">
       {body}
     </Card>
   );
