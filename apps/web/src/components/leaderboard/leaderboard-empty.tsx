@@ -11,10 +11,10 @@ export function LeaderboardEmpty() {
       <EmptyState
         icon={FlaskConical}
         title="No published run yet"
-        body="The full comparison is not on this site yet. How it works has the first test numbers and explains how the face lock is measured."
+        body="The full comparison is not on this site yet. The system design page has the first test numbers and explains how the face lock is measured."
         action={
           <LinkButton href="/how-it-works" variant="secondary" trailingIcon={ArrowRight} testId="leaderboard-empty-how-link">
-            See how it works
+            See the system design
           </LinkButton>
         }
       />

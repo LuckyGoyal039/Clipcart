@@ -72,7 +72,7 @@ test("generation: share, copy, open the link signed out, see the Shared chip, st
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
   await expect(s.page.getByRole("link", { name: "Make your own" })).toHaveAttribute("href", "/sign-up");
-  await expect(s.page.getByRole("link", { name: "How it works" })).toHaveAttribute("href", "/how-it-works");
+  await expect(s.page.getByTestId("share-how-it-works")).toHaveCount(0);
   const html = await s.page.content();
   for (const secret of [u.email, u.userId, generationId]) expect(html).not.toContain(secret);
   expect(await s.page.locator('meta[property="og:image"]').getAttribute("content")).toContain(`${new URL(link).pathname}/og`);

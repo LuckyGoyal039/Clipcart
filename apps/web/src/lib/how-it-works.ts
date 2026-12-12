@@ -6,12 +6,13 @@ import { Cloud, Cpu, Database, HardDrive, Monitor } from "lucide-react";
 import type { FlowStep } from "@/components/ds/flow-diagram/flow-diagram";
 
 export const HOW_IT_WORKS_PATH = "/how-it-works";
-export const HOW_IT_WORKS_LABEL = "How it works";
+export const HOW_IT_WORKS_LABEL = "System design";
 
+/** The page is written for engineers and hiring managers, not for people using the app. */
 export const PITCH = {
-  eyebrow: "How it works",
-  title: "One face, every scene, measured",
-  body: "ClipCart makes AI images, short videos and talking clips that keep one person's face. Every image gets a face-match score, and a public test checks the face lock against plain prompting on the same people, prompts and seeds.",
+  eyebrow: "System design",
+  title: "How ClipCart is built",
+  body: "ClipCart is an AI image and video app that keeps one person's face in every scene. I built it end to end on my own: web app, API, job queue, GPU workers, evaluation, CI and releases. This page covers the architecture, how jobs stay reliable and cheap, and how it ships.",
 };
 
 export type HeadlineNumber = { id: string; label: string; value: string; hint: string; source: string };
@@ -192,9 +193,77 @@ export const DECISIONS: Decision[] = [
   },
 ];
 
-export const FOOTER_CTA = {
-  title: "See it for yourself",
-  body: "Make a free account and create your first character, or read the code.",
-  tryIt: { label: "Try it", href: "/sign-up" },
+/** What keeps a job correct when clicks repeat, workers crash or storage fails (all in the code: queue, sweeper, budgets). */
+export const RELIABILITY: Decision[] = [
+  {
+    id: "idempotency",
+    title: "Idempotent create calls",
+    body: "Create requests carry an Idempotency-Key. A double click or a network retry returns the same job instead of making and billing a second one.",
+  },
+  {
+    id: "claim",
+    title: "Claim, lock, retry",
+    body: "A worker claims a job with FOR UPDATE SKIP LOCKED and records itself as the owner. Short failures (a storage hiccup, a cold GPU) are retried; a final failure shows the user a clear error code.",
+  },
+  {
+    id: "sweeper",
+    title: "A sweeper cleans up",
+    body: "A Modal cron runs every 30 minutes: it fails jobs whose worker died, removes guest accounts not signed up within 24 hours, and a daily pass deletes files whose database row is gone.",
+  },
+  {
+    id: "budget",
+    title: "Reserve the cost before queueing",
+    body: "A job's worst-case cost is reserved against the daily and monthly budget before it is queued. A usage ledger records the real GPU seconds and dollars of every job.",
+  },
+  {
+    id: "storage",
+    title: "Private by default",
+    body: "The browser uploads straight to a private bucket with short-lived signed links, and every image or video is served the same way. Public share links are opt-in tokens that can be revoked.",
+  },
+  {
+    id: "abuse",
+    title: "Limits for strangers",
+    body: "Guests get one free image, capped per IP per day and site-wide per day. Signed-in users have per-user queue and daily limits; every write route is closed to guests unless it opts in.",
+  },
+];
+
+/** How a change reaches production (.github/workflows/ci.yml, e2e.yml, release.yml). */
+export const SHIPPING: Decision[] = [
+  {
+    id: "ci",
+    title: "Every pull request",
+    body: "Lint, typecheck and a production build; a Storybook build; 2,300+ Python tests; a migration guard; and Playwright end-to-end tests in 4 shards against a throwaway Postgres and MinIO.",
+  },
+  {
+    id: "release",
+    title: "Release pipeline",
+    body: "Merging to main builds a staged deployment, runs the database migrations on production, then promotes the build and smoke-tests the live site. The old code keeps serving until the new one is ready.",
+  },
+  {
+    id: "rollback",
+    title: "Rolling back",
+    body: "The site rolls back in one click on Vercel; migrations only add, so old code still works on the new schema. One command pauses every GPU worker (a kill switch checked before each job).",
+  },
+];
+
+export const STACK = [
+  "Next.js 16 + TypeScript",
+  "Better Auth",
+  "Drizzle ORM",
+  "Postgres (Neon)",
+  "Python 3.11 workers",
+  "Modal (L4, A10 GPUs, CPU)",
+  "Backblaze B2 (S3 API)",
+  "Vercel",
+  "GitHub Actions",
+  "Playwright",
+  "Storybook",
+];
+
+export const CONTACT = {
+  title: "Get in touch",
+  body: "I'm looking for a software engineering role. Happy to walk through any part of this system.",
   repoLabel: "Code on GitHub",
+  emailLabel: "Email me",
+  linkedinLabel: "LinkedIn",
 };

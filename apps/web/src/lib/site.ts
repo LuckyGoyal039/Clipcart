@@ -27,6 +27,13 @@ export const PUBLIC_PAGES = [
 /** The public source code (GitHub). */
 export const REPO_URL = "https://github.com/LuckyGoyal039/Clipcart";
 
+/** Who built ClipCart, for the /how-it-works (system design) page. LinkedIn: empty = the button is hidden. */
+export const AUTHOR = {
+  name: "Lucky Goyal",
+  email: "luckygoyalconnect@gmail.com",
+  linkedinUrl: "" as string,
+};
+
 /**
  * The 2-minute demo recording: a YouTube or Loom share link. Empty = the landing page hides the
  * "Watch the 2-minute demo" section. Paste the share URL here once the video exists.

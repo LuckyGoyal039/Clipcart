@@ -3,7 +3,7 @@ import { isDark, noHorizontalScroll } from "./leaderboard/shots";
 import { deleteTestUsers, testEmail } from "./support/cleanup";
 import { signUp } from "./support/flow";
 
-// The public "How it works" page and the landing page that links to it. No worker needed.
+// The public system design page (/how-it-works, for recruiters) and the landing page that links to it. No worker needed.
 
 const email = testEmail("how-");
 
@@ -15,9 +15,12 @@ const SECTIONS = [
   "The numbers",
   "Where a request goes",
   "What each feature uses",
-  "How we prove the face stays the same",
   "Engineering decisions",
-  "See it for yourself",
+  "Keeping jobs correct and cheap",
+  "How we prove the face stays the same",
+  "How a change ships",
+  "Stack",
+  "Get in touch",
 ];
 
 const STEPS = ["Browser", "Next.js on Vercel", "Postgres jobs queue (Neon)", "Modal workers", "Object storage (Backblaze B2, S3-compatible)"];
@@ -28,7 +31,10 @@ test("/how-it-works: every section renders signed out, with the repo's numbers a
   const res = await page.goto("/how-it-works");
   expect(res?.status()).toBe(200);
   await expect(page).toHaveURL(/\/how-it-works$/);
-  await expect(page.getByRole("heading", { level: 1, name: "One face, every scene, measured" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How ClipCart is built" })).toBeVisible();
+  await expect(page.getByTestId("how-author")).toContainText("Lucky Goyal");
+  for (const where of ["top", "end"]) await expect(page.getByTestId(`how-email-${where}`)).toHaveAttribute("href", "mailto:luckygoyalconnect@gmail.com");
+  await expect(page.getByTestId("how-repo-link-top")).toHaveAttribute("href", "https://github.com/LuckyGoyal039/Clipcart");
   // .first(): the features table also sits in a scroll region named by its caption.
   for (const name of SECTIONS) await expect(page.getByRole("region", { name }).first(), name).toBeVisible();
 
@@ -46,7 +52,7 @@ test("/how-it-works: every section renders signed out, with the repo's numbers a
   await expect(page.getByRole("region", { name: "How we prove the face stays the same" }).getByRole("listitem")).toHaveCount(5);
   await expect(page.getByRole("region", { name: "Engineering decisions" })).toContainText("SKIP LOCKED");
 
-  await expect(page.getByTestId("how-try-link")).toHaveAttribute("href", "/sign-up");
+  await expect(page.getByTestId("how-try-link")).toHaveCount(0);
   const repo = page.getByTestId("how-repo-link");
   await expect(repo).toHaveAttribute("href", "https://github.com/LuckyGoyal039/Clipcart");
   await expect(repo).toHaveAttribute("target", "_blank");
@@ -85,14 +91,14 @@ test("/how-it-works: light by default, readable in dark", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Where a request goes" })).toBeVisible();
 });
 
-test("landing (signed out): Start creating, How it works in the header and hero, no demo section while the URL is empty", async ({ page }) => {
+test("landing (signed out): Start creating, System design in the header and hero, no demo section while the URL is empty", async ({ page }) => {
   await page.goto("/");
   const start = page.getByTestId("landing-start");
   await expect(start).toHaveText("Start creating");
   await expect(start).toHaveAttribute("href", "/sign-up");
   await expect(page.getByRole("link", { name: "Open studio" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /methods compare/ })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "How it works" })).toHaveAttribute("href", "/how-it-works");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "System design" })).toHaveAttribute("href", "/how-it-works");
   await expect(page.getByTestId("landing-demo")).toHaveCount(0);
   await page.getByTestId("landing-how-link").click();
   await expect(page).toHaveURL(/\/how-it-works$/);

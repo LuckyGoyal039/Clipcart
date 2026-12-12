@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Sparkles } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -119,9 +119,6 @@ export default async function SharePage({ params }: Props) {
               <div className="flex flex-wrap gap-2">
                 <LinkButton href="/sign-up" size="md" trailingIcon={ArrowRight} testId="share-make-your-own">
                   Make your own
-                </LinkButton>
-                <LinkButton href="/how-it-works" size="md" variant="secondary" leadingIcon={BookOpen} testId="share-how-it-works">
-                  How it works
                 </LinkButton>
               </div>
             </Card>

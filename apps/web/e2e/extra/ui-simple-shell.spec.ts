@@ -1,5 +1,5 @@
 /**
- * The simpler signed-in app: sidebar (Home, Create, Characters, Gallery, How it works), the avatar menu (Profile,
+ * The simpler signed-in app: sidebar (Home, Create, Characters, Gallery), the avatar menu (Profile,
  * Theme, Sign out), /profile (was /account: name, profile photo from your own character photos, Danger zone) and
  * /home (three make cards, "Coming soon" use cases from lib/ui-config/home.ts, your characters, recent work).
  */
@@ -36,14 +36,14 @@ test("sign-in lands on /home, and a signed-in visit to /sign-in goes there too",
   await ctx.close();
 });
 
-test("sidebar: Home, Create, Characters, Gallery, then How it works; no Account, no Leaderboard, no GPU badge", async ({ browser, baseURL }) => {
+test("sidebar: Home, Create, Characters, Gallery; no How it works, no Account, no Leaderboard, no GPU badge", async ({ browser, baseURL }) => {
   const ctx = await browser.newContext({ baseURL, storageState: fresh.state });
   const page = await ctx.newPage();
   await page.goto("/home");
   const nav = page.getByRole("navigation", { name: "Main" }).first();
-  await expect(nav.getByRole("link")).toHaveText(["Home", "Create", "Characters", "Gallery", "How it works"], { timeout: PAGE_LOAD });
+  await expect(nav.getByRole("link")).toHaveText(["Home", "Create", "Characters", "Gallery"], { timeout: PAGE_LOAD });
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("nav-how-it-works")).toHaveAttribute("href", "/how-it-works");
+  await expect(page.getByTestId("nav-how-it-works")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Account" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Leaderboard" })).toHaveCount(0);
   await expect(page.getByTestId("worker-status")).toHaveCount(0);
@@ -63,7 +63,7 @@ test("phone (390 px): the drawer has the same links, the top bar has the avatar 
   expect(overflow).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Open menu" }).click();
   const drawer = page.getByRole("dialog", { name: "Menu" });
-  await expect(drawer.getByRole("link")).toHaveText(["Home", "Create", "Characters", "Gallery", "How it works"]);
+  await expect(drawer.getByRole("link")).toHaveText(["Home", "Create", "Characters", "Gallery"]);
   await page.keyboard.press("Escape");
   await page.getByTestId("user-menu-mobile").click();
   await page.getByTestId("user-menu-profile").click();

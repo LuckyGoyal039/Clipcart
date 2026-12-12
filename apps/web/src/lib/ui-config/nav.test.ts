@@ -53,14 +53,14 @@ describe("activeNavId", () => {
 });
 
 describe("the simple app nav", () => {
-  it("is Home, Create, Characters, Gallery, then How it works; no Account or Leaderboard", () => {
+  it("is Home, Create, Characters, Gallery; no How it works, Account or Leaderboard", () => {
     expect(APP_NAV.primary.map((i) => [i.label, i.href])).toEqual([
       ["Home", "/home"],
       ["Create", "/create"],
       ["Characters", "/characters"],
       ["Gallery", "/gallery"],
     ]);
-    expect(APP_NAV.secondary?.map((i) => [i.label, i.href])).toEqual([["How it works", "/how-it-works"]]);
+    expect(APP_NAV.secondary ?? []).toEqual([]);
     expect(activeNavId(APP_NAV, "/home")).toBe("home");
     expect(activeNavId(APP_NAV, "/leaderboard")).toBeNull();
     expect(activeNavId(APP_NAV, "/profile")).toBeNull();

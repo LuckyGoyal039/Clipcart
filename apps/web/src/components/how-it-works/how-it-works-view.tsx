@@ -1,11 +1,24 @@
-import { ArrowRight, CodeXml, Rocket } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, CodeXml, Mail } from "lucide-react";
 import type { ReactNode } from "react";
+import { Badge } from "@/components/ds/badge/badge";
 import { Card } from "@/components/ds/card/card";
 import { FlowDiagram } from "@/components/ds/flow-diagram/flow-diagram";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { Stat } from "@/components/ds/stat/stat";
-import { ARCHITECTURE, DECISIONS, FACE_PROOF, FEATURES, FOOTER_CTA, HEADLINE_NUMBERS, NUMBERS_NOTE } from "@/lib/how-it-works";
-import { REPO_URL } from "@/lib/site";
+import {
+  ARCHITECTURE,
+  CONTACT,
+  DECISIONS,
+  FACE_PROOF,
+  FEATURES,
+  HEADLINE_NUMBERS,
+  NUMBERS_NOTE,
+  RELIABILITY,
+  SHIPPING,
+  STACK,
+  type Decision,
+} from "@/lib/how-it-works";
+import { AUTHOR, REPO_URL } from "@/lib/site";
 import { FeatureTable } from "./feature-table";
 
 /** One titled block of the page: a <section> named by its <h2> (a landmark region). */
@@ -23,7 +36,41 @@ function Block({ id, title, description, children }: { id: string; title: string
   );
 }
 
-/** The /how-it-works sections, top to bottom. All text comes from lib/how-it-works.ts. */
+/** GitHub, email and (when set) LinkedIn. `where` keeps the test ids apart (header strip vs closing card). */
+export function ContactLinks({ where, size = "md" }: { where: "top" | "end"; size?: "md" | "lg" }) {
+  return (
+    <div className="flex flex-wrap gap-2.5">
+      <LinkButton href={REPO_URL} external size={size} leadingIcon={CodeXml} testId={where === "end" ? "how-repo-link" : "how-repo-link-top"}>
+        {CONTACT.repoLabel}
+      </LinkButton>
+      <LinkButton href={`mailto:${AUTHOR.email}`} variant="secondary" size={size} leadingIcon={Mail} testId={`how-email-${where}`}>
+        {CONTACT.emailLabel}
+      </LinkButton>
+      {AUTHOR.linkedinUrl && (
+        <LinkButton href={AUTHOR.linkedinUrl} external variant="secondary" size={size} leadingIcon={BriefcaseBusiness} testId={`how-linkedin-${where}`}>
+          {CONTACT.linkedinLabel}
+        </LinkButton>
+      )}
+    </div>
+  );
+}
+
+function CardGrid({ items }: { items: Decision[] }) {
+  return (
+    <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+      {items.map((d) => (
+        <li key={d.id}>
+          <Card className="h-full" padding="md">
+            <h3 className="text-h3">{d.title}</h3>
+            <p className="mt-1 text-body text-muted">{d.body}</p>
+          </Card>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The /how-it-works (system design) sections, top to bottom. All text comes from lib/how-it-works.ts. */
 export function HowItWorksView() {
   return (
     <div className="space-y-section">
@@ -42,6 +89,14 @@ export function HowItWorksView() {
 
       <Block id="features" title="What each feature uses">
         <FeatureTable rows={FEATURES} caption="What each feature uses" />
+      </Block>
+
+      <Block id="decisions" title="Engineering decisions">
+        <CardGrid items={DECISIONS} />
+      </Block>
+
+      <Block id="reliability" title="Keeping jobs correct and cheap">
+        <CardGrid items={RELIABILITY} />
       </Block>
 
       <Block id="proof" title={FACE_PROOF.title}>
@@ -63,35 +118,34 @@ export function HowItWorksView() {
         </LinkButton>
       </Block>
 
-      <Block id="decisions" title="Engineering decisions">
-        <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {DECISIONS.map((d) => (
-            <li key={d.id}>
-              <Card className="h-full" padding="md">
-                <h3 className="text-h3">{d.title}</h3>
-                <p className="mt-1 text-body text-muted">{d.body}</p>
-              </Card>
+      <Block id="shipping" title="How a change ships">
+        <CardGrid items={SHIPPING} />
+      </Block>
+
+      <Block id="stack" title="Stack">
+        <ul className="flex flex-wrap gap-2" aria-label="Technologies">
+          {STACK.map((t) => (
+            <li key={t}>
+              <Badge size="md">{t}</Badge>
             </li>
           ))}
         </ul>
       </Block>
 
-      <section id="try" aria-labelledby="try-title" data-testid="how-try">
+      <section id="contact" aria-labelledby="contact-title" data-testid="how-contact">
         <Card variant="raised" padding="lg" className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="space-y-1.5">
-            <h2 id="try-title" className="text-h2">
-              {FOOTER_CTA.title}
+            <h2 id="contact-title" className="text-h2">
+              {CONTACT.title}
             </h2>
-            <p className="text-body text-muted">{FOOTER_CTA.body}</p>
+            <p className="text-body text-muted">{CONTACT.body}</p>
+            <p className="text-body">
+              <a href={`mailto:${AUTHOR.email}`} className="rounded font-medium text-accent underline-offset-4 hover:underline focus-ring">
+                {AUTHOR.email}
+              </a>
+            </p>
           </div>
-          <div className="flex flex-wrap gap-3">
-            <LinkButton href={FOOTER_CTA.tryIt.href} size="lg" leadingIcon={Rocket} testId="how-try-link">
-              {FOOTER_CTA.tryIt.label}
-            </LinkButton>
-            <LinkButton href={REPO_URL} external variant="secondary" size="lg" leadingIcon={CodeXml} testId="how-repo-link">
-              {FOOTER_CTA.repoLabel}
-            </LinkButton>
-          </div>
+          <ContactLinks where="end" size="lg" />
         </Card>
       </section>
     </div>

@@ -58,7 +58,7 @@ test("landing hero link works on a phone (375px) and needs no login", async ({ p
   await page.goto("/");
   const hero = page.getByTestId("landing-how-link");
   await expect(hero).toBeVisible();
-  await expect(hero).toHaveAccessibleName(/How it works/);
+  await expect(hero).toHaveAccessibleName(/System design/);
   await hero.click();
   await expect(page).toHaveURL(/\/how-it-works$/);
   await page.getByTestId("how-results-link").click();
@@ -107,7 +107,7 @@ test("breadcrumb: Home link goes to / and the current crumb is marked", async ({
   await expect(page).toHaveURL(/\/$/);
 });
 
-// The signed-in app no longer links the leaderboard (simpler sidebar: Home, Create, Characters, Gallery, How it works);
+// The signed-in app no longer links the leaderboard (simpler sidebar: Home, Create, Characters, Gallery);
 // the landing page and the public header still do. The page itself stays public and works signed in.
 test("signed in: no Leaderboard link in the app shell, and /leaderboard is still public and readable", async ({ browser }) => {
   const page = await signedIn(browser, { width: 1440, height: 900 });

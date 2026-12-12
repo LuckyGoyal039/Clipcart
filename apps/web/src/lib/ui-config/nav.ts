@@ -1,4 +1,4 @@
-import { CircleHelp, House, Images, Sparkles, Trophy, Users, type LucideIcon } from "lucide-react";
+import { House, Images, Sparkles, Trophy, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   id: string;
@@ -18,7 +18,8 @@ export const HOME_HREF = "/home";
 export const PROFILE_HREF = "/profile";
 
 /**
- * The signed-in app navigation. AppShell renders it: the four places people work in, then "How it works".
+ * The signed-in app navigation. AppShell renders it: the four places people work in.
+ * The system design page (/how-it-works) is for recruiters, so it is linked from the public pages only.
  * Account lives in the avatar menu (Profile); the public leaderboard is linked from the landing page.
  */
 export const APP_NAV: NavConfig = {
@@ -37,7 +38,6 @@ export const APP_NAV: NavConfig = {
       testId: "nav-gallery",
     },
   ],
-  secondary: [{ id: "how-it-works", label: "How it works", href: "/how-it-works", icon: CircleHelp, testId: "nav-how-it-works" }],
 };
 
 /** Links in the public header (landing page, leaderboard); no login needed. */

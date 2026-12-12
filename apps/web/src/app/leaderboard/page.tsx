@@ -92,7 +92,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
         brand={<Logo />}
         links={[
           { label: "Home", href: "/" },
-          { label: "How it works", href: "/how-it-works" },
+          { label: "System design", href: "/how-it-works" },
           { label: "Test results", href: "/leaderboard" },
           { label: "Sign in", href: "/sign-in" },
         ]}

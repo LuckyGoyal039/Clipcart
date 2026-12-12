@@ -322,12 +322,12 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("footer: below the content, in a contentinfo landmark, with working Home / How it works / Test results / Sign in links", async ({ page }) => {
+test("footer: below the content, in a contentinfo landmark, with working Home / System design / Test results / Sign in links", async ({ page }) => {
   await open(page, h3().main);
   const footer = page.getByRole("contentinfo");
   await expect(footer).toHaveCount(1);
   const nav = footer.getByRole("navigation", { name: "Footer" });
-  await expect(nav.getByRole("link")).toHaveText(["Home", "How it works", "Test results", "Sign in"]);
+  await expect(nav.getByRole("link")).toHaveText(["Home", "System design", "Test results", "Sign in"]);
   const main = await page.locator("main").boundingBox();
   const fb = await footer.boundingBox();
   expect(fb!.y).toBeGreaterThanOrEqual(main!.y + main!.height - 1);
