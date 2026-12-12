@@ -1,17 +1,21 @@
 "use client";
-import { LogOut, Moon, Sun, UserRound } from "lucide-react";
+import { LogOut, Moon, Sun, UserPlus, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { AppShell as Shell } from "@/components/ds/app-shell/app-shell";
 import type { MenuItem } from "@/components/ds/dropdown-menu/dropdown-menu";
 import { UserMenu } from "@/components/ds/user-menu/user-menu";
+import { GuestBanner, GuestProvider } from "@/components/guest";
 import { Logo } from "@/components/logo";
 import { signOut } from "@/lib/auth-client";
 import { setTheme, useTheme } from "@/lib/theme";
+import { GUEST_COPY, SIGN_UP_HREF } from "@/lib/ui-config/guest";
 import { APP_NAV, HOME_HREF, PROFILE_HREF } from "@/lib/ui-config/nav";
 
 export type AppShellProps = {
   user: { name: string; email: string; image?: string | null };
+  /** A guest ("Try it free"): the sign-up banner on every page, and "Sign up" instead of Profile in the menu. */
+  guest?: boolean;
   /** Extra live indicators above the user menu (none by default). */
   status?: ReactNode;
   children: ReactNode;
@@ -21,7 +25,7 @@ export type AppShellProps = {
  * The signed-in frame: the nav from APP_NAV (src/lib/ui-config/nav.ts) and one avatar button that opens the account
  * menu (Profile, theme, Sign out). Phones get the same menu as an avatar in the top bar.
  */
-export function AppShell({ user, status, children }: AppShellProps) {
+export function AppShell({ user, guest = false, status, children }: AppShellProps) {
   const router = useRouter();
   const theme = useTheme();
 
@@ -32,7 +36,9 @@ export function AppShell({ user, status, children }: AppShellProps) {
   }
 
   const items: MenuItem[] = [
-    { id: "profile", label: "Profile", icon: UserRound, href: PROFILE_HREF, testId: "user-menu-profile" },
+    guest
+      ? { id: "sign-up", label: GUEST_COPY.signUp, icon: UserPlus, href: SIGN_UP_HREF, testId: "user-menu-sign-up" }
+      : { id: "profile", label: "Profile", icon: UserRound, href: PROFILE_HREF, testId: "user-menu-profile" },
     {
       id: "theme",
       // Says what a click does, like the public ThemeToggle.
@@ -46,6 +52,10 @@ export function AppShell({ user, status, children }: AppShellProps) {
     { id: "sign-out", label: "Sign out", icon: LogOut, onSelect: () => void onSignOut(), testId: "user-menu-sign-out" },
   ];
 
+  // A guest's placeholder email (Better Auth makes one up) is never shown.
+  const name = guest ? GUEST_COPY.menuName : user.name;
+  const email = guest ? GUEST_COPY.menuSubtitle : user.email;
+
   return (
     <Shell
       nav={APP_NAV}
@@ -53,8 +63,8 @@ export function AppShell({ user, status, children }: AppShellProps) {
       homeHref={HOME_HREF}
       user={
         <UserMenu
-          name={user.name}
-          email={user.email}
+          name={name}
+          email={email}
           image={user.image}
           items={items}
           side="top"
@@ -64,11 +74,14 @@ export function AppShell({ user, status, children }: AppShellProps) {
         />
       }
       mobileUser={null}
-      mobileActions={<UserMenu name={user.name} email={user.email} image={user.image} items={items} compact testId="user-menu-mobile" />}
+      mobileActions={<UserMenu name={name} email={email} image={user.image} items={items} compact testId="user-menu-mobile" />}
       status={status}
       mobileStatus={status ?? null}
     >
-      {children}
+      <GuestProvider guest={guest}>
+        {guest && <GuestBanner />}
+        {children}
+      </GuestProvider>
     </Shell>
   );
 }

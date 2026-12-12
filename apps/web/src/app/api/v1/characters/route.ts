@@ -3,7 +3,8 @@ import { newestFirst, olderThan } from "@/server/pagination";
 import { characters } from "@/db/schema";
 import { serializeCharacters } from "@/server/characters";
 import { db } from "@/server/db";
-import { MAX_CHARACTERS_PER_USER } from "@/server/guards";
+import { MAX_CHARACTERS_PER_USER, MAX_GUEST_CHARACTERS } from "@/server/guards";
+import { GUEST_DETAIL, signUpRequired } from "@/server/guests";
 import { ApiError, authed, decodeCursor, encodeCursor, json, parseQuery, readJson } from "@/server/http";
 import { createCharacterSchema, listQuerySchema } from "@/lib/schemas";
 
@@ -39,6 +40,8 @@ export const POST = authed(async ({ req, user }) => {
       .select({ n: sql<number>`count(*)::int` })
       .from(characters)
       .where(eq(characters.userId, user.id));
+    // A guest gets the one hidden "One photo" character (server/guests.ts).
+    if (user.isAnonymous && n >= MAX_GUEST_CHARACTERS) throw signUpRequired(GUEST_DETAIL.characters);
     if (n >= MAX_CHARACTERS_PER_USER) {
       throw new ApiError(
         429,
@@ -64,4 +67,4 @@ export const POST = authed(async ({ req, user }) => {
   }
   const [out] = await serializeCharacters([row]);
   return json(out, 201, { Location: `/api/v1/characters/${row.id}` });
-});
+}, { guests: true });

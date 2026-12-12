@@ -11,8 +11,10 @@ import { Stepper } from "@/components/ds/stepper/stepper";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
 import { SCORE_BANDS } from "@/components/score";
+import { TryFreeButton } from "@/components/try-free-button";
 import { HOW_IT_WORKS_LABEL, HOW_IT_WORKS_PATH } from "@/lib/how-it-works";
 import { DEMO_VIDEO_URL, REPO_URL, SITE_DESCRIPTION, demoEmbedUrl, pageMetadata } from "@/lib/site";
+import { GUEST_COPY } from "@/lib/ui-config/guest";
 import { PUBLIC_NAV, type NavItem } from "@/lib/ui-config/nav";
 import { getSession } from "@/server/auth";
 
@@ -158,10 +160,12 @@ export default async function Landing() {
               <LinkButton href="/sign-up" size="lg" trailingIcon={ArrowRight} testId="landing-start">
                 Start creating
               </LinkButton>
-              <LinkButton href="/sign-in" variant="secondary" size="lg">
+              <TryFreeButton />
+              <LinkButton href="/sign-in" variant="ghost" size="lg">
                 I have an account
               </LinkButton>
             </div>
+            <p className="mt-3 text-caption text-muted">{GUEST_COPY.tryFreeNote}</p>
             <LinkButton
               href={HOW_IT_WORKS_PATH}
               variant="ghost"

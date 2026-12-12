@@ -160,3 +160,37 @@ def test_both_pools_are_spawned_when_both_have_work():
     Breaker(e.store, e.clock).open("weights_missing", 600)
     out = sweep_mod.sweep(deps)
     assert out["spawned"] == {"gpu": "breaker_open", "analyze": "ok"}
+
+
+# ---------------------------------------------------------------- "Try it free" guests
+def test_sweep_deletes_guests_older_than_the_ttl_with_their_generations_and_jobs():
+    e = Env()
+    now = e.clock()
+    e.db.users = {
+        "guestOld": {"is_anonymous": True, "created_at": now - (c.GUEST_TTL_HOURS * 3600 + 60), "email": "temp-a@x.invalid"},
+        "guestNew": {"is_anonymous": True, "created_at": now - 3600, "email": "temp-b@x.invalid"},
+        "person": {"is_anonymous": False, "created_at": now - 99 * 3600, "email": "p@example.com"},
+    }
+    old_j, old_g = e.db.add_job(gen={"user_id": "guestOld"}, job={"status": "done"})
+    new_j, new_g = e.db.add_job(gen={"user_id": "guestNew"}, job={"status": "done"})
+    out = sweep_mod.sweep(sweep_deps(e))
+    assert out["guests"] == 1 and out["errors"] == {}
+    assert set(e.db.users) == {"guestNew", "person"}
+    assert old_g not in e.db.generations and old_j not in e.db.jobs
+    assert new_g in e.db.generations and new_j in e.db.jobs
+
+
+def test_a_failing_guest_step_does_not_stop_the_next():
+    e = Env()
+    e.db.add_job()
+    orig = e.repo_factory
+
+    def factory():
+        r = orig()
+        r.delete_expired_guests = lambda _h: (_ for _ in ()).throw(RuntimeError("no column is_anonymous"))
+        return r
+
+    e.repo_factory = factory
+    out = sweep_mod.sweep(sweep_deps(e))
+    assert out["errors"] == {"guests": "RuntimeError"} and out["guests"] is None
+    assert out["control"] == "ok" and out["spawned"] == {"gpu": "ok"}

@@ -69,4 +69,4 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
     log.error("character_files_delete_failed", { requestId, characterId: c.id, err: String(e) });
   }
   return noContent();
-});
+}, { guests: true });
