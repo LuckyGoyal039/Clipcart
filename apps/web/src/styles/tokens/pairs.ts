@@ -18,6 +18,8 @@ export const PAIRS: Pair[] = [
   { fg: "--fg-inverse", bg: "--fg", min: 4.5, kind: "text" },
   { fg: "--accent-fg", bg: "--accent", min: 4.5, kind: "text" },
   { fg: "--accent-fg", bg: "--accent-hover", min: 4.5, kind: "text" },
+  { fg: "--cta-fg", bg: "--cta", min: 4.5, kind: "text" },
+  { fg: "--cta-fg", bg: "--cta-hover", min: 4.5, kind: "text" },
   { fg: "--accent-subtle-fg", bg: "--accent-subtle", min: 4.5, kind: "text" },
   ...TONES.flatMap((fg) => ["--bg", "--surface"].map((bg): Pair => ({ fg, bg, min: 4.5, kind: "text" }))),
   ...SUBTLE_TONES.map((t): Pair => ({ fg: `--${t}-fg`, bg: `--${t}-subtle`, min: 4.5, kind: "text" })),

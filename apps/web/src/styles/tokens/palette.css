@@ -9,18 +9,18 @@
  * illustration (charts, avatars, the token pages).
  */
 @theme {
-  /* brand: anchors 400 #ff6a3d, 700 #bb3f0d */
-  --color-brand-50: oklch(0.975 0.018 37.13); /* ~#fff3ee */
-  --color-brand-100: oklch(0.9418 0.0355 37.13); /* ~#ffe4db */
-  --color-brand-200: oklch(0.881 0.0708 37.13); /* ~#ffc8b7 */
-  --color-brand-300: oklch(0.8035 0.12 37.13); /* ~#ffa387 */
-  --color-brand-400: oklch(0.7039 0.1915 37.13); /* #ff6a3d */
-  --color-brand-500: oklch(0.6468 0.1838 37.55); /* ~#e75b2e */
-  --color-brand-600: oklch(0.5931 0.1761 37.98); /* ~#d14d1f */
-  --color-brand-700: oklch(0.5393 0.1684 38.41); /* #bb3f0d */
-  --color-brand-800: oklch(0.4416 0.1375 38.41); /* ~#8e2e08 */
-  --color-brand-900: oklch(0.35 0.1067 38.41); /* ~#662006 */
-  --color-brand-950: oklch(0.24 0.0758 38.41); /* ~#3b0e01 */
+  /* brand: acid lime; anchors 300 #d2fc31 (fill), 700 #4d7c0f (text on light) */
+  --color-brand-50: oklch(0.9869 0.0318 116.54); /* #f9fee6 */
+  --color-brand-100: oklch(0.9706 0.0646 117.89); /* #f1fccb */
+  --color-brand-200: oklch(0.9516 0.1212 118.93); /* #e6fb9c */
+  --color-brand-300: oklch(0.9291 0.2126 121.52); /* #d2fc31 */
+  --color-brand-400: oklch(0.8686 0.2087 122.57); /* #bce815 */
+  --color-brand-500: oklch(0.77 0.1892 124.23); /* #9bc70e */
+  --color-brand-600: oklch(0.6522 0.1625 125.62); /* #78a00b */
+  --color-brand-700: oklch(0.5322 0.1405 131.59); /* #4d7c0f */
+  --color-brand-800: oklch(0.4528 0.1129 130.93); /* #3f6212 */
+  --color-brand-900: oklch(0.405 0.0956 131.06); /* #365314 */
+  --color-brand-950: oklch(0.2741 0.0688 132.11); /* #1a2e05 */
   /* gold: anchors 300 #ffb547, 600 #d97706 */
   --color-gold-50: oklch(0.975 0.0178 73.35); /* ~#fef5ea */
   --color-gold-100: oklch(0.9459 0.0459 73.35); /* ~#ffe9cc */
