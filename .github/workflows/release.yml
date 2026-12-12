@@ -125,6 +125,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
       - name: Promote the staged deployment to the production domain
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -136,32 +138,41 @@ jobs:
             echo "::error::the build job passed no staged deployment URL; nothing promoted"
             exit 1
           fi
-          # Vercel's REST API with an explicit teamId. `vercel promote` failed in both forms: without --scope it looked in
-          # the token owner's personal account ("belongs to a different team"), with --scope <team id> it answered
-          # "You don't have access to the deployment ... under <team>" (release runs of 2026-12-11 and 2026-12-12).
+          # Which account owns the deployment has tripped every attempt so far: `vercel promote` without --scope looked in
+          # the token owner's personal account, `--scope <VERCEL_ORG_ID>` said "no access under <it>", and the REST API with
+          # teamId=<VERCEL_ORG_ID> answered 403 (2026-12-11/12). So try each way of naming the owner and keep the first
+          # that can see the staged deployment: teamId=<VERCEL_ORG_ID>, slug=<team slug from the staged URL>, none.
           api="https://api.vercel.com"
           auth="Authorization: Bearer ${VERCEL_TOKEN}"
-          team="teamId=${VERCEL_ORG_ID}"
           host="${DEPLOYMENT_URL#https://}"
-          dep_id="$(curl -fsS -H "$auth" "${api}/v13/deployments/${host}?${team}" | jq -r '.id // empty')"
-          if [ -z "$dep_id" ]; then
-            echo "::error::could not look up the staged deployment ${host} in the team; nothing promoted"
-            exit 1
-          fi
-          code="$(curl -sS -o promote.json -w '%{http_code}' -X POST -H "$auth" \
-            "${api}/v10/projects/${VERCEL_PROJECT_ID}/promote/${dep_id}?${team}")"
-          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
-            echo "::error::promote answered HTTP ${code}: $(jq -r '.error.message // "no message"' promote.json 2>/dev/null)"
-            exit 1
-          fi
-          # Wait (up to 5 min) until the project's production target is this deployment.
-          for attempt in $(seq 1 30); do
-            current="$(curl -fsS -H "$auth" "${api}/v9/projects/${VERCEL_PROJECT_ID}?${team}" | jq -r '.targets.production.id // empty')"
-            if [ "$current" = "$dep_id" ]; then echo "promoted ${dep_id}"; exit 0; fi
-            sleep 10
+          slug="$(printf '%s' "$host" | sed -E 's/^clipcart-[a-z0-9]+-(.+)\.vercel\.app$/\1/')"
+          echo "VERCEL_ORG_ID kind: ${VERCEL_ORG_ID%%_*}_…, team slug from the URL: ${slug}"
+          team=""; dep_id=""
+          for q in "teamId=${VERCEL_ORG_ID}" "slug=${slug}" ""; do
+            body="$(curl -sS -H "$auth" "${api}/v13/deployments/${host}${q:+?$q}" || true)"
+            dep_id="$(printf '%s' "$body" | jq -r '.id // empty' 2>/dev/null || true)"
+            if [ -n "$dep_id" ]; then team="$q"; echo "deployment found with: ${q%%=*}${q:+=…}"; break; fi
+            echo "lookup with '${q%%=*}': $(printf '%s' "$body" | jq -r '(.error.code // "") + " " + (.error.message // "")' 2>/dev/null)"
           done
-          echo "::error::promote was accepted but production still points at ${current:-nothing} after 5 minutes"
-          exit 1
+          if [ -n "$dep_id" ]; then
+            code="$(curl -sS -o promote.json -w '%{http_code}' -X POST -H "$auth" \
+              "${api}/v10/projects/${VERCEL_PROJECT_ID}/promote/${dep_id}${team:+?$team}")"
+            echo "promote answered HTTP ${code}"
+            if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+              # Wait (up to 5 min) until the project's production target is this deployment.
+              for attempt in $(seq 1 30); do
+                current="$(curl -sS -H "$auth" "${api}/v9/projects/${VERCEL_PROJECT_ID}${team:+?$team}" | jq -r '.targets.production.id // empty' 2>/dev/null || true)"
+                if [ "$current" = "$dep_id" ]; then echo "promoted ${dep_id}"; exit 0; fi
+                sleep 10
+              done
+              echo "::error::promote was accepted but production still points at ${current:-nothing} after 5 minutes"
+              exit 1
+            fi
+            echo "promote error: $(jq -r '.error.message // "no message"' promote.json 2>/dev/null)"
+          fi
+          # Last resort: the CLI, scoped by the team slug (not the id).
+          echo "falling back to: vercel promote --scope ${slug}"
+          npx --yes "vercel@${VERCEL_CLI_VERSION}" promote "$DEPLOYMENT_URL" --yes --timeout=5m --scope "$slug"
       - name: Smoke test the production domain (red on any 5xx)
         run: |
           fail=0
