@@ -51,6 +51,11 @@ tags:
       Switched off with image making by GENERATION_ENABLED.
   - name: benchmarks
     description: Read-only results from the offline test bench. Public.
+  - name: share
+    description: |
+      Public share links. The owner makes a link (`/s/{token}`) to one finished image or video; anyone with it sees
+      the media, the prompt and the date without signing in (never the email, user id or character). The token is
+      128 random bits (base64url, 22 characters). Stopping sharing, or deleting the item, makes the link 404 at once.
 
 security:
   - sessionCookie: []
@@ -693,6 +698,37 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/generations/{generationId}/share:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    post:
+      tags: [share]
+      summary: Make (or read back) the public link of a finished generation
+      description: Idempotent. The link stays the same while the generation is shared.
+      responses:
+        '200':
+          description: Shared.
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Not finished, or no image was made (`NOT_SHAREABLE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [share]
+      summary: Stop sharing a generation
+      description: The link 404s from now on. Idempotent (204 when it was not shared).
+      responses:
+        '204': { description: No longer shared. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/generations/{generationId}/cancel:
     parameters:
       - $ref: '#/components/parameters/GenerationId'
@@ -1038,6 +1074,75 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/v1/videos/{videoId}/share:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [share]
+      summary: Make (or read back) the public link of a finished video
+      description: Idempotent. The link stays the same while the video is shared.
+      responses:
+        '200':
+          description: Shared.
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Not finished (`NOT_SHAREABLE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [share]
+      summary: Stop sharing a video
+      description: The link 404s from now on. Idempotent (204 when it was not shared).
+      responses:
+        '204': { description: No longer shared. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /s/{token}/media/{name}:
+    parameters:
+      - $ref: '#/components/parameters/ShareToken'
+      - name: name
+        in: path
+        required: true
+        schema: { type: string, pattern: '^(image-[0-3]|video|poster)$' }
+        description: '`image-{position}` for a shared generation; `video` or `poster` for a shared video.'
+    get:
+      tags: [share]
+      summary: A shared item's file (no login)
+      description: |
+        302 to a presigned URL made for this request. The public page links here instead of to the bucket, so its
+        HTML holds no storage key (keys contain the owner's id). Never cached: the token is checked every time.
+      security: []
+      responses:
+        '302':
+          description: Redirect to the file.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Cache-Control: { schema: { type: string, example: no-store } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /s/{token}/og:
+    parameters:
+      - $ref: '#/components/parameters/ShareToken'
+    get:
+      tags: [share]
+      summary: The share card picture (og:image) of a shared item (no login)
+      description: The best image, or the video's poster, streamed from the bucket (a presigned URL would expire in link-preview caches).
+      security: []
+      responses:
+        '200':
+          description: The picture.
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ---------------------------------------------------------------- benchmarks
   /api/v1/benchmarks/runs:
     get:
@@ -1104,6 +1209,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ShareToken:
+      name: token
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{22,64}$' }
     VideoId:
       name: videoId
       in: path
@@ -1595,6 +1705,7 @@ components:
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
+        shareUrl: { type: [string, 'null'], format: uri, description: The public link while shared (POST .../share), else null. }
       example:
         id: 7f3c2a10-1b2c-4d5e-8f90-a1b2c3d4e5f6
         characterId: 1a2b3c4d-0000-4000-8000-000000000001
@@ -1618,6 +1729,13 @@ components:
         createdAt: '2026-12-02T10:15:00Z'
         startedAt: '2026-12-02T10:15:02Z'
         completedAt: null
+
+    ShareLink:
+      type: object
+      required: [shareUrl, sharedAt]
+      properties:
+        shareUrl: { type: string, format: uri, example: 'https://clipcart.vercel.app/s/Zk3v9QpX2LmN8rT4yW6aBc' }
+        sharedAt: { type: string, format: date-time, description: When sharing started (kept while it stays shared). }
 
     GeneratedImage:
       type: object
@@ -1848,6 +1966,7 @@ components:
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
+        shareUrl: { type: [string, 'null'], format: uri, description: The public link while shared (POST .../share), else null. }
 
     CreateFaceCompareUploadsRequest:
       type: object
