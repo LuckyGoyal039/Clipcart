@@ -295,6 +295,7 @@ Object key layout (prefix per user and character so delete = delete one prefix):
 ```
 u/{userId}/c/{characterId}/photos/{photoId}.{ext}             (+ {photoId}-thumb.webp, 256 px, written by the analyzer)
 u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp  (+ {position}-thumb.webp)
+u/{userId}/gen/{generationId}/{position}.webp                  (a generation with no character: prompt_only, no score)
 u/{userId}/c/{characterId}/vid/{videoId}/video.mp4             (+ poster.webp, poster-thumb.webp 256 px; V2, §14)
 bench/{runId}/{subject}/{method}/{promptId}-{seed}.webp      (separate bucket)
 ```

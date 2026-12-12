@@ -215,9 +215,8 @@ export const generations = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    characterId: uuid("character_id")
-      .notNull()
-      .references(() => characters.id, { onDelete: "cascade" }),
+    // Null = plain text-to-image (prompt_only, no reference photo, no face score). Migration 0011.
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
     loraId: uuid("lora_id").references((): AnyPgColumn => loras.id, { onDelete: "set null" }),
     baseModel: text("base_model").notNull(),
     faceMethod: text("face_method", { enum: FACE_METHODS }).notNull(),

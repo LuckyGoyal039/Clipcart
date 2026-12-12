@@ -79,12 +79,24 @@ def build_request(gen: Mapping[str, Any]) -> dict[str, Any]:
     return req
 
 
+def _gen_prefix(user_id: str, character_id: Any, generation_id: Any) -> str:
+    """The web's keys.generationPrefix (apps/web/src/server/storage.ts): no character = no c/{characterId}/ part."""
+    if character_id is None:
+        return f"u/{user_id}/gen/{generation_id}/"
+    return f"u/{user_id}/c/{character_id}/gen/{generation_id}/"
+
+
 def image_key(user_id: str, character_id: Any, generation_id: Any, position: int = 0) -> str:
-    return f"u/{user_id}/c/{character_id}/gen/{generation_id}/{int(position)}.webp"
+    return f"{_gen_prefix(user_id, character_id, generation_id)}{int(position)}.webp"
 
 
 def thumb_key(user_id: str, character_id: Any, generation_id: Any, position: int = 0) -> str:
-    return f"u/{user_id}/c/{character_id}/gen/{generation_id}/{int(position)}-thumb.webp"
+    return f"{_gen_prefix(user_id, character_id, generation_id)}{int(position)}-thumb.webp"
+
+
+# Methods that copy the face of the character's reference photo; they cannot run without one. The others
+# (prompt_only, lora) run without a reference too (a generation with no character): no face score then.
+REFERENCE_METHODS: Final[tuple[str, ...]] = ("instantid", "lora_instantid")
 
 
 @dataclass(frozen=True)

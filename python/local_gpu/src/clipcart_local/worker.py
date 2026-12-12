@@ -138,19 +138,22 @@ def process_job(rt: Runtime, job: dict[str, Any]) -> JobResult:
     progress.update("starting_gpu")
     jlog.info("job_claimed")
 
-    photo = rt.repo.reference_photo(gen["character_id"])
-    if photo is None:
+    # A generation with no character (plain text-to-image) has no reference photo: no face to copy or score.
+    reference: bytes | None = None
+    photo = rt.repo.reference_photo(gen["character_id"]) if gen.get("character_id") is not None else None
+    if photo is None and str(gen.get("face_method") or "") in policy.REFERENCE_METHODS:
         return _fail(rt, job, gen["id"], policy.missing_reference_failure(), jlog)
-    try:
-        reference = rt.storage.get(photo["storage_key"])
-    except StorageError as exc:
-        jlog.warning("reference_download_failed", error=str(exc))
-        return _fail(rt, job, gen["id"], policy.storage_failure("reference_download_failed"), jlog)
+    if photo is not None:
+        try:
+            reference = rt.storage.get(photo["storage_key"])
+        except StorageError as exc:
+            jlog.warning("reference_download_failed", error=str(exc))
+            return _fail(rt, job, gen["id"], policy.storage_failure("reference_download_failed"), jlog)
 
     return _generate_images(rt, job, gen, reference, progress, jlog)
 
 
-def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], reference: bytes,
+def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], reference: bytes | None,
                      progress: ProgressWriter, jlog: Any) -> JobResult:
     """Make the generation's missing images, one run_job call each (seed + position), in order.
 

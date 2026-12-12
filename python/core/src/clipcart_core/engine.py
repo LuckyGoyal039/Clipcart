@@ -53,12 +53,14 @@ class Engine(Protocol):
         self,
         req: GenerationRequest,
         seed: int,
-        cond_emb_raw: np.ndarray,
-        kps_canvas: np.ndarray,
+        cond_emb_raw: np.ndarray | None,
+        kps_canvas: np.ndarray | None,
         deadline: Deadline,
         on_step: OnStep | None = None,
     ) -> np.ndarray:
         """Float32 [0,1] RGB image, HxWx3 (H, W from req.settings).
+
+        cond_emb_raw / kps_canvas are None for a generation with no reference photo (prompt_only only).
 
         An engine that supports LoRA also takes a keyword-only `lora: LoraSpec | None = None`; run_job only
         passes it when a LoRA is used, so engines without it keep working for the other methods."""
@@ -368,8 +370,8 @@ class SdxlInstantIdEngine:
         self,
         req: GenerationRequest,
         seed: int,
-        cond_emb_raw: np.ndarray,
-        kps_canvas: np.ndarray,
+        cond_emb_raw: np.ndarray | None,
+        kps_canvas: np.ndarray | None,
         deadline: Deadline,
         on_step: OnStep | None = None,
         *,
@@ -382,15 +384,22 @@ class SdxlInstantIdEngine:
 
         s = req.settings
         width, height = int(s.width), int(s.height)
-        emb = np.asarray(cond_emb_raw, dtype=np.float32).reshape(-1)
-        if emb.shape != (EMBED_DIM,) or not np.isfinite(emb).all():
-            raise ValueError(f"cond_emb_raw must be finite float32[{EMBED_DIM}], got shape {emb.shape}")
-        kps = np.asarray(kps_canvas, dtype=np.float32)
-        if kps.shape != (5, 2) or not np.isfinite(kps).all():
-            raise ValueError(f"kps_canvas must be finite (5,2), got {kps.shape}")
-
-        # C5: keypoints are already mapped to the WxH canvas (C4); draw_kps keeps RGB colours.
-        control = _vendored().draw_kps(Image.new("RGB", (width, height)), kps)
+        plain = req.face_method == "prompt_only"
+        # Identity inputs given are always checked (prompt_only too). Only prompt_only may have none at all
+        # (a generation with no character, so no reference photo).
+        emb = control = None
+        if cond_emb_raw is None or kps_canvas is None:
+            if not plain:
+                raise ValueError(f"{req.face_method} needs cond_emb_raw and kps_canvas")
+        else:
+            emb = np.asarray(cond_emb_raw, dtype=np.float32).reshape(-1)
+            if emb.shape != (EMBED_DIM,) or not np.isfinite(emb).all():
+                raise ValueError(f"cond_emb_raw must be finite float32[{EMBED_DIM}], got shape {emb.shape}")
+            kps = np.asarray(kps_canvas, dtype=np.float32)
+            if kps.shape != (5, 2) or not np.isfinite(kps).all():
+                raise ValueError(f"kps_canvas must be finite (5,2), got {kps.shape}")
+            # C5: keypoints are already mapped to the WxH canvas (C4); draw_kps keeps RGB colours.
+            control = _vendored().draw_kps(Image.new("RGB", (width, height)), kps)
         strength = float(s.identity_strength)
         total = int(s.steps)
         steps_done = 0
@@ -409,7 +418,7 @@ class SdxlInstantIdEngine:
         with self.lora_scope(lora):
             try:
                 deadline.check()
-                if req.face_method == "prompt_only":
+                if plain:
                     # Plain SDXL: no identity inputs; the IP processors would drop the last 16 text tokens,
                     # so the load-time processors are swapped in and put back in finally.
                     with self.base_processors():
@@ -425,6 +434,7 @@ class SdxlInstantIdEngine:
                             callback_on_step_end=_on_step_end,
                         )
                 else:
+                    assert emb is not None
                     self.pipe.set_ip_adapter_scale(strength)
                     out = self.pipe(
                         prompt=req.prompt,

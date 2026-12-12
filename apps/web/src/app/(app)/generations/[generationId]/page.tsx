@@ -92,7 +92,7 @@ function Detail({ initial }: { initial: Generation }) {
             data-stage={gen.stage}
             slotProps={{ img: { "data-testid": "generated-image", className: loaded ? "animate-reveal" : "opacity-0" } }}
             imgProps={img ? ({ onLoad: () => setLoadedId(img.id), "data-position": img.position } as React.ComponentProps<"img">) : undefined}
-            topLeft={img && loaded ? <ImageScoreBadge image={img} className="animate-fade-up" /> : undefined}
+            topLeft={img && loaded && gen.characterId ? <ImageScoreBadge image={img} className="animate-fade-up" /> : undefined}
           />
 
           {multi && gen.images.length > 0 && (
@@ -145,7 +145,7 @@ function Detail({ initial }: { initial: Generation }) {
             <GenerationError gen={gen} />
           </Card>
 
-          {img && <ScoreExplainer image={img} />}
+          {img && gen.characterId && <ScoreExplainer image={img} />}
 
           <Card>
             <h2 className="mb-3 text-label uppercase text-muted">Settings</h2>
@@ -162,20 +162,22 @@ function Detail({ initial }: { initial: Generation }) {
           </Card>
 
           <div className="flex flex-wrap items-center gap-2">
-            <LinkButton href={`/create?character=${gen.characterId}`} variant="secondary" size="sm" leadingIcon={Copy}>
-              New with this character
-            </LinkButton>
+            {gen.characterId && (
+              <LinkButton href={`/create?character=${gen.characterId}`} variant="secondary" size="sm" leadingIcon={Copy}>
+                New with this character
+              </LinkButton>
+            )}
             {img && (
               <a href={img.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "ghost", size: "sm" })}>
                 <ExternalLink aria-hidden /> Full size
               </a>
             )}
-            {img && videosOn && (
+            {img && videosOn && gen.characterId && (
               <LinkButton href={`/videos/new?generationId=${gen.id}&imageId=${img.id}`} variant="ghost" size="sm" leadingIcon={Clapperboard} testId="animate-image">
                 Animate
               </LinkButton>
             )}
-            {img && talkingOn && (
+            {img && talkingOn && gen.characterId && (
               <LinkButton href={`/videos/talk?generationId=${gen.id}&imageId=${img.id}`} variant="ghost" size="sm" leadingIcon={MessageSquareText} testId="talk-image">
                 Make it talk
               </LinkButton>

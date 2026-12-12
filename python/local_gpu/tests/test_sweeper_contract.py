@@ -76,6 +76,12 @@ def test_key_patterns_match_the_writers():
     for i in range(4):
         assert S.parse_key(policy.image_key(user, char, gen, i))[0] == "generation"
         assert S.parse_key(policy.thumb_key(user, char, gen, i))[0] == "generation"
+    # ... and for a generation with no character (plain text-to-image): u/{uid}/gen/{gid}/..., no char part
+    for i in range(4):
+        for key in (policy.image_key(user, None, gen, i), policy.thumb_key(user, None, gen, i)):
+            assert key.startswith(f"u/{user}/gen/{gen}/")
+            kind, parts = S.parse_key(key)
+            assert kind == "generation" and parts["gen"] == gen and "char" not in parts
     # the web app (keys.photo in storage.ts) for every content type it accepts
     ts = STORAGE_TS.read_text(encoding="utf-8")
     assert "photo: (userId: string, characterId: string, photoId: string, contentType: string) =>" in ts
@@ -84,3 +90,14 @@ def test_key_patterns_match_the_writers():
         assert S.parse_key(f"u/{user}/c/{char}/photos/{photo}.{ext}")[0] == "photo"
     # Track A's analysis thumbnails: u/{uid}/c/{cid}/photos/{pid}-thumb.webp
     assert S.parse_key(f"u/{user}/c/{char}/photos/{photo}-thumb.webp")[0] == "photo"
+
+
+
+def test_generation_prefix_matches_the_web():
+    """keys.generationPrefix in storage.ts (used to delete a generation's files) has both layouts the worker writes."""
+    ts = STORAGE_TS.read_text(encoding="utf-8")
+    assert "generationPrefix: (userId: string, characterId: string | null, generationId: string) =>" in ts
+    assert "characterId ? `u/${userId}/c/${characterId}/gen/${generationId}/` : `u/${userId}/gen/${generationId}/`" in ts
+    user, char, gen = "AbCdEf123456XYZ", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+    assert policy.image_key(user, char, gen, 0).startswith(f"u/{user}/c/{char}/gen/{gen}/")
+    assert policy.image_key(user, None, gen, 0).startswith(f"u/{user}/gen/{gen}/")

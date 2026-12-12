@@ -61,6 +61,8 @@ ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 KEY_OWNERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/photos/(?P<photo>{ID})(-thumb)?\.[a-z0-9]{{2,5}}$"), "photo"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
+    # A generation with no character (plain text-to-image): no `char` part, its row has character_id NULL.
+    (re.compile(rf"^u/(?P<user>{UID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/vid/(?P<video>{ID})/(video\.mp4|poster(-thumb)?\.webp)$"), "video"),
 ]
 
@@ -202,7 +204,7 @@ class SweepRepo:
     def existing_photos(self, ids: list[str]) -> set[tuple[str, str]]:
         return {(r["id"], r["char"]) for r in self.conn.execute(Q.PHOTOS_EXIST_SQL, (ids,)).fetchall()}
 
-    def existing_generations(self, ids: list[str]) -> set[tuple[str, str]]:
+    def existing_generations(self, ids: list[str]) -> set[tuple[str, str | None]]:
         return {(r["id"], r["char"]) for r in self.conn.execute(Q.GENERATIONS_EXIST_SQL, (ids,)).fetchall()}
 
     def existing_videos(self, ids: list[str]) -> set[tuple[str, str]]:
@@ -304,7 +306,7 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     live_photos: set[tuple[str, str]] = set()
     for b in _batches(photo_ids):
         live_photos |= repo.existing_photos(b)
-    live_gens: set[tuple[str, str]] = set()
+    live_gens: set[tuple[str, str | None]] = set()
     for b in _batches(gen_ids):
         live_gens |= repo.existing_generations(b)
     live_videos: set[tuple[str, str]] = set()
@@ -319,8 +321,8 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
             cat = "alive" if (parts["photo"], parts["char"]) in live_photos else "orphan"
         elif kind == "video":  # explicit: a video key must never be looked up as a generation
             cat = "alive" if (parts["video"], parts["char"]) in live_videos else "orphan"
-        else:
-            cat = "alive" if (parts["gen"], parts["char"]) in live_gens else "orphan"
+        else:  # parts has no "char" for a no-character key; its row's char is None (character_id NULL)
+            cat = "alive" if (parts["gen"], parts.get("char")) in live_gens else "orphan"
         if cat == "alive":
             rep.alive += 1
             continue

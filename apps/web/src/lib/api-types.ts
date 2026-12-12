@@ -144,7 +144,8 @@ export type GeneratedImage = {
 
 export type Generation = {
   id: string;
-  characterId: string;
+  /** Null for plain text-to-image (no character: prompt_only, no face score). */
+  characterId: string | null;
   characterName?: string;
   loraId: string | null;
   baseModel: "sdxl";
