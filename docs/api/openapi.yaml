@@ -986,6 +986,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FaceCompareUploads' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
         '429': { $ref: '#/components/responses/LimitReached' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
@@ -1019,6 +1020,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FaceCompare' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '422':
           description: |
             Body invalid or the keys are not this user's photo A and B of one compare (`VALIDATION_FAILED`),
