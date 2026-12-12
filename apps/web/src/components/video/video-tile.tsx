@@ -1,4 +1,4 @@
-import { Link2, Mic, Play } from "lucide-react";
+import { Clapperboard, Link2, Mic, Play } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { cn } from "@/components/ds/_internal/cn";
@@ -9,7 +9,7 @@ import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import type { Video } from "@/lib/video-types";
 
 export type VideoTileProps = {
-  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName" | "kind" | "shareUrl">>;
+  video: Pick<Video, "id" | "status" | "prompt" | "durationS" | "video" | "source" | "createdAt"> & Partial<Pick<Video, "characterName" | "kind" | "story" | "shareUrl">>;
   href?: string;
   className?: string;
   style?: CSSProperties;
@@ -27,6 +27,9 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
   const src = done ? v.video!.thumbnailUrl : v.source.thumbnailUrl;
   const state = active ? "loading" : v.status === "failed" ? "error" : src ? "ready" : "empty";
   const talking = v.kind === "talking";
+  const story = v.kind === "story";
+  // A story without a voiceover has no prompt: its first scene's motion line stands in.
+  const caption = v.prompt || (story ? (v.story?.scenes[0]?.motion ?? "Story") : v.prompt);
   // A talking video's length is an estimate until it is made (the worker records the real one).
   const length = talking && !done ? `~${v.durationS}s` : `${v.durationS}s`;
   return (
@@ -49,6 +52,10 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
               <Badge className={glass} icon={Mic} aria-hidden testId="video-talking-badge">
                 Talking
               </Badge>
+            ) : story ? (
+              <Badge className={glass} icon={Clapperboard} aria-hidden testId="video-story-badge">
+                Story
+              </Badge>
             ) : undefined
           }
           topRight={
@@ -66,9 +73,10 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
           }
         />
         <div className="mt-2 min-w-0 px-0.5">
-          <p className="truncate text-sm text-fg" title={v.prompt} dir="auto" data-testid="video-prompt">
+          <p className="truncate text-sm text-fg" title={caption} dir="auto" data-testid="video-prompt">
             {talking && <span className="sr-only">Talking video: </span>}
-            {v.prompt}
+            {story && <span className="sr-only">Story: </span>}
+            {caption}
           </p>
           <p className="truncate text-caption text-muted">
             {v.characterName ?? "Video"} · {new Date(v.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}

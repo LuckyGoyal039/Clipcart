@@ -27,6 +27,8 @@ export const CAMERA_OPTIONS: Option<VideoCamera>[] = VIDEO_CAMERAS.map((c) => ({
 }));
 
 export const ASPECT_OPTIONS: Option<VideoAspect>[] = VIDEO_ASPECTS.map((a) => ({ value: a, label: ASPECT_LABEL[a], testId: `animate-aspect-${a}` }));
+/** The story page's aspect picker (story mode). */
+export const STORY_ASPECT_OPTIONS: Option<VideoAspect>[] = VIDEO_ASPECTS.map((a) => ({ value: a, label: ASPECT_LABEL[a], testId: `story-aspect-${a}` }));
 
 /** The progress stepper of one kind of video (talking adds "Making the voice" after "Preparing"). */
 export const stepsFor = (kind: VideoKind): Step[] => stagesFor(kind).map((s) => ({ id: s, label: STAGE_LABEL[s], testId: `video-step-${s}` }));

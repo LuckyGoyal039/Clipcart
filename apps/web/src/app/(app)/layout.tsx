@@ -14,7 +14,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const e = env();
   return (
     // Google sign-in is offered on /profile now, not in the shell.
-    <AppShell user={{ name: session.user.name, email: session.user.email, image: session.user.image ?? null }}>
+    <AppShell
+      user={{ name: session.user.name, email: session.user.email, image: session.user.image ?? null }}
+      guest={Boolean(session.user.isAnonymous)}
+    >
       {/* Only these booleans reach the browser: Animate / Make it talk are hidden and the forms explain it when off. */}
       <VideoFeatureProvider enabled={e.GENERATION_ENABLED && e.VIDEO_ENABLED} talking={e.TALKING_ENABLED}>
         {children}

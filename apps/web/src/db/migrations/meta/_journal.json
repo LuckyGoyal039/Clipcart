@@ -108,10 +108,24 @@
       "breakpoints": true
     },
     {
+      "idx": 17,
+      "version": "7",
+      "when": 1796920000000,
+      "tag": "0017_story_videos",
+      "breakpoints": true
+    },
+    {
       "idx": 18,
       "version": "7",
       "when": 1796930000000,
       "tag": "0018_photo_packs",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796940000000,
+      "tag": "0019_guest_users",
       "breakpoints": true
     }
   ]

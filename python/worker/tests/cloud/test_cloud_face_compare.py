@@ -119,9 +119,11 @@ def _check_list(text: str) -> list[str]:
 def test_job_types_agree_across_web_migration_and_worker():
     ts = _ts_tuple("JOB_TYPES")
     assert "face_compare" in ts
-    assert set(local_db.JOB_TYPES) | {"train_lora"} == set(ts)
+    # generate_story (story mode, 0017) runs on the Modal media pool only: the laptop's types never offer it, and
+    # this 0016 migration predates it (0017 appends it; test_story_contract.py checks that file).
+    assert set(local_db.JOB_TYPES) | {"train_lora", "generate_story"} == set(ts)
     assert {t for p in POOLS for t in p.types} <= set(ts)
-    assert _check_list(MIGRATION.read_text(encoding="utf-8")) == ts
+    assert _check_list(MIGRATION.read_text(encoding="utf-8")) == [t for t in ts if t != "generate_story"]
     schema = SCHEMA_TS.read_text(encoding="utf-8")
     m = re.search(r'"jobs_type_check",\s*sql`\$\{t\.type\} IN \(([^)]*)\)`', schema)
     assert m and re.findall(r"'([a-z_]+)'", m.group(1)) == ts

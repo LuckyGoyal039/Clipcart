@@ -49,6 +49,6 @@ export type UseCase = {
 export const USE_CASES: UseCase[] = [
   { id: "ad", title: "Create an ad", description: "Your character presents a product.", href: "/ad", icon: Megaphone, ready: true, testId: "use-case-ad" },
   { id: "pack", title: "Photoshoot pack", description: "A set of looks in one go.", href: "/create?tab=pack", icon: Images, ready: true, testId: "use-case-pack" },
-  { id: "story", title: "Story video", description: "A few scenes stitched into one clip.", href: "/create?tab=story", icon: Sparkles, ready: false, testId: "use-case-story" },
+  { id: "story", title: "Story video", description: "A few scenes stitched into one clip.", href: "/story", icon: Sparkles, ready: true, testId: "use-case-story" },
   { id: "face-match", title: "Face match", description: "How alike are two faces?", href: "/face-match", icon: ScanFace, ready: true, testId: "use-case-face-match" },
 ];

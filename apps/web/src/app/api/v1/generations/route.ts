@@ -7,6 +7,7 @@ import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
+import { assertGuestCanGenerate, guestIpHash } from "@/server/guests";
 import { expireOverdueForUser } from "@/server/housekeeping";
 import {
   DAILY_IMAGE_LIMIT_PER_USER,
@@ -66,6 +67,8 @@ export const GET = authed(async ({ req, user, requestId }) => {
  * idempotency replay again, per-user queue limit (3 generations / 8 images), daily image cap
  * (DAILY_IMAGE_LIMIT_PER_USER), the cloud capacity gate (owner pause, GPU unavailable, daily + monthly budget).
  * Inserts the generation and its job in one transaction, then wakes the Modal cloud worker.
+ * Guests ("Try it free", server/guests.ts) get one image (numImages forced to 1) under the guest caps
+ * (403 SIGN_UP_REQUIRED), checked right after the idempotency replay.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
   const e = env();
@@ -73,7 +76,10 @@ export const POST = authed(async ({ req, user, requestId }) => {
     throw new ApiError(503, "GENERATION_DISABLED", "Generation is switched off", "Image generation is turned off right now. Try again later.");
   }
   // LoRA methods are 422 (today's message) unless LoRA is switched on.
-  const body = await readJson(req, e.LORA_ENABLED ? createGenerationSchemaWithLora : createGenerationSchema);
+  const parsed = await readJson(req, e.LORA_ENABLED ? createGenerationSchemaWithLora : createGenerationSchema);
+  const guest = Boolean(user.isAnonymous);
+  const body = guest ? { ...parsed, numImages: 1 } : parsed;
+  const ipHash = guest ? await guestIpHash(req) : null;
   const character = body.characterId ? await getOwnedCharacter(user.id, body.characterId) : null;
 
   const idemHeader = req.headers.get("idempotency-key");
@@ -127,6 +133,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
         const [prev] = await findPrev(tx);
         if (prev) return { replayOf: prev };
       }
+      if (ipHash) await assertGuestCanGenerate(tx, user.id, ipHash);
       const active = await activeLoad(tx, user.id);
       if (active.generations >= MAX_ACTIVE_GENERATIONS || active.images + body.numImages > MAX_ACTIVE_IMAGES) {
         throw new ApiError(
@@ -174,6 +181,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
           stage: "queued",
           progress: 0,
           idempotencyKey,
+          guestIpHash: ipHash,
         })
         .returning();
       const [job] = await tx
@@ -196,4 +204,4 @@ export const POST = authed(async ({ req, user, requestId }) => {
   scheduleWake(created.gen.id, requestId, "created");
   const [out] = await serializeGenerations([created.gen], { withQueuePosition: true });
   return json(out, 202, { Location: `/api/v1/generations/${created.gen.id}` });
-});
+}, { guests: true });

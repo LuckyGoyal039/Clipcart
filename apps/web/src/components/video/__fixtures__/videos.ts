@@ -35,6 +35,7 @@ export function sampleVideo(over: Partial<Video> = {}): Video {
     video: { url: clipUrl, posterUrl, thumbnailUrl: posterUrl, width: 320, height: 180, fps: 24, durationMs: 3000, sizeBytes: 812_345, contentType: "video/mp4" },
     engine: "kenburns@1",
     talking: null,
+    story: null,
     timings: { queueMs: 1200, runMs: 1800, totalMs: 4200 },
     gpuType: "RTX 4050 (local)",
     error: null,
@@ -81,5 +82,29 @@ export const endFrameVideo = (over: Partial<Video> = {}, deleted = false) =>
     endFrame: deleted
       ? { kind: "generation_image", generationId: null, imageId: null, photoId: null, thumbnailUrl: null }
       : { kind: "generation_image", generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", photoId: null, thumbnailUrl: posterUrl },
+    ...over,
+  });
+
+/** A finished story: three scenes (the third one's image deleted since) with a voiceover. */
+export const storyVideo = (over: Partial<Video> = {}) =>
+  sampleVideo({
+    kind: "story",
+    prompt: "Ada wakes early, walks to the park and watches the sun come up over the lake.",
+    durationS: 12,
+    motion: "auto",
+    camera: "auto",
+    aspect: "landscape",
+    engine: "kenburns@2",
+    story: {
+      scenes: [
+        { generationId: "9a9a9a9a-1111-4222-8333-444455556666", imageId: "8b8b8b8b-1111-4222-8333-444455556666", motion: "she opens her eyes and smiles", camera: "slow_push", thumbnailUrl: posterUrl },
+        { generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", motion: "walking through the park gates", camera: "pan_right", thumbnailUrl: posterUrl },
+        { generationId: null, imageId: null, motion: "the sun rises over the lake", camera: "crane_up", thumbnailUrl: null },
+      ],
+      voice: "en_us_female",
+      voiceLabel: "Female",
+      audioDurationMs: 11_200,
+      ttsEngine: "kokoro@1",
+    },
     ...over,
   });

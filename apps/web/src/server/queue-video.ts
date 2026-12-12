@@ -1,5 +1,5 @@
 /**
- * Queue one video (animate or talking): the create steps both POST routes share, moved out of V2's
+ * Queue one video (animate, talking or story): the create steps the POST routes share, moved out of V2's
  * app/api/v1/videos/route.ts unchanged. In order:
  *   1. idempotency replay (a replay returns the first result with 200, whatever its kind or the body says now);
  *   2. `prepare()`: the route's own checks (V3 capabilities and end frame, source owned 404 / ready 409) and the row
@@ -8,7 +8,8 @@
  *   4. inside the per-user advisory lock: replay again, active cap (2 queued + running), daily cap (10 per UTC day).
  *      Both caps count every videos row, so animate and talking share them (owner decision);
  *   5. the cloud gate (cloud-first): the owner's pause and today's and this month's budget, with a reserve: one per
- *      video that can still run (every user's; a talking one at the talking reserve), one for this video, and every in-flight LoRA training's reserve;
+ *      video that can still run (every user's; a talking one at the talking reserve; a story at one video reserve per
+ *      scene, plus the talking reserve with a voiceover), one for this video, and every in-flight LoRA training's reserve;
  *   6. insert the video and its job (payload {videoId, characterId}) in one transaction, then wake the Modal worker
  *      (media pool) after the response.
  */
@@ -28,7 +29,7 @@ import { scheduleQueueWake } from "@/server/wake";
 
 type VideoInsert = typeof videos.$inferInsert;
 /** The per-kind columns a route chooses; everything else (owner, source, status, key) is set here. */
-export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice" | "settings"> & {
+export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice" | "settings" | "scenes"> & {
   seed?: number | null;
 };
 
@@ -39,6 +40,8 @@ export type QueueVideoInput = {
   jobType: (typeof VIDEO_JOB_TYPES)[number];
   /** The route's own checks after the first replay check; returns the resolved source and the row values. */
   prepare: () => Promise<{ source: ResolvedSource; values: VideoValues }>;
+  /** The budget headroom this video needs (USD); default reserveFor(jobType). A story passes its own (per scene). */
+  reserveUsd?: number;
 };
 
 /** A UUID Idempotency-Key header, lower-cased, or null (any other value is ignored, as in V2). */
@@ -56,7 +59,13 @@ export function reserveFor(jobType: QueueVideoInput["jobType"]): number {
   return jobType === "generate_talking" ? talkingReserveUsd(e) : videoReserveUsd(e);
 }
 
-export async function queueVideo({ userId, requestId, req, jobType, prepare }: QueueVideoInput): Promise<Response> {
+/** A story's reserve: one video reserve per scene, plus the talking reserve when it has a voiceover. */
+export function storyReserveUsd(scenes: number, voiced: boolean): number {
+  const e = env();
+  return videoReserveUsd(e) * scenes + (voiced ? talkingReserveUsd(e) : 0);
+}
+
+export async function queueVideo({ userId, requestId, req, jobType, prepare, reserveUsd }: QueueVideoInput): Promise<Response> {
   const idempotencyKey = idempotencyKeyOf(req);
   const findPrev = (exec: Pick<typeof db, "select">, withinDay = true) =>
     exec
@@ -115,17 +124,20 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare }: Q
       }
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
       // must still fit under today's and this month's budget: one per video that can still run (every user's:
-      // running, or queued for less than the 30-minute queue timeout; talking videos at the talking reserve), one
-      // for this video, and every in-flight LoRA training's reserve.
+      // running, or queued for less than the 30-minute queue timeout; talking videos at the talking reserve; a
+      // story at one video reserve per scene, plus the talking reserve with a voiceover), one for this video, and
+      // every in-flight LoRA training's reserve.
       const e = env();
-      const [{ animate, talking }] = (await tx.execute(
-        sql`select count(*) filter (where kind <> 'talking')::int as animate, count(*) filter (where kind = 'talking')::int as talking
+      const [{ clips, voices }] = (await tx.execute(
+        sql`select (count(*) filter (where kind = 'animate')
+                    + coalesce(sum(jsonb_array_length(scenes)) filter (where kind = 'story' and jsonb_typeof(scenes) = 'array'), 0))::int as clips,
+                   count(*) filter (where kind = 'talking' or (kind = 'story' and char_length(prompt) > 0))::int as voices
               from videos
              where status = 'running' or (status = 'queued' and created_at > now() - interval '30 minutes')`,
-      )) as unknown as { animate: number; talking: number }[];
+      )) as unknown as { clips: number; voices: number }[];
       const trainings = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
-      const inFlight = videoReserveUsd(e) * Number(animate) + talkingReserveUsd(e) * Number(talking);
-      await assertCapacity(tx, new Date(), inFlight + reserveFor(jobType) + trainings);
+      const inFlight = videoReserveUsd(e) * Number(clips) + talkingReserveUsd(e) * Number(voices);
+      await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);
 
       const [video] = await tx
         .insert(videos)
@@ -143,6 +155,7 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare }: Q
           motion: values.motion,
           aspect: values.aspect,
           voice: values.voice ?? null,
+          scenes: values.scenes ?? null,
           ...(values.settings ? { settings: values.settings } : {}),
           seed,
           status: "queued",

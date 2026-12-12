@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { MediaGrid } from "@/components/ds/media-grid/media-grid";
-import { failedVideo, queuedVideo, sampleVideo, talkingVideo } from "./__fixtures__/videos";
+import { failedVideo, queuedVideo, sampleVideo, storyVideo, talkingVideo } from "./__fixtures__/videos";
 import { VideoTile } from "./video-tile";
 
 const LONG_PROMPT =
@@ -97,5 +97,15 @@ export const RtlPrompt: Story = {
   args: { video: sampleVideo({ prompt: "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd" }) },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByTestId("video-prompt")).toHaveAttribute("dir", "auto");
+  },
+};
+
+/** A story: the Story badge and a spoken "Story" prefix; with no voiceover the first scene's motion is the caption. */
+export const StoryTile: Story = {
+  args: { video: storyVideo({ prompt: "" }) },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-story-badge")).toHaveTextContent("Story");
+    await expect(c.getByTestId("video-prompt")).toHaveTextContent("she opens her eyes and smiles");
   },
 };

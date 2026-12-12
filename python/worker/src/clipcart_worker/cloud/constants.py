@@ -15,6 +15,8 @@ Pools: one Modal function per kind of work, each with its own lock prefix (jobs.
 - media    `run_media`    CPU + ffmpeg -> generate_video (Ken Burns locally; ltx_modal calls the real-models app)
                                       and generate_talking (tones/audiopulse locally; kokoro_modal and
                                       ditto_modal call the real-models app). SAPI never runs on Modal.
+                                      Also generate_story (story mode: one video-engine clip per scene, an
+                                      optional voiceover, one ffmpeg join; its rows are generate_video).
 """
 
 from __future__ import annotations
@@ -87,10 +89,14 @@ MEDIA_LEDGER_KIND: Final[str] = "generate_video"  # needs migration 0010 (usage_
 TALKING_LEDGER_KIND: Final[str] = "generate_talking"  # a talking job's own rows (0010 allows it too)
 MEDIA_CPU: Final[float] = 2.0
 MEDIA_MEMORY_MIB: Final[int] = 4096
-MEDIA_JOB_MAX_S: Final[int] = 1200  # the worker's 1080 s talking deadline (600 s for a video) + source, probe,
-# poster, upload
+# One video or talking job: the worker's 1080 s talking deadline (600 s for a video) + source, probe, poster,
+# upload. The drain's claim reserve (costs.media_reserve_usd) is sized on this.
+MEDIA_CLIP_JOB_S: Final[int] = 1200
+# The longest media job: a 6-scene story with a voiceover (clipcart_local.story_policy: 6 x 300 s scenes + 120 s
+# voice + 120 s join = 2040 s, then poster and upload). Sizes the Modal timeout. T1 checks the relation.
+MEDIA_JOB_MAX_S: Final[int] = 2160
 MEDIA_DRAIN_STOP_S: Final[int] = 900
-MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 2160
+MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 3120
 MEDIA_SCALEDOWN_S: Final[int] = 30
 # A real-model engine (ltx_modal, kokoro_modal, ditto_modal) runs on the `clipcart-real-models` app of the same
 # environment. Its container time is charged to the job as its own ledger row at that container's price (the
@@ -151,7 +157,8 @@ ANALYZE_POOL: Final[Pool] = Pool(
     timeout_s=ANALYZE_TIMEOUT_S, job_max_s=ANALYZE_JOB_MAX_S, linger_s=ANALYZE_LINGER_S,
 )
 MEDIA_POOL: Final[Pool] = Pool(
-    name="media", function="run_media", types=("generate_video", "generate_talking"), prefix=MEDIA_PREFIX,
+    name="media", function="run_media", types=("generate_video", "generate_talking", "generate_story"),
+    prefix=MEDIA_PREFIX,
     ledger_kind=MEDIA_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=MEDIA_CPU, cpu_limit=MEDIA_CPU,
     memory_mib=MEDIA_MEMORY_MIB, scaledown_s=MEDIA_SCALEDOWN_S, drain_stop_s=MEDIA_DRAIN_STOP_S,
     timeout_s=MEDIA_TIMEOUT_S, job_max_s=MEDIA_JOB_MAX_S, linger_s=LINGER_S,
@@ -166,6 +173,9 @@ FETCH_CPU: Final[float] = 2.0
 FETCH_MEMORY_MIB: Final[int] = 4096
 FETCH_TIMEOUT_S: Final[int] = 1800
 QUEUE_TIMEOUT_MIN: Final[int] = 30  # a job still waiting this long past run_after is failed (TIMEOUT)
+# "Try it free" guests (apps/web src/server/guests.ts) not linked to an account this long are deleted by the sweep.
+GUEST_TTL_HOURS: Final[int] = 24
+GUEST_DELETE_BATCH: Final[int] = 200  # per sweep run; the rest go on the next run
 SWEEP_TIMEOUT_S: Final[int] = 120
 WAKE_TIMEOUT_S: Final[int] = 30
 WAKE_MAX_INPUTS: Final[int] = 8

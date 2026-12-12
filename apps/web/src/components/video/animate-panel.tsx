@@ -7,6 +7,7 @@ import { LoadError } from "@/components/load-error";
 import { AnimateForm, type AnimateValues } from "@/components/video/animate-form";
 import { ChangeSource, SourcePicker } from "@/components/video/source-picker";
 import { readSource, type QuerySource } from "@/components/video/use-video-source";
+import { SignUpNotice, useGuest } from "@/components/guest";
 import { VideosOffNotice, useVideosEnabled } from "@/components/video/video-feature";
 import { useApi } from "@/hooks/use-api";
 import { useEndFrameCandidates } from "@/hooks/use-end-frame-candidates";
@@ -41,8 +42,10 @@ function Notice({ children }: { children: string }) {
  */
 export function AnimatePanel() {
   const source = readSource(useSearchParams());
+  const guest = useGuest();
   // Videos switched off: say so before anything is filled in (no form, no source fetch).
   if (!useVideosEnabled()) return <VideosOffNotice />;
+  if (guest) return <SignUpNotice what="make videos" />;
   if (!source) return <SourcePicker tab="video" verb="animate" />;
   return (
     <div className="space-y-3">

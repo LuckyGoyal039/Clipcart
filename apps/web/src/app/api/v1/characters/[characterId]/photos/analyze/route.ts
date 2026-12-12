@@ -72,4 +72,4 @@ export const POST = authed(async ({ user, params, req, requestId }) => {
     .where(and(eq(characterPhotos.characterId, c.id), ne(characterPhotos.status, "pending_upload")))
     .orderBy(asc(characterPhotos.createdAt), asc(characterPhotos.id));
   return json({ jobId, photos: await serializePhotos(c.id, fresh) }, 202);
-});
+}, { guests: true });

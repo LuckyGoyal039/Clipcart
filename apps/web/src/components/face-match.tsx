@@ -19,6 +19,7 @@ import { scoreBand } from "@/components/score";
 import { ApiProblem, api } from "@/lib/api";
 import type { FaceCompare, FaceCompareUploads } from "@/lib/api-types";
 import { preparePhoto } from "@/lib/resize";
+import { SignUpNotice, useGuest } from "@/components/guest";
 
 type Side = "a" | "b";
 type Picked = { file: File; url: string };
@@ -102,6 +103,7 @@ export function FaceMatch() {
   const [result, setResult] = useState<FaceCompare | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urls = useRef<string[]>([]);
+  const guest = useGuest();
 
   useEffect(() => {
     const list = urls.current; // the same array for the component's life (reset empties it in place)
@@ -181,6 +183,9 @@ export function FaceMatch() {
     setError(null);
     setPhase("pick");
   };
+
+  // Guests ("Try it free") get one image; the game needs an account.
+  if (guest) return <SignUpNotice what="play Face match" />;
 
   if ((phase === "done" || phase === "failed") && result) {
     return <ResultCard result={result} photos={photos} onReset={reset} />;

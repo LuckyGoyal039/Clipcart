@@ -32,4 +32,4 @@ export const POST = authed(async ({ user, params }) => {
   if (!updated) throw notCancellable();
   const [out] = await serializeGenerations([updated]);
   return json(out);
-});
+}, { guests: true });
