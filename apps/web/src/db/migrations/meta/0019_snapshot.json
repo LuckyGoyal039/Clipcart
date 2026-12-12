@@ -1,6 +1,6 @@
 {
   "id": "dd7258bd-5d40-42cf-87aa-a21bdb29799d",
-  "prevId": "da4aaff5-0bfc-55fe-9477-fa340434545e",
+  "prevId": "25e6a3f7-6be1-43d9-9dc4-ee82cf00a9b8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1205,6 +1205,18 @@
         "shared_at": {
           "name": "shared_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pack_name": {
+          "name": "pack_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pack_id": {
+          "name": "pack_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },

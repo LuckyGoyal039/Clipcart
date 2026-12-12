@@ -36,8 +36,13 @@ export function GalleryTile({ g }: { g: Generation }) {
         topRight={g.shareUrl ? <Badge className={glass} icon={Link2} testId="shared-chip">Shared</Badge> : undefined}
         bottomLeft={img && isActive(g) ? <GenerationStatusBadge gen={g} /> : undefined}
         bottomRight={
-          g.images.length > 1 || g.faceMethod === "prompt_only" ? (
-            <span className="flex gap-1">
+          g.images.length > 1 || g.faceMethod === "prompt_only" || g.pack ? (
+            <span className="flex min-w-0 gap-1">
+              {g.pack && (
+                <Badge className={glass} testId="pack-chip" title={`Photoshoot pack: ${g.pack.name}`}>
+                  Pack: {g.pack.name}
+                </Badge>
+              )}
               {g.faceMethod === "prompt_only" && (
                 <Badge className={glass} testId="method-chip" title="Prompt only: no face lock">
                   Prompt only

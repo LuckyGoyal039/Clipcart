@@ -195,4 +195,6 @@ export const listQuerySchema = z.object({
 export const listGenerationsQuerySchema = listQuerySchema.extend({
   characterId: z.uuid().optional(),
   status: z.enum(["queued", "running", "succeeded", "failed", "canceled"]).optional(),
+  /** Only the generations of one photoshoot pack (Generation.pack.id). */
+  packId: z.uuid().optional(),
 });

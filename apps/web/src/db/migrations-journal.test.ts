@@ -77,6 +77,16 @@ describe("migrations journal", () => {
     expect(body).toContain("'face_compare'");
   });
 
+  it("keeps the photo packs migration's reserved slot (0018) and only adds nullable columns", () => {
+    const packs = journal.entries.find((e) => e.tag === "0018_photo_packs");
+    expect(packs).toEqual(expect.objectContaining({ idx: 18, when: 1796930000000 }));
+    expect(packs!.when).toBeGreaterThan(CLOUD_FIRST_0010);
+    const body = fs.readFileSync(path.join(dir, "0018_photo_packs.sql"), "utf8");
+    expect(body).toContain('ADD COLUMN IF NOT EXISTS "pack_id" uuid');
+    expect(body).toContain('ADD COLUMN IF NOT EXISTS "pack_name" text');
+    expect(body).not.toMatch(/NOT NULL|DROP/);
+  });
+
   it("has a .sql file and a snapshot for every tag", () => {
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);

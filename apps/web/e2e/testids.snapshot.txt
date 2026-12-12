@@ -78,6 +78,7 @@ consent-checkbox
 copies-badge-*
 create-character
 create-tab-image
+create-tab-pack
 create-tab-talking
 create-tab-video
 create-tabs
@@ -118,6 +119,7 @@ gallery-item
 gallery-kind
 gallery-kind-images
 gallery-kind-videos
+gallery-pack-filter
 generate-button
 generated-image
 generation-card
@@ -191,6 +193,19 @@ nav-how-it-works
 negative-prompt-input
 notice-*
 num-images-*
+pack-blocked
+pack-character
+pack-character-picker
+pack-chip
+pack-eta
+pack-gallery-link
+pack-layout-select
+pack-no-characters
+pack-option-*
+pack-panel
+pack-picker
+pack-results
+pack-submit
 paired-diffs
 partial-notice
 pass-note-*

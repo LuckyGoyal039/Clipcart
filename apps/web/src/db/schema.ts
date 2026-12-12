@@ -237,6 +237,10 @@ export const generations = pgTable(
     stage: text("stage").notNull().default("queued"),
     progress: smallint("progress").notNull().default(0),
     idempotencyKey: text("idempotency_key"),
+    // Photoshoot pack (migration 0018): the 5 generations of one pack share pack_id; pack_name is the pack's
+    // name when it was made (lib/ui-config/photo-packs.ts). Null for a normal generation.
+    packId: uuid("pack_id"),
+    packName: text("pack_name"),
     gpuType: text("gpu_type"),
     queueMs: integer("queue_ms"),
     coldStartMs: integer("cold_start_ms"),

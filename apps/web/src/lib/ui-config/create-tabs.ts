@@ -19,6 +19,7 @@ export const CREATE_TABS: CreateTab[] = [
   { id: "image", label: "Image", enabled: () => true, testId: "create-tab-image" },
   { id: "video", label: "Video", enabled: (f) => f.video, testId: "create-tab-video" },
   { id: "talking", label: "Talking", enabled: (f) => f.talking, testId: "create-tab-talking" },
+  { id: "pack", label: "Photoshoot pack", enabled: () => true, testId: "create-tab-pack" },
 ];
 
 export const DEFAULT_CREATE_TAB = "image";

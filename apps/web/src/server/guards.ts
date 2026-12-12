@@ -1,10 +1,12 @@
 /** App-level cost guards (design §8). The kill switch and the global daily budget come from env. */
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { faceCompares, generations, jobs, videos } from "@/db/schema";
 import type { db } from "@/server/db";
 
-export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user
-export const MAX_ACTIVE_IMAGES = 8; // sum(numImages) over queued + running per user
+export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user (outside photoshoot packs)
+export const MAX_ACTIVE_IMAGES = 8; // sum(numImages) over queued + running per user (outside photoshoot packs)
+/** Photoshoot packs (POST /packs) queued or running per user. A pack's 5 generations have this slot instead of the two above. */
+export const MAX_ACTIVE_PACKS = 1;
 export const MAX_CHARACTERS_PER_USER = 5; // design §8; POST /characters answers 429 CHARACTER_LIMIT past it
 /**
  * Images per UTC day, the same for every signed-in user: sum(numImages) of today's queued, running
@@ -15,7 +17,7 @@ export const DAILY_IMAGE_LIMIT_PER_USER = 50;
 /** db itself or a transaction handle. */
 type Exec = Pick<typeof db, "select">;
 
-/** Queued + running generations of a user, and the images they will make. */
+/** Queued + running generations of a user, and the images they will make. A pack's generations are not counted (activePacks). */
 export async function activeLoad(exec: Exec, userId: string): Promise<{ generations: number; images: number }> {
   const [row] = await exec
     .select({
@@ -23,8 +25,17 @@ export async function activeLoad(exec: Exec, userId: string): Promise<{ generati
       images: sql<number>`coalesce(sum(${generations.numImages}), 0)::int`,
     })
     .from(generations)
-    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"])));
+    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"]), isNull(generations.packId)));
   return { generations: row?.generations ?? 0, images: row?.images ?? 0 };
+}
+
+/** Photoshoot packs of a user with at least one generation still queued or running. */
+export async function activePacks(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(distinct ${generations.packId})::int` })
+    .from(generations)
+    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"]), isNotNull(generations.packId)));
+  return row?.n ?? 0;
 }
 
 /**

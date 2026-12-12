@@ -623,6 +623,7 @@ paths:
       parameters:
         - { name: characterId, in: query, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/GenerationStatus' } }
+        - { name: packId, in: query, description: Only the generations of one photoshoot pack (`Generation.pack.id`)., schema: { type: string, format: uuid } }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -773,6 +774,53 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+
+  # ---------------------------------------------------------------- photoshoot packs
+  /api/v1/packs:
+    post:
+      tags: [generations]
+      summary: Make a photoshoot pack (5 generations, one per scene, in one go)
+      description: |
+        Queues one 1-image generation per scene of a pack (the packs and their scene prompts live in
+        apps/web/src/lib/ui-config/photo-packs.ts) for a saved character. The 5 generations share `pack.id`
+        and `pack.name`. Face method as Create's Auto: `lora_instantid` when the character has a ready LoRA
+        (and LoRA is on), else `instantid`. Every scene gets the shared negative prompt
+        ("watermark, text, logo, hat, sunglasses, blurry face, extra people"), then `negativePrompt` if sent.
+        Checks, in order: signed in, kill switch on (`GENERATION_DISABLED`), body valid, character owned,
+        Idempotency-Key replay, character has an accepted photo, then inside the same per-user lock as
+        POST /generations: replay again, one pack queued or running per user (`USER_QUEUE_LIMIT`; a pack
+        does not use Create's 3-generation / 8-image slots, and Create's generations do not block a pack),
+        the daily image cap (`USER_DAILY_LIMIT`: the pack counts 5 images), the cloud gate with a reserve
+        of $0.01 per pack image. Then the 5 generations and their 5 `generate` jobs are inserted in one
+        transaction and the cloud worker is woken once.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePackRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen before; returns the original pack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '202':
+          description: Queued. Poll each `GET /api/v1/generations/{id}`, or list them with `?packId=`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Character not ready (`PHOTOS_STILL_ANALYZING`, `NOT_ENOUGH_PHOTOS`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   # ---------------------------------------------------------------- videos (V2)
   /api/v1/videos:
@@ -1359,7 +1407,8 @@ components:
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
-        running images per user. For videos (separate caps): `USER_QUEUE_LIMIT` is 2 queued or running videos
+        running images per user (a photoshoot pack's generations are not counted there: a pack has its own
+        limit of 1 pack queued or running per user, also `USER_QUEUE_LIMIT`). For videos (separate caps): `USER_QUEUE_LIMIT` is 2 queued or running videos
         (`Retry-After: 60`) and `USER_DAILY_LIMIT` is 10 videos per UTC day.
       headers:
         Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
@@ -1727,6 +1776,37 @@ components:
           default: 0.9
           description: LoRA weight. Ignored for prompt_only and instantid.
 
+    CreatePackRequest:
+      type: object
+      additionalProperties: false
+      required: [characterId, packId]
+      properties:
+        characterId: { type: string, format: uuid, description: A saved character of yours with an accepted photo. }
+        packId:
+          type: string
+          enum: [travel, headshots, cinematic, festive, lifestyle]
+        layout:
+          type: string
+          enum: [square, portrait, landscape, tall, wide]
+          default: square
+          description: Square 1024x1024, Portrait 896x1152, Landscape 1152x896, Tall 768x1216, Wide 1216x768.
+        negativePrompt:
+          type: [string, 'null']
+          maxLength: 433
+          description: Added after the shared pack negative prompt (the sum stays within 500).
+
+    PackCreated:
+      type: object
+      required: [packId, generations]
+      properties:
+        packId: { type: string, format: uuid }
+        generations:
+          type: array
+          minItems: 5
+          maxItems: 5
+          description: In scene order.
+          items: { $ref: '#/components/schemas/Generation' }
+
     CreateGenerationRequest:
       type: object
       required: [prompt]
@@ -1777,6 +1857,15 @@ components:
         queuePosition:
           type: [integer, 'null']
           description: 1 = next to run. Only while queued.
+        pack:
+          description: The photoshoot pack this generation is one scene of (POST /api/v1/packs); null otherwise.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string, example: Travel }
+            - type: 'null'
         images:
           type: array
           items: { $ref: '#/components/schemas/GeneratedImage' }

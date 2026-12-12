@@ -1,5 +1,6 @@
 "use client";
 import { Images, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
@@ -39,9 +40,12 @@ export default function GalleryPage() {
   // Images | Videos lives in the URL (?tab=videos), so Back from a video lands on the Videos view again.
   const router = useRouter();
   const pathname = usePathname();
-  const kind: Kind = useSearchParams().get("tab") === "videos" ? "videos" : "images";
+  const params = useSearchParams();
+  const kind: Kind = params.get("tab") === "videos" ? "videos" : "images";
   const setKind = (k: Kind) => router.replace(k === "videos" ? `${pathname}?tab=videos` : pathname, { scroll: false });
-  const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}`;
+  // ?pack=<id> (Create's "See the pack in Gallery"): only that photoshoot pack's images.
+  const pack = /^[0-9a-f-]{36}$/i.test(params.get("pack") ?? "") ? params.get("pack") : null;
+  const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}${pack ? `&packId=${pack}` : ""}`;
   const { data, error, loading, reload, setData } = useApi<Page<Generation>>(kind === "images" ? path : null);
   const [more, setMore] = useState(false);
   const items = data?.data ?? [];
@@ -84,6 +88,14 @@ export default function GalleryPage() {
             onValueChange={setFilter}
             className="mb-6 max-w-full overflow-x-auto"
           />
+          {pack && (
+            <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted" data-testid="gallery-pack-filter">
+              Showing one photoshoot pack{items[0]?.pack ? `: ${items[0].pack.name}` : ""}.
+              <Link href={pathname} className="text-accent underline-offset-4 hover:underline focus-ring">
+                Show everything
+              </Link>
+            </p>
+          )}
           {error ? (
             <LoadError error={error} onRetry={reload} />
           ) : loading && !data ? (

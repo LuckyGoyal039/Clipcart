@@ -11,6 +11,7 @@ import { SegmentedControl } from "@/components/ds/segmented-control/segmented-co
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { Tabs } from "@/components/ds/tabs/tabs";
 import { LoadError } from "@/components/load-error";
+import { PackPanel } from "@/components/pack-panel";
 import { Studio } from "@/components/studio";
 import { AnimatePanel } from "@/components/video/animate-panel";
 import { TalkPanel } from "@/components/video/talk-panel";
@@ -109,6 +110,7 @@ const PANELS: Record<string, () => ReactNode> = {
   image: () => <ImagePanel />,
   video: () => <AnimatePanel />,
   talking: () => <TalkPanel />,
+  pack: () => <PackPanel />,
 };
 
 function CreateTabs() {
