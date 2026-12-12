@@ -29,7 +29,8 @@ test("/how-it-works: every section renders signed out, with the repo's numbers a
   expect(res?.status()).toBe(200);
   await expect(page).toHaveURL(/\/how-it-works$/);
   await expect(page.getByRole("heading", { level: 1, name: "One face, every scene, measured" })).toBeVisible();
-  for (const name of SECTIONS) await expect(page.getByRole("region", { name }), name).toBeVisible();
+  // .first(): the features table also sits in a scroll region named by its caption.
+  for (const name of SECTIONS) await expect(page.getByRole("region", { name }).first(), name).toBeVisible();
 
   const face = page.getByTestId("how-number-face-match");
   await expect(face).toContainText("95.3%");
