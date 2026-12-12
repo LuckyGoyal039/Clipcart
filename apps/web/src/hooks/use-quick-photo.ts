@@ -96,6 +96,21 @@ export function useQuickPhoto() {
     }
   }
 
+  /** Names are unique per user: a second quick photo in the same minute gets " (2)", " (3)"… */
+  async function createQuickCharacter(): Promise<Character> {
+    const base = quickName();
+    for (let i = 1; ; i++) {
+      try {
+        return await api<Character>("/api/v1/characters", {
+          method: "POST",
+          json: { name: i === 1 ? base : `${base} (${i})`, consent: { accepted: true, version: CONSENT_VERSION } },
+        });
+      } catch (e) {
+        if (!(e instanceof ApiProblem && e.code === "CHARACTER_NAME_TAKEN") || i >= 20) throw e;
+      }
+    }
+  }
+
   /** Creates the hidden character, uploads the photo and waits for the face check. */
   async function run(): Promise<Character | null> {
     if (missing) return null;
@@ -103,10 +118,7 @@ export function useQuickPhoto() {
     let created: Character | null = null;
     try {
       setPhase("creating");
-      created = await api<Character>("/api/v1/characters", {
-        method: "POST",
-        json: { name: quickName(), consent: { accepted: true, version: CONSENT_VERSION } },
-      });
+      created = await createQuickCharacter();
       setPhase("uploading");
       const photos = await uploadAll(created.id);
       if (photos.length === 0) {

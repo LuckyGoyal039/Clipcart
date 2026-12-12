@@ -139,7 +139,7 @@ test("One photo: the photo becomes a character behind the scenes, is checked, th
   await page.getByTestId("consent-checkbox").check({ force: true });
   await expect(page.getByTestId("generate-button")).toBeEnabled();
 
-  const created = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/characters" && r.request().method() === "POST");
+  const created = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/characters" && r.request().method() === "POST" && r.status() !== 409); // 409: same-minute name, retried
   const generated = postedGeneration(page);
   await page.getByTestId("generate-button").click();
   const charRes = await created;
@@ -174,9 +174,11 @@ test("One photo: a photo under 256 px is refused in plain words and nothing is g
   await expect(page.locator('[data-testid="upload-grid"] li[data-status="ready"]')).toHaveCount(1);
   await page.getByTestId("consent-checkbox").check({ force: true });
   await page.getByTestId("prompt-input").fill("a portrait");
-  const created = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/characters" && r.request().method() === "POST");
+  const created = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/characters" && r.request().method() === "POST" && r.status() !== 409); // 409: same-minute name, retried
   await page.getByTestId("generate-button").click();
-  const charId = (await (await created).json()).id as string;
+  const charRes = await created;
+  expect(charRes.status(), await charRes.text()).toBe(201);
+  const charId = (await charRes.json()).id as string;
   await settle(charId, () => ({ status: "rejected", reason: "too_small" }));
 
   const problem = page.getByTestId("quick-photo-problem");
