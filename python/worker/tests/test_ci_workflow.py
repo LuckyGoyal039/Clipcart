@@ -232,7 +232,11 @@ def test_release_order_is_build_then_migrate_then_promote():
     assert "migrate" in REL_JOBS["promote"]["needs"] and "build" in REL_JOBS["promote"]["needs"]
     assert "--prebuilt --prod --skip-domain" in _runs("build"), "the build must not reach the domain"
     assert "vercel promote" not in _runs("build") + _runs("migrate")
-    assert re.search(r"vercel promote \"\$DEPLOYMENT_URL\" --yes", _runs("promote"))
+    # Promote goes through Vercel's REST API with an explicit teamId (`vercel promote` picked the wrong scope twice).
+    promote = _runs("promote")
+    assert re.search(r"/v10/projects/\$\{VERCEL_PROJECT_ID\}/promote/\$\{dep_id\}\?\$\{team\}", promote)
+    assert 'team="teamId=${VERCEL_ORG_ID}"' in promote
+    assert "targets.production.id" in promote, "promote must wait until production really points at the new deployment"
     assert "needs.build.outputs.url" in str(REL_JOBS["promote"]["steps"])
 
 
