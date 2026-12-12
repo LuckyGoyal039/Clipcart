@@ -6,6 +6,12 @@
 import { MAX_PHOTO_BYTES, PHOTO_CONTENT_TYPES } from "./schemas";
 
 export const MAX_SIDE = 1536;
+/** The worker refuses a photo whose short side is under this (python clipcart_core/images.py MIN_SIDE). */
+export const MIN_SIDE = 256;
+
+function tooSmall(width: number, height: number): Error {
+  return new Error(`Photo too small (${width}×${height} px). Use one at least ${MIN_SIDE} px on its short side.`);
+}
 
 export type PreparedPhoto = { blob: Blob; contentType: string; width: number; height: number };
 
@@ -21,6 +27,10 @@ export async function preparePhoto(file: File): Promise<PreparedPhoto> {
   }
   const { width, height } = bitmap;
   const long = Math.max(width, height);
+  if (Math.min(width, height) < MIN_SIDE) {
+    bitmap.close();
+    throw tooSmall(width, height);
+  }
   if (long <= MAX_SIDE && file.size <= MAX_PHOTO_BYTES) {
     bitmap.close();
     return { blob: file, contentType: file.type, width, height };
@@ -28,6 +38,10 @@ export async function preparePhoto(file: File): Promise<PreparedPhoto> {
   const scale = Math.min(1, MAX_SIDE / long);
   const w = Math.round(width * scale);
   const h = Math.round(height * scale);
+  if (Math.min(w, h) < MIN_SIDE) {
+    bitmap.close();
+    throw new Error(`Photo too long and thin (${width}×${height} px). Crop it closer to the face.`);
+  }
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
