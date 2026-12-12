@@ -156,6 +156,22 @@ export const createUploadsSchema = z.strictObject({
     .max(MAX_PHOTOS_PER_CHARACTER, { error: `At most ${MAX_PHOTOS_PER_CHARACTER} files` }),
 });
 
+// ---------------------------------------------------------------- Face match game
+const faceMatchFile = z.strictObject({
+  contentType: z.enum(PHOTO_CONTENT_TYPES, { error: "Must be image/jpeg, image/png or image/webp" }),
+  sizeBytes: int(1, MAX_PHOTO_BYTES),
+});
+
+/** POST /face-compares/uploads: the two photos to upload (A and B). */
+export const createFaceCompareUploadsSchema = z.strictObject({ a: faceMatchFile, b: faceMatchFile });
+
+/** POST /face-compares: the keys the uploads step returned, and the consent tick. */
+export const createFaceCompareSchema = z.strictObject({
+  keyA: z.string({ error: "Must be a string" }).min(1).max(200),
+  keyB: z.string({ error: "Must be a string" }).min(1).max(200),
+  consent: z.literal(true, { error: "Confirm you have permission to use both photos" }),
+});
+
 /** A uuid, lowercased (the same id in two letter cases is one photo). */
 const photoId = z.uuid().transform((s) => s.toLowerCase());
 

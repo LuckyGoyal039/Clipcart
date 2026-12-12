@@ -6,6 +6,7 @@
  * part of a contract.
  * loras (M4) is created by migration 0009_loras.
  * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
+ * face_compares (the Face match game) is created by migration 0016_face_compare and written by the worker too.
  */
 import { sql } from "drizzle-orm";
 import {
@@ -469,7 +470,7 @@ export const videos = pgTable(
   ],
 );
 
-export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video", "generate_talking"] as const;
+export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video", "generate_talking", "face_compare"] as const;
 // V4: the job types whose payload is {videoId, characterId} and whose subject is a `videos` row. Cancel, lazy
 // expiry, queue position and character delete treat them alike.
 export const VIDEO_JOB_TYPES = ["generate_video", "generate_talking"] as const;
@@ -505,7 +506,7 @@ export const jobs = pgTable(
       .where(sql`type = 'train_lora'`),
     check(
       "jobs_type_check",
-      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video','generate_talking')`,
+      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video','generate_talking','face_compare')`,
     ),
     check("jobs_status_check", sql`${t.status} IN ('waiting','running','done','failed')`),
   ],
@@ -530,6 +531,37 @@ export const usageEvents = pgTable(
       "usage_events_kind_check",
       sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench','generate_video','generate_talking')`,
     ),
+  ],
+);
+
+// ------------------------------------------------------------------ Face match game (migration 0016)
+export const FACE_COMPARE_STATUSES = ["waiting", "running", "done", "failed"] as const;
+
+/**
+ * One "How alike are these two faces?" round. The two photos live at u/{userId}/fm/{id}/{a|b}.{ext} only until the
+ * worker scores them (then it deletes them; the sweeper deletes any left after 1 h). Its face_compare job has the SAME
+ * id, so the API reads the job's state with a primary-key join. The Python worker (clipcart_local/face_compare.py)
+ * writes status, score (ArcFace cosine, NULL when either photo has no usable face), face_a, face_b and finished_at.
+ */
+export const faceCompares = pgTable(
+  "face_compares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: text("status", { enum: FACE_COMPARE_STATUSES }).notNull().default("waiting"),
+    score: real("score"),
+    faceA: boolean("face_a"),
+    faceB: boolean("face_b"),
+    error: text("error"),
+    createdAt: createdAt(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [
+    index("face_compares_user_idx").on(t.userId, t.createdAt.desc()),
+    check("face_compares_status_check", sql`${t.status} IN ('waiting','running','done','failed')`),
+    check("face_compares_score_check", sql`${t.score} IS NULL OR ${t.score} BETWEEN -1 AND 1`),
   ],
 );
 

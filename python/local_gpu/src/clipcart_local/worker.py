@@ -7,6 +7,8 @@ placeholder (kenburns, needs_gpu=False) `--types generate_video` never touches C
 `generate_talking` (V4) speaks a script with the TTS engine (CLIPCART_TTS_ENGINE, default tones) and renders it
 with the talking engine (CLIPCART_TALKING_ENGINE, default audiopulse); with those CPU placeholders a talking-only
 worker never touches CUDA or the GPU lock either.
+`face_compare` (the Face match game) scores two uploaded photos against each other with the face models on the CPU
+(clipcart_local.face_compare); on Modal the analyze pool runs it. `--types face_compare` loads only the face models.
 
 Loads the models ONCE at startup, then loops: claim one job (FOR UPDATE SKIP LOCKED), run it,
 upload the WebP + 256 px thumbnail, record the result; poll every 2 s when the queue is empty.
@@ -33,7 +35,7 @@ from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
-from clipcart_local import analyze, policy, talking_job, video_job
+from clipcart_local import analyze, face_compare, policy, talking_job, video_job
 from clipcart_local.db import JOB_TYPES, LostLock
 from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
@@ -365,12 +367,14 @@ HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
     "analyze_photos": analyze.process_analyze,
     "generate_video": video_job.process_video,
     "generate_talking": talking_job.process_talking,
+    "face_compare": face_compare.process_face_compare,
 }
 
 # Job types whose subject row is not a generation register their crash handler here (fail_job).
 FAILERS: dict[str, Callable[[Runtime, dict[str, Any], Failure, Any], JobResult]] = {
     "generate_video": video_job.fail,
     "generate_talking": video_job.fail,  # kind-agnostic: fails or retries the job AND its videos row
+    "face_compare": face_compare.fail,  # fails or retries the job AND its face_compares row
 }
 
 
@@ -957,7 +961,7 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
     try:
         if "generate" in types:
             engine, faces, load_ms = load_models(args.offload)
-        elif "analyze_photos" in types:
+        elif "analyze_photos" in types or "face_compare" in types:
             engine, faces, load_ms = load_face_models()
         else:
             engine, faces, load_ms = None, None, 0

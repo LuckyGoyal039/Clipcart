@@ -66,6 +66,17 @@ describe("migrations journal", () => {
     expect(share!.when).toBeGreaterThan(CLOUD_FIRST_0010);
   });
 
+  it("keeps the face match migration's reserved `when` (0016, after cloud-first's 0010)", () => {
+    const fm = journal.entries.find((e) => e.tag === "0016_face_compare");
+    expect(fm).toMatchObject({ idx: 16, when: 1796910000000 });
+    expect(fm!.when).toBeGreaterThan(CLOUD_FIRST_0010);
+    // Expand only and idempotent: a new table and a wider jobs_type_check, nothing dropped for good.
+    const body = fs.readFileSync(path.join(dir, "0016_face_compare.sql"), "utf8");
+    expect(body).toContain('CREATE TABLE IF NOT EXISTS "face_compares"');
+    expect(body).toContain('DROP CONSTRAINT IF EXISTS "jobs_type_check"');
+    expect(body).toContain("'face_compare'");
+  });
+
   it("has a .sql file and a snapshot for every tag", () => {
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);

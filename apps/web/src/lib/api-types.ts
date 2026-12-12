@@ -231,3 +231,22 @@ export type DeleteAccountResponse = {
   filesPending: boolean;
   message?: string;
 };
+
+/** The Face match game (POST /face-compares, GET /face-compares/{compareId}). */
+export type FaceCompare = {
+  id: string;
+  status: "waiting" | "running" | "done" | "failed";
+  /** ArcFace cosine of the two largest faces (-1..1); null until done, and when either photo has no usable face. */
+  score: number | null;
+  faceA: boolean | null;
+  faceB: boolean | null;
+  /** Error code when failed (e.g. TIMEOUT, BUDGET_EXHAUSTED, SERVICE_PAUSED, VALIDATION_FAILED, INTERNAL). */
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type FaceMatchUploadTicket = { key: string; uploadUrl: string; method: "PUT"; headers: Record<string, string>; expiresAt: string };
+
+/** POST /face-compares/uploads. */
+export type FaceCompareUploads = { compareId: string; a: FaceMatchUploadTicket; b: FaceMatchUploadTicket };
