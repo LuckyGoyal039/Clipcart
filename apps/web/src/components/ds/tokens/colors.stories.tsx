@@ -46,7 +46,7 @@ export const Colors: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getAllByRole("listitem")).toHaveLength(77);
-    // The brand anchor is today's light accent.
-    await expect(c.getByTestId("swatch-brand-700")).toHaveTextContent("#bb3f0d");
+    // The brand anchor is the light-theme accent text colour (dark lime).
+    await expect(c.getByTestId("swatch-brand-700")).toHaveTextContent("#4d7c0f");
   },
 };
