@@ -41,6 +41,11 @@ export type EndFramePickerProps = Omit<EndFrameCandidates, "onOpen"> & {
   excludeId?: string | null;
   value: EndFrameChoice | null;
   onPick: (c: EndFrameChoice) => void;
+  /** The dialog's words; the defaults are the end frame's (the ad page reuses the picker for its presenter). */
+  title?: string;
+  description?: string;
+  emptyTitle?: string;
+  emptyBody?: string;
 };
 
 const TABS = [
@@ -64,6 +69,10 @@ export function EndFramePicker({
   excludeId,
   value,
   onPick,
+  title = "Choose the end frame",
+  description = "The clip moves on the start frame, then blends into this image.",
+  emptyTitle = "Nothing to end on yet",
+  emptyBody = "No other accepted photos or generated images of this character yet.",
 }: EndFramePickerProps) {
   const shown = items.filter((c) => choiceId(c) !== excludeId);
   const picked = value ? choiceId(value) : null;
@@ -72,8 +81,8 @@ export function EndFramePicker({
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      title="Choose the end frame"
-      description="The clip moves on the start frame, then blends into this image."
+      title={title}
+      description={description}
       testId="end-picker"
     >
       <div className="space-y-4">
@@ -102,8 +111,8 @@ export function EndFramePicker({
             <EmptyState
               icon={Images}
               size="sm"
-              title="Nothing to end on yet"
-              body="No other accepted photos or generated images of this character yet."
+              title={emptyTitle}
+              body={emptyBody}
               testId="end-picker-empty"
             />
           ) : (
