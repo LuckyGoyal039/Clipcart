@@ -219,7 +219,11 @@ export async function serializeVideos(rows: VideoRow[], opts: { withQueuePositio
   const photoIds = [...new Set(rows.map((r) => r.sourcePhotoId).filter((x): x is string => !!x))];
   const [imgs, photos, chars, endRows] = await Promise.all([
     imageIds.length
-      ? db.select({ id: generationImages.id, thumbKey: generationImages.thumbKey }).from(generationImages).where(inArray(generationImages.id, imageIds))
+      ? db
+          .select({ id: generationImages.id, thumbKey: generationImages.thumbKey, userId: generations.userId })
+          .from(generationImages)
+          .innerJoin(generations, eq(generations.id, generationImages.generationId))
+          .where(inArray(generationImages.id, imageIds))
       : Promise.resolve([]),
     photoIds.length
       ? db
