@@ -23,7 +23,7 @@ export const realEmail = (tag: string) => `e2e-h1-${RUN_ID}-${tag}-${Date.now()}
 export const IMAGES = path.resolve(__dirname, "images", "contract");
 export const FIXTURE_A = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
 
-export const REJECT_REASONS = ["no_face", "multiple_faces", "face_too_small", "too_blurry", "duplicate", "different_person", "unreadable"];
+export const REJECT_REASONS = ["no_face", "multiple_faces", "face_too_small", "too_blurry", "duplicate", "different_person", "unreadable", "too_small"];
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type ApiPhoto = {

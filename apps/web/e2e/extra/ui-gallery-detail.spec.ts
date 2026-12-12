@@ -217,6 +217,7 @@ test("two tabs (feed card and detail) both follow the same generation to the end
   // Only the front tab is guaranteed to poll (hidden tabs pause), so bring each to the front.
   await a.bringToFront();
   await expect(c.getByTestId("result-image")).toHaveCount(2, { timeout: 40_000 });
+  await c.getByTestId("details-toggle").click();
   await expect(c.getByTestId("best-match")).toContainText("0.62");
   await b.bringToFront();
   await expect(b.getByTestId("detail-thumb")).toHaveCount(2, { timeout: 40_000 });

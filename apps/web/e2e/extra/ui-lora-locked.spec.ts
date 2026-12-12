@@ -27,6 +27,7 @@ test("locked note, disabled Train, no LoRA chips", async ({ browser, baseURL }) 
   await expect(panel.getByTestId("lora-preset-quick")).toContainText("about 6 min");
   await expect(panel.getByTestId("lora-preset-standard")).toContainText("about 26 min");
   await expect(panel.getByTestId("lora-status")).toHaveCount(0);
+  await page.getByTestId("advanced-toggle").click();
   await expect(page.getByTestId("method-instantid")).toBeVisible();
   await expect(page.getByTestId("method-lora")).toHaveCount(0);
   await expect(page.getByTestId("method-lora_instantid")).toHaveCount(0);

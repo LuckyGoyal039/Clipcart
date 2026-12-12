@@ -10,6 +10,7 @@ import { LoadError } from "@/components/load-error";
 import { useApi } from "@/hooks/use-api";
 import { ApiProblem } from "@/lib/api";
 import type { Character, Generation, Me, Page } from "@/lib/api-types";
+import type { Subject } from "@/lib/ui-config/composer-fields";
 
 const SAMPLE_PROMPTS = [
   "studio portrait, soft window light, 85mm photo",
@@ -20,8 +21,21 @@ const SAMPLE_PROMPTS = [
 /**
  * Composer + feed of generations (newest first). Used by Create and the character page.
  * `rail`: from 1280px the composer (and `header`) sit in a sticky left rail next to the feed.
+ * `subject`: who is in the image (Create's "Who's in it?"); nobody and one photo show every generation.
  */
-export function Studio({ character, header, layout = "stack" }: { character: Character | null; header?: React.ReactNode; layout?: "stack" | "rail" }) {
+export function Studio({
+  character,
+  subject = "character",
+  onQuickCharacter,
+  header,
+  layout = "stack",
+}: {
+  character: Character | null;
+  subject?: Subject;
+  onQuickCharacter?: (c: Character) => void;
+  header?: React.ReactNode;
+  layout?: "stack" | "rail";
+}) {
   const [draft, setDraft] = useState<ComposerDraft>(defaultDraft);
   const feedRef = useRef<HTMLElement>(null);
   const { data: me, error: meError, reload: reloadMe } = useApi<Me>("/api/v1/me");
@@ -63,8 +77,9 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
     // A 429 means usage or the queue changed elsewhere (another tab): refresh the numbers.
     if (e instanceof ApiProblem && e.status === 429) void reloadMe();
   }
+  // "Make another like this": the same prompt and settings with a new random seed.
   const reuse = (g: Generation) => {
-    setDraft(draftFrom(g));
+    setDraft(draftFrom(g, false));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -74,7 +89,11 @@ export function Studio({ character, header, layout = "stack" }: { character: Cha
       {/* The stuck rail never grows past the viewport: it scrolls inside, so Generate stays reachable. */}
       <div className={cn("space-y-4", rail && "xl:sticky xl:top-6 xl:-m-1 xl:max-h-[calc(100dvh-3rem)] xl:overflow-y-auto xl:p-1")}>
         {header}
-        <Composer character={character} draft={draft} onDraftChange={setDraft} onCreated={onCreated} onCreateError={onCreateError} disabledReason={disabledReason} />
+        <Composer
+          character={character}
+          subject={subject}
+          onQuickCharacter={onQuickCharacter}
+          draft={draft} onDraftChange={setDraft} onCreated={onCreated} onCreateError={onCreateError} disabledReason={disabledReason} />
       </div>
       <section ref={feedRef} tabIndex={-1} aria-label="Your generations" className="min-w-0 space-y-4 focus:outline-none" data-testid="generation-feed">
         {error ? (

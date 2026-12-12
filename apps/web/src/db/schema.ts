@@ -136,6 +136,7 @@ export const REJECT_REASONS = [
   "duplicate",
   "different_person",
   "unreadable",
+  "too_small",
 ] as const;
 
 /** character_photos.analysis (written by the analyze_photos worker). */
@@ -191,7 +192,7 @@ export const characterPhotos = pgTable(
     check("character_photos_role_check", sql`${t.role} IN ('unassigned','train','holdout')`),
     check(
       "character_photos_reject_reason_check",
-      sql`${t.rejectReason} IS NULL OR ${t.rejectReason} IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable')`,
+      sql`${t.rejectReason} IS NULL OR ${t.rejectReason} IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable','too_small')`,
     ),
   ],
 );

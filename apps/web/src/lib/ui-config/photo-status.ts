@@ -13,7 +13,8 @@ export const REJECT_TEXT: Record<RejectReason, { label: string; fix: string }> =
     label: "Looks like a different person",
     fix: "Most photos of this character show someone else. Delete this one, or add more photos of the same person.",
   },
-  unreadable: { label: "Can't read file", fix: "Upload a JPEG, PNG or WebP photo, at least 256 px on each side." },
+  unreadable: { label: "Can't read file", fix: "Upload a JPEG, PNG or WebP photo." },
+  too_small: { label: "Photo too small (at least 256 × 256 px)", fix: "Use a bigger photo: at least 256 px on each side." },
 };
 
 /** What a photo's face check looks like. One key per distinct badge (rejections by reason). */

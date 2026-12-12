@@ -55,21 +55,25 @@ async function capturePosts(page: Page, body: Generation, delayMs = 0) {
 
 for (const theme of THEMES) {
   test.describe(`theme ${theme}`, () => {
-    test(`[${theme}] radiogroups: names, exactly 2 methods (no LoRA), exactly 4 counts, defaults`, async ({ browser, baseURL }) => {
+    test(`[${theme}] radiogroups: names, Auto + 2 methods under Advanced (no LoRA), counts 1 / 2 / 4, defaults`, async ({ browser, baseURL }) => {
       const ctx = await themedContext(browser, baseURL!, U.state, theme);
       const page = await ctx.newPage();
       await openCharacter(page, charId, theme);
+      await expect(page.getByTestId("method-picker")).toHaveCount(0); // picked automatically
+      await page.getByTestId("advanced-toggle").click();
       const methods = page.getByRole("radiogroup", { name: "Face method" }).getByRole("radio");
-      await expect(methods).toHaveCount(2);
-      await expect(methods.nth(0)).toHaveAttribute("data-testid", "method-instantid");
-      await expect(methods.nth(1)).toHaveAttribute("data-testid", "method-prompt_only");
+      await expect(methods).toHaveCount(3);
+      await expect(methods.nth(0)).toHaveAttribute("data-testid", "method-auto");
+      await expect(methods.nth(1)).toHaveAttribute("data-testid", "method-instantid");
+      await expect(methods.nth(2)).toHaveAttribute("data-testid", "method-prompt_only");
       await expect(page.getByRole("radiogroup", { name: "Face method" })).not.toContainText(/lora/i);
-      const counts = page.getByRole("radiogroup", { name: "Images" }).getByRole("radio");
-      await expect(counts).toHaveCount(4);
-      for (let i = 1; i <= 4; i++) await expect(page.getByTestId(`num-images-${i}`)).toHaveText(String(i));
+      const counts = page.getByRole("radiogroup", { name: "How many" }).getByRole("radio");
+      await expect(counts).toHaveCount(3);
+      for (const i of [1, 2, 4]) await expect(page.getByTestId(`num-images-${i}`)).toHaveText(String(i));
+      await expect(page.getByTestId("num-images-3")).toHaveCount(0);
       await expect(page.getByTestId("num-images-5")).toHaveCount(0);
       await expect(page.getByTestId("num-images-0")).toHaveCount(0);
-      await expect(page.getByTestId("method-instantid")).toHaveAttribute("aria-checked", "true");
+      await expect(page.getByTestId("method-auto")).toHaveAttribute("aria-checked", "true");
       await expect(page.getByTestId("num-images-1")).toHaveAttribute("aria-checked", "true");
       // exactly one checked per group
       await expect(page.locator('[data-testid^="method-"][aria-checked="true"]')).toHaveCount(1);
@@ -81,6 +85,7 @@ for (const theme of THEMES) {
       const ctx = await themedContext(browser, baseURL!, U.state, theme);
       const page = await ctx.newPage();
       await openCharacter(page, charId, theme);
+      await page.getByTestId("advanced-toggle").click();
       await page.getByTestId("method-instantid").focus();
       // ARIA radio group: one Tab stop per group, arrows move focus and selection.
       await page.keyboard.press("ArrowRight");
@@ -109,15 +114,13 @@ for (const theme of THEMES) {
       const slider = page.locator("#identity");
       await expect(slider).toBeEnabled();
       const before = await slider.inputValue();
-      await expect(page.getByTestId("advanced-toggle")).toContainText(`id ${Number(before).toFixed(2)}`);
+      await expect(page.getByTestId("advanced-toggle")).toHaveText(/^\s*Advanced settings\s*$/);
       await page.getByTestId("method-prompt_only").click();
       await expect(slider).toBeDisabled();
       await expect(page.getByText("Only used by InstantID")).toBeVisible();
-      await expect(page.getByTestId("advanced-toggle")).toContainText("id —");
       await page.getByTestId("method-instantid").click();
       await expect(slider).toBeEnabled();
       await expect(slider).toHaveValue(before);
-      await expect(page.getByTestId("advanced-toggle")).toContainText(`id ${Number(before).toFixed(2)}`);
       await expect(page.getByText("Only used by InstantID")).toHaveCount(0);
       await ctx.close();
     });
@@ -144,8 +147,8 @@ for (const theme of THEMES) {
       const ctx = await themedContext(browser, baseURL!, U.state, theme);
       const page = await ctx.newPage();
       await openCharacter(page, charId, theme);
-      await page.getByTestId("num-images-3").click();
-      const on = page.getByTestId("num-images-3");
+      await page.getByTestId("num-images-4").click();
+      const on = page.getByTestId("num-images-4");
       const off = page.getByTestId("num-images-2");
       // The chips fade between colours (transition-colors): read them once selected and the fade is over.
       await expect(on.and(page.locator('[aria-checked="true"], [aria-pressed="true"]'))).toHaveCount(1);
@@ -166,9 +169,9 @@ for (const theme of THEMES) {
       queuedGen ??= await fetchGen(page, g.queued.id);
       const posts = await capturePosts(page, queuedGen);
       await openCharacter(page, charId, theme);
+      await page.getByTestId("advanced-toggle").click();
       await page.getByTestId("method-prompt_only").click();
       await page.getByTestId("num-images-4").click();
-      await page.getByTestId("advanced-toggle").click();
       await page.getByTestId("seed-input").fill(String(MAX_SEED - 3));
       await page.getByTestId("prompt-input").fill("keyboard submit");
       await expect(page.getByTestId("generate-button")).toBeEnabled();
@@ -187,8 +190,9 @@ test("chip colours change between light and dark (tokens, not fixed colours)", a
     const ctx = await themedContext(browser, baseURL!, U.state, theme);
     const page = await ctx.newPage();
     await openCharacter(page, charId, theme);
+    await page.getByTestId("advanced-toggle").click();
     const off = page.getByTestId("method-prompt_only");
-    const on = page.getByTestId("method-instantid");
+    const on = page.getByTestId("method-auto");
     colours[theme] = [await css(off, "color"), await css(on, "color"), await css(off, "border-color")];
     await ctx.close();
   }
@@ -197,15 +201,15 @@ test("chip colours change between light and dark (tokens, not fixed colours)", a
   expect(colours.light[2]).not.toBe(colours.dark[2]);
 });
 
-test("seed span boundary: MAX_SEED-2 ok for 3 images, blocked for 4", async ({ browser, baseURL }) => {
+test("seed span boundary: MAX_SEED-1 ok for 2 images, blocked for 4", async ({ browser, baseURL }) => {
   const ctx = await themedContext(browser, baseURL!, U.state, "light");
   const page = await ctx.newPage();
   await openCharacter(page, charId);
   await page.getByTestId("prompt-input").fill("a portrait");
   await page.getByTestId("advanced-toggle").click();
-  await page.getByTestId("seed-input").fill(String(MAX_SEED - 2));
+  await page.getByTestId("seed-input").fill(String(MAX_SEED - 1));
   const button = page.getByTestId("generate-button");
-  await page.getByTestId("num-images-3").click();
+  await page.getByTestId("num-images-2").click();
   await expect(button).toBeEnabled();
   await page.getByTestId("num-images-4").click();
   await expect(button).toBeDisabled();
@@ -214,7 +218,7 @@ test("seed span boundary: MAX_SEED-2 ok for 3 images, blocked for 4", async ({ b
   await ctx.close();
 });
 
-test("default create body is instantid with numImages 1", async ({ browser, baseURL }) => {
+test("default create body is instantid (Auto, no LoRA) with numImages 1", async ({ browser, baseURL }) => {
   const ctx = await themedContext(browser, baseURL!, U.state, "light");
   const page = await ctx.newPage();
   queuedGen ??= await fetchGen(page, g.queued.id);
@@ -234,8 +238,9 @@ test("a created multi-image generation appears as a queued card with one pending
   queuedGen ??= await fetchGen(page, g.queued.id);
   const posts = await capturePosts(page, queuedGen);
   await openCharacter(page, charId, "dark");
+  await page.getByTestId("advanced-toggle").click();
   await page.getByTestId("method-prompt_only").click();
-  await page.getByTestId("num-images-3").click();
+  await page.getByTestId("num-images-4").click();
   await page.getByTestId("prompt-input").fill("three please");
   await page.getByTestId("generate-button").click();
   await expect.poll(() => posts.length).toBe(1);
@@ -244,6 +249,7 @@ test("a created multi-image generation appears as a queued card with one pending
   await expect(c.getByTestId("result-pending")).toHaveCount(3);
   await expect(c.getByTestId("result-image")).toHaveCount(0);
   await expect(c.getByTestId("stage-label")).toContainText("In queue");
+  await c.getByTestId("details-toggle").click();
   await expect(c.getByTestId("meta-method")).toContainText("Prompt only");
   await expect(c.getByTestId("meta-identity")).toContainText("—");
   await ctx.close();
@@ -275,8 +281,10 @@ test("Create page (/create?character=) renders the same pickers and sends them",
   const posts = await capturePosts(page, queuedGen);
   await page.goto(`/create?character=${charId}`);
   await expect(page.getByTestId("composer")).toBeVisible({ timeout: PAGE_LOAD });
-  await expect(page.getByTestId("method-picker")).toBeVisible();
   await expect(page.getByTestId("image-count-picker")).toBeVisible();
+  await expect(page.getByLabel("Layout", { exact: true })).toBeVisible();
+  await page.getByTestId("advanced-toggle").click();
+  await expect(page.getByTestId("method-picker")).toBeVisible();
   await page.getByTestId("method-prompt_only").click();
   await page.getByTestId("num-images-2").click();
   await page.getByTestId("prompt-input").fill("from create");
@@ -286,20 +294,22 @@ test("Create page (/create?character=) renders the same pickers and sends them",
   await ctx.close();
 });
 
-test("Reuse settings on an InstantID ×2 card resets a prompt_only ×4 draft to InstantID ×2", async ({ browser, baseURL }) => {
+test("Make another like this on an InstantID ×2 card resets a prompt_only ×4 draft to InstantID ×2 with a new seed", async ({ browser, baseURL }) => {
   const ctx = await themedContext(browser, baseURL!, U.state, "light");
   const page = await ctx.newPage();
   await openCharacter(page, charId);
   await expect(card(page, g.insta2.id)).toBeVisible({ timeout: PAGE_LOAD });
+  await page.getByTestId("advanced-toggle").click();
   await page.getByTestId("method-prompt_only").click();
   await page.getByTestId("num-images-4").click();
-  await card(page, g.insta2.id).getByRole("button", { name: "Reuse settings" }).click();
+  await page.getByTestId("seed-input").fill("123");
+  await card(page, g.insta2.id).getByRole("button", { name: "Make another like this" }).click();
   await expect(page.getByTestId("method-instantid")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("num-images-2")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("generate-button")).toContainText("Generate 2");
-  await expect(page.getByTestId("advanced-toggle")).toContainText("id 0.65");
-  await page.getByTestId("advanced-toggle").click();
-  await expect(page.getByTestId("seed-input")).toHaveValue("4242");
+  await expect(page.locator("#identity")).toHaveValue("0.65");
+  // Same prompt and settings, NEW random seed (empty = random), not the card's 4242.
+  await expect(page.getByTestId("seed-input")).toHaveValue("");
   await ctx.close();
 });
 
@@ -314,9 +324,10 @@ test("Try again on a failed prompt_only ×3 card keeps the method and count and 
   await expect(c.getByTestId("result-missing")).toHaveCount(3);
   await expect(c.getByTestId("result-pending")).toHaveCount(0);
   await c.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("advanced-toggle").click();
+  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
+  // A copied count outside 1 / 2 / 4 still shows (and is sent) as it was.
+  await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("seed-input")).toHaveValue("");
   await ctx.close();
 });

@@ -58,9 +58,10 @@ for (const theme of THEMES) {
     await page.getByTestId("prompt-input").fill("a portrait");
     const button = page.getByTestId("generate-button");
     const composer = page.getByTestId("composer");
+    await page.getByTestId("advanced-toggle").click();
     for (const method of ["instantid", "prompt_only"]) {
       await page.getByTestId(`method-${method}`).click();
-      for (let n = 1; n <= 4; n++) {
+      for (const n of [1, 2, 4]) {
         await page.getByTestId(`num-images-${n}`).click();
         await expect(button).toBeDisabled();
         await expect(composer).toContainText("Daily image limit reached · resets 00:00 UTC");
@@ -132,7 +133,7 @@ test("after a create, Studio reloads /me and turns Generate off once the cap is 
   await ctx.close();
 });
 
-test("47 used: 4 images says \"Only 3 images left today\" (plural); 3 is allowed", async ({ browser, baseURL }) => {
+test("47 used: 4 images says \"Only 3 images left today\" (plural); 2 is allowed", async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const u = await user(browser, baseURL!, "capfew");
   await seedUsage(u.userId, u.chars[0], [...today(11), { numImages: 3, status: "succeeded" }]); // 47
@@ -144,7 +145,7 @@ test("47 used: 4 images says \"Only 3 images left today\" (plural); 3 is allowed
   await page.getByTestId("num-images-4").click();
   await expect(button).toBeDisabled();
   await expect(page.getByTestId("composer")).toContainText("Only 3 images left today");
-  await page.getByTestId("num-images-3").click();
+  await page.getByTestId("num-images-2").click();
   await expect(button).toBeEnabled();
   await expect(page.getByTestId("composer")).not.toContainText("left today");
   await ctx.close();
@@ -266,7 +267,7 @@ test("3 active generations: the toast names the generation limit", async ({ brow
   await ctx.close();
 });
 
-test("Reuse settings of a partial ×4 copies the requested 4 (not the 3 made) and the cap then blocks it", async ({ browser, baseURL }) => {
+test("Make another like this on a partial ×4 copies the requested 4 (not the 3 made) and the cap then blocks it", async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const u = await user(browser, baseURL!, "capreuse");
   await seedUsage(u.userId, u.chars[0], [...today(11)]); // 44 today, + the partial (4, created now) = 48
@@ -283,7 +284,8 @@ test("Reuse settings of a partial ×4 copies the requested 4 (not the 3 made) an
   await page.getByTestId("num-images-2").click();
   await page.getByTestId("prompt-input").fill("x");
   await expect(page.getByTestId("generate-button")).toBeEnabled();
-  await c.getByRole("button", { name: "Reuse settings" }).click();
+  await c.getByRole("button", { name: "Make another like this" }).click();
+  await page.getByTestId("advanced-toggle").click();
   await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("num-images-4")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("generate-button")).toBeDisabled();
