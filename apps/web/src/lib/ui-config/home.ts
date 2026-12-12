@@ -47,7 +47,7 @@ export type UseCase = {
 
 /** The "Use cases" row on /home. Other features in progress switch themselves on here (`ready`). */
 export const USE_CASES: UseCase[] = [
-  { id: "ad", title: "Create an ad", description: "A product shot with your character.", href: "/create?tab=ad", icon: Megaphone, ready: false, testId: "use-case-ad" },
+  { id: "ad", title: "Create an ad", description: "Your character presents a product.", href: "/ad", icon: Megaphone, ready: true, testId: "use-case-ad" },
   { id: "pack", title: "Photoshoot pack", description: "A set of looks in one go.", href: "/create?tab=pack", icon: Images, ready: false, testId: "use-case-pack" },
   { id: "story", title: "Story video", description: "A few scenes stitched into one clip.", href: "/story", icon: Sparkles, ready: true, testId: "use-case-story" },
   { id: "face-match", title: "Face match", description: "How alike are two faces?", href: "/face-match", icon: ScanFace, ready: true, testId: "use-case-face-match" },

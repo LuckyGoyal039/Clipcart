@@ -383,3 +383,18 @@ def test_claim_scope_is_refused_in_production():
     with pytest.raises(CloudConfigError):
         s.check_stage()
     CloudSettings.from_environ({"CLIPCART_ENV": "dev", "CLIPCART_MODAL_ENV": "dev", "CLAIM_EMAIL_LIKE": "x%"}).check_stage()
+
+
+def test_delete_expired_guests_sql_deletes_jobs_then_the_guest_users_in_one_statement():
+    conn = FakeConn(lambda sql, params: FakeCursor([{"id": "guest1"}]) if 'DELETE FROM "user"' in sql else None)
+    repo = queue_sql.QueueOps(conn)
+    assert repo.delete_expired_guests(24, 50) == ["guest1"]
+    (e,) = [x for x in conn.log if 'DELETE FROM "user"' in x["sql"]]
+    assert e["params"] == {"hours": 24, "limit": 50, "email": None} and e["depth"] == 1
+    assert "is_anonymous = true" in e["sql"] and "DELETE FROM jobs" in e["sql"] and "{scope}" not in e["sql"]
+    assert "email LIKE" not in e["sql"]
+    # a dev claim scope only ever deletes guests whose email matches
+    scoped = queue_sql.QueueOps(conn, email_like="e2e-%")
+    scoped.delete_expired_guests()
+    assert "AND email LIKE %(email)s::text" in conn.log[-1]["sql"] and conn.log[-1]["params"]["email"] == "e2e-%"
+    assert conn.log[-1]["params"]["hours"] == 24

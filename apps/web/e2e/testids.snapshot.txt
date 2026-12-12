@@ -9,6 +9,25 @@ account-delete-reauth
 account-delete-reauth-note
 account-delete-submit
 account-email
+ad-aspect
+ad-aspect-*
+ad-character
+ad-count
+ad-cta
+ad-error
+ad-form
+ad-loading
+ad-no-character
+ad-point-*
+ad-presenter
+ad-presenter-change
+ad-presenter-choose
+ad-product
+ad-script
+ad-script-rebuild
+ad-submit
+ad-tone
+ad-tone-*
 advanced-toggle
 animate-aspect
 animate-aspect-*
@@ -109,6 +128,8 @@ generation-feed
 google-linked
 google-linked-detail
 google-logo
+guest-banner
+guest-banner-sign-up
 headline
 home-action-image
 home-action-talking
@@ -136,6 +157,7 @@ landing-demo
 landing-footer
 landing-how-link
 landing-start
+landing-try-free
 layout-select
 leaderboard
 leaderboard-empty
@@ -226,6 +248,8 @@ share-stop
 share-url
 share-visit
 shared-chip
+sign-up-notice
+sign-up-notice-link
 source-change
 source-option
 source-picker
@@ -281,6 +305,7 @@ user-menu
 user-menu-mobile
 user-menu-profile
 user-menu-sign-out
+user-menu-sign-up
 user-menu-theme
 user-name
 video-camera
@@ -317,6 +342,7 @@ video-story-scene-note
 video-story-scenes
 video-talking-badge
 video-transcript
+videos-create-ad
 videos-empty
 videos-load-more
 videos-off

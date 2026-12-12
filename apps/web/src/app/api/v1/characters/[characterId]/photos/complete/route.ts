@@ -84,4 +84,4 @@ export const POST = authed(async ({ user, params, req, requestId }) => {
     .from(characterPhotos)
     .where(and(eq(characterPhotos.characterId, c.id), inArray(characterPhotos.id, ids)));
   return json({ jobId, photos: await serializePhotos(c.id, fresh) }, 202);
-});
+}, { guests: true });

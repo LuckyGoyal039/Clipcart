@@ -1,6 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { SignUpNotice, useGuest } from "@/components/guest";
 import { TalkingForm, type TalkingValues } from "@/components/video/talking-form";
 import { ChangeSource, SourcePicker } from "@/components/video/source-picker";
 import { SourceNotice, VideoSourceLoader, problemText, readSource, type LoadedSource } from "@/components/video/use-video-source";
@@ -24,8 +25,10 @@ export function TalkPanel() {
   const source = readSource(useSearchParams());
   const videosOn = useVideosEnabled();
   const talkingOn = useTalkingEnabled();
+  const guest = useGuest();
   if (!videosOn) return <VideosOffNotice />;
   if (!talkingOn) return <TalkingOffNotice />;
+  if (guest) return <SignUpNotice what="make photos talk" />;
   if (!source) return <SourcePicker tab="talking" verb="make talk" />;
   return (
     <div className="space-y-3">

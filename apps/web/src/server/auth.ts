@@ -1,11 +1,13 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { anonymous } from "better-auth/plugins/anonymous";
 import { headers } from "next/headers";
 import { db } from "./db";
 import { env } from "./env";
 import { accountOptions, authErrorURL, googleRedirectUri, isGoogleEnabled, socialProviders, userOptions } from "./google-auth";
+import { GUEST_DETAIL, moveGuestData } from "./guests";
 import { PROFILE_PATHS, profileProblem } from "./profile-rules";
 import * as schema from "@/db/schema";
 import { FRESH_SIGN_IN_MINUTES } from "@/lib/account-delete";
@@ -50,13 +52,28 @@ function createAuth() {
   // Name and image limits on sign-up and profile updates (Better Auth accepts any string by itself).
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      // A guest connects Google by signing up with it (which moves their image), never by linking it to the guest.
+      if (ctx.path === "/link-social" && (await getSessionFromCtx(ctx))?.user.isAnonymous) {
+        throw new APIError("FORBIDDEN", { message: GUEST_DETAIL.action, code: "SIGN_UP_REQUIRED" });
+      }
       if (!PROFILE_PATHS.has(ctx.path)) return;
       const problem = profileProblem(ctx.body);
       if (problem) throw new APIError("BAD_REQUEST", { message: problem, code: "INVALID_PROFILE" });
     }),
   },
   telemetry: { enabled: false },
-  plugins: [nextCookies()],
+  plugins: [
+    // "Try it free" (server/guests.ts): a guest session without an account. Signing up or in while a guest runs
+    // onLinkAccount (the guest's image and photo move to the account), then the plugin deletes the guest user.
+    anonymous({
+      generateName: () => "Guest",
+      onLinkAccount: async ({ anonymousUser, newUser }) => {
+        if (newUser.user.isAnonymous) return;
+        await moveGuestData(anonymousUser.user.id, newUser.user.id);
+      },
+    }),
+    nextCookies(),
+  ],
   });
 }
 

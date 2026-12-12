@@ -8,7 +8,9 @@ Steps, each in its own try so one failure never skips the next:
               waiting video and talking jobs too, with their queued videos (the web's lazy-expiry rule).
 3. control  - the badge's control row (worker_heartbeats `modal:control`): paused (killed | breaker_open |
               over_budget) or idle.
-4. spawn    - the same check as the wake endpoint for every pool (kill switch, breakers, budgets; jobs
+4. guests   - "Try it free" guests not linked to an account within GUEST_TTL_HOURS are deleted with their rows
+              (their files go with the daily housekeep orphan pass: files of users that no longer exist).
+5. spawn    - the same check as the wake endpoint for every pool (kill switch, breakers, budgets; jobs
               waiting while paused or over budget fail at once); a DB error fails open with one spawn per pool.
 Old pending uploads, old heartbeat rows and orphan files are the daily `housekeep` function's job.
 
@@ -28,7 +30,13 @@ from pathlib import Path
 from typing import Any
 
 from clipcart_worker.cloud.breaker import Breaker
-from clipcart_worker.cloud.constants import LORA_MOUNT, POOLS, QUEUE_TIMEOUT_MIN, TRAIN_QUEUE_TIMEOUT_MIN
+from clipcart_worker.cloud.constants import (
+    GUEST_TTL_HOURS,
+    LORA_MOUNT,
+    POOLS,
+    QUEUE_TIMEOUT_MIN,
+    TRAIN_QUEUE_TIMEOUT_MIN,
+)
 from clipcart_worker.cloud.logs import emit
 from clipcart_worker.cloud.settings import CloudSettings
 from clipcart_worker.cloud.train_sql import check_and_spawn_train
@@ -76,7 +84,7 @@ def _paused_reason(deps: SweepDeps, repo: Any) -> str | None:
 
 def sweep(deps: SweepDeps) -> dict[str, Any]:
     out: dict[str, Any] = {"reset": {}, "overdue": None, "overdueAnalyze": None, "overdueVideos": None,
-                           "control": None, "spawned": {}, "errors": {}}
+                           "guests": None, "control": None, "spawned": {}, "errors": {}}
     repo = None
     try:
         repo = deps.repo_factory()
@@ -100,6 +108,10 @@ def sweep(deps: SweepDeps) -> dict[str, Any]:
             out["overdueVideos"] = len(repo.fail_overdue_videos(QUEUE_TIMEOUT_MIN))
         except Exception as exc:  # noqa: BLE001
             out["errors"]["overdue_videos"] = type(exc).__name__
+        try:
+            out["guests"] = len(repo.delete_expired_guests(GUEST_TTL_HOURS))
+        except Exception as exc:  # noqa: BLE001
+            out["errors"]["guests"] = type(exc).__name__
         try:
             reason = _paused_reason(deps, repo)
             repo.write_control(reason, deps.settings.stage)

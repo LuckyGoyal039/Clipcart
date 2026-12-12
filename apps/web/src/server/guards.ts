@@ -109,3 +109,15 @@ export async function faceComparesToday(exec: Exec, userId: string): Promise<num
     );
   return row?.n ?? 0;
 }
+
+// ---------------------------------------------------------------- guests ("Try it free", server/guests.ts)
+/** Images one guest can make in total (numImages is forced to 1); a 2nd generation is 403 SIGN_UP_REQUIRED. */
+export const GUEST_IMAGES_PER_GUEST = 1;
+/** Guest images per client IP per UTC day (a keyed hash of the IP is stored on the generation, never the IP). */
+export const GUEST_IMAGES_PER_IP_PER_DAY = 1;
+/** Guest images per UTC day across the whole site; past it every guest is asked to sign up. */
+export const GUEST_IMAGES_PER_DAY = 30;
+/** Characters a guest can have: the hidden "One photo" one. */
+export const MAX_GUEST_CHARACTERS = 1;
+/** Photos a guest character can hold (One photo uploads exactly one). */
+export const MAX_GUEST_PHOTOS = 1;

@@ -173,6 +173,9 @@ FETCH_CPU: Final[float] = 2.0
 FETCH_MEMORY_MIB: Final[int] = 4096
 FETCH_TIMEOUT_S: Final[int] = 1800
 QUEUE_TIMEOUT_MIN: Final[int] = 30  # a job still waiting this long past run_after is failed (TIMEOUT)
+# "Try it free" guests (apps/web src/server/guests.ts) not linked to an account this long are deleted by the sweep.
+GUEST_TTL_HOURS: Final[int] = 24
+GUEST_DELETE_BATCH: Final[int] = 200  # per sweep run; the rest go on the next run
 SWEEP_TIMEOUT_S: Final[int] = 120
 WAKE_TIMEOUT_S: Final[int] = 30
 WAKE_MAX_INPUTS: Final[int] = 8

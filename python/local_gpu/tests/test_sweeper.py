@@ -281,6 +281,19 @@ def test_timer_mode_deletes_only_files_of_users_that_are_gone():
     assert st.deleted == [k["gone"]] and rep.orphan == 2
 
 
+def test_a_live_row_keeps_its_file_when_the_user_in_the_key_is_gone():
+    """A guest signed up: their rows now belong to the new account, a straggler file still has the guest's prefix."""
+    repo, st = FakeSweepRepo(), FakeListStorage()
+    repo.photos = {(uid(1), C1)}
+    repo.gens = {(uid(2), C1), (uid(3), None)}
+    kept = [st.add(photo_key("guestGone01", C1, uid(1))), st.add(gen_key("guestGone01", C1, uid(2))),
+            st.add(nochar_gen_key("guestGone01", uid(3)))]
+    gone = st.add(nochar_gen_key("guestGone01", uid(4)))  # its row is gone too: still deleted
+    rep = S.sweep_orphans(repo, st, delete=True, mode="timer", now=NOW)
+    assert (rep.alive, rep.user_gone, rep.orphan) == (3, 1, 0)
+    assert st.deleted == [gone] and all(k in st.objects for k in kept)
+
+
 def test_max_delete_and_delete_errors():
     repo, st = FakeSweepRepo(), FakeListStorage()
     keys = [st.add(gen_key("goneUser99", C1, uid(i))) for i in range(10)]
