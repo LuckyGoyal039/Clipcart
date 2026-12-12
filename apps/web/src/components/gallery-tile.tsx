@@ -1,0 +1,60 @@
+"use client";
+import Link from "next/link";
+import { Badge } from "@/components/ds/badge/badge";
+import { ImageFrame } from "@/components/ds/image-frame/image-frame";
+import { GenerationStatusBadge, bestScore } from "@/components/generation-card";
+import { ImageScoreBadge } from "@/components/score";
+import { isActive } from "@/hooks/use-generation";
+import type { Generation } from "@/lib/api-types";
+
+const glass = "border-line-strong bg-bg/70 text-fg backdrop-blur-md";
+
+/** One generation in a grid (gallery, home): its first image, the best face-match score, the status while it runs. */
+export function GalleryTile({ g }: { g: Generation }) {
+  const img = g.images[0];
+  // The badge shows the best match of the set; the tile still shows the first image.
+  const best = bestScore(g);
+  const badgeImg = g.images.find((i) => i.scores.arcface === best && best != null) ?? img;
+  return (
+    <Link
+      href={`/generations/${g.id}`}
+      className="group block rounded-card focus-ring"
+      data-testid="gallery-item"
+      data-status={g.status}
+    >
+      <ImageFrame
+        src={img?.thumbnailUrl}
+        alt={g.prompt}
+        state={img ? "ready" : isActive(g) ? "loading" : g.status === "failed" ? "error" : "empty"}
+        errorLabel="Generation failed"
+        className="ring-1 ring-line transition-[box-shadow,transform] duration-base ease-standard group-hover:-translate-y-0.5 group-hover:shadow-raised group-hover:ring-line-control"
+        slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
+        imgProps={{ loading: "lazy" }}
+        topLeft={badgeImg ? <ImageScoreBadge image={badgeImg} size="sm" /> : <GenerationStatusBadge gen={g} />}
+        bottomLeft={img && isActive(g) ? <GenerationStatusBadge gen={g} /> : undefined}
+        bottomRight={
+          g.images.length > 1 || g.faceMethod === "prompt_only" ? (
+            <span className="flex gap-1">
+              {g.faceMethod === "prompt_only" && (
+                <Badge className={glass} testId="method-chip" title="Prompt only: no face lock">
+                  Prompt only
+                </Badge>
+              )}
+              {g.images.length > 1 && (
+                <Badge className={`${glass} font-mono tabular-nums`} testId="image-count" title={`${g.images.length} images`}>
+                  ×{g.images.length}
+                </Badge>
+              )}
+            </span>
+          ) : undefined
+        }
+      />
+      <div className="mt-2 min-w-0 px-0.5">
+        <p className="truncate text-sm text-fg">{g.prompt}</p>
+        <p className="truncate text-caption text-muted">
+          {g.characterName ?? "Character"} · {new Date(g.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+        </p>
+      </div>
+    </Link>
+  );
+}

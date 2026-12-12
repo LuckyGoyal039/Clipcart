@@ -1,5 +1,5 @@
 /**
- * Account page: the delete dialog's guards (email must match, password needed), a wrong password shows the error,
+ * Profile page (was Account): the delete dialog's guards (email must match, password needed), a wrong password shows the error,
  * Cancel sends nothing, and a real delete signs the user out for good. Uses its own e2e-h2-* user.
  */
 import { expect, test } from "@playwright/test";
@@ -17,7 +17,7 @@ test.afterAll(async () => {
   if (U) await deleteTestUsers([U.email]);
 });
 
-test("delete account from the Account page", async ({ browser, baseURL }) => {
+test("delete account from the Profile page", async ({ browser, baseURL }) => {
   const ctx = await browser.newContext({ baseURL, storageState: U.state });
   const page = await ctx.newPage();
   const deletes: string[] = [];
@@ -25,9 +25,9 @@ test("delete account from the Account page", async ({ browser, baseURL }) => {
     if (r.method() === "DELETE" && r.url().endsWith("/api/v1/account")) deletes.push(r.url());
   });
 
-  await page.goto("/account");
+  await page.goto("/profile");
   await expect(page.getByTestId("account-email")).toHaveText(U.email, { timeout: PAGE_LOAD });
-  await expect(page.getByRole("link", { name: "Account" }).first()).toBeVisible();
+  await expect(page.getByTestId("user-menu")).toBeVisible();
 
   // Cancel sends nothing
   await page.getByTestId("account-delete-open").click();

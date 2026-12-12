@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { deleteTestUsers, testEmail } from "./support/cleanup";
 import { signUp } from "./support/flow";
+import { toggleThemeFromMenu } from "./support/shell";
 
 // Page background (--bg) in each theme.
 const LIGHT_BG = "rgb(246, 245, 242)";
@@ -61,13 +62,18 @@ test("light is the default, the toggle switches to dark, and the choice survives
   expect(await bodyBg(page)).toBe(LIGHT_BG);
 });
 
-test("the app sidebar has the toggle too", async ({ page }) => {
+test("the app's avatar menu switches the theme too", async ({ page }) => {
   await signUp(page, email);
   await expect(html(page)).not.toHaveClass(/\bdark\b/);
-  await page.getByTestId("theme-toggle").click();
+  await page.getByTestId("user-menu").click();
+  await expect(page.getByTestId("user-menu-theme")).toHaveText("Theme: Light");
+  await page.getByTestId("user-menu-theme").click();
   await expect(html(page)).toHaveClass(/\bdark\b/);
   await page.goto("/gallery");
   await expect(html(page)).toHaveClass(/\bdark\b/);
-  await page.getByTestId("theme-toggle").click();
+  await page.getByTestId("user-menu").click();
+  await expect(page.getByTestId("user-menu-theme")).toHaveText("Theme: Dark");
+  await page.keyboard.press("Escape");
+  await toggleThemeFromMenu(page);
   await expect(html(page)).not.toHaveClass(/\bdark\b/);
 });

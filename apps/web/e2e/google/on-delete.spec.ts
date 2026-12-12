@@ -1,7 +1,7 @@
 /**
  * Google ON (fake keys, playwright.google.config.ts): a user who signed up with Google (no password) deletes the
- * account from /account. Fresh sign-in: just type the email. Old sign-in: "Sign in with Google again" (the fake
- * Google, no real Google call), back on /account with the dialog open, then delete. The server refusing a session
+ * account from /profile (was /account). Fresh sign-in: just type the email. Old sign-in: "Sign in with Google again" (the fake
+ * Google, no real Google call), back on /profile with the dialog open, then delete. The server refusing a session
  * that went stale while the page was open, a cancel at Google, and password users seeing the password field as
  * before. Users: e2e-gdel-*@test.clipcart.local, deleted by exact email afterwards.
  */
@@ -25,7 +25,7 @@ async function googleSignUp(page: Page, tag: string): Promise<{ claims: Claims; 
   await fakeGoogle(page, { mode: "allow", claims });
   await page.goto("/sign-in");
   await page.getByTestId("auth-google").click();
-  await page.waitForURL(/\/create$/);
+  await page.waitForURL(/\/home$/);
   const [u] = await userRow(email);
   expect(u, "user row created").toBeTruthy();
   return { claims, userId: u.id };
@@ -38,7 +38,7 @@ async function makeStale(context: BrowserContext, userId: string) {
 }
 
 async function openDialog(page: Page) {
-  await page.goto("/account");
+  await page.goto("/profile");
   await page.getByTestId("account-delete-open").click();
   const dialog = page.getByRole("dialog", { name: "Delete your account?" });
   await expect(dialog).toBeVisible();
@@ -76,9 +76,9 @@ test("an old sign-in must sign in with Google again, comes back with the dialog 
 
   // The fake Google answers with the same Google identity: the same user, a new (fresh) session.
   await page.getByTestId("account-delete-reauth").click();
-  await page.waitForURL(/\/account(\?.*)?$/);
+  await page.waitForURL(/\/profile(\?.*)?$/);
   await expect(dialog).toBeVisible();
-  await expect(page).toHaveURL(/\/account$/); // ?deleting=1 is removed, so a reload does not reopen it
+  await expect(page).toHaveURL(/\/profile$/); // ?deleting=1 is removed, so a reload does not reopen it
   await expect(page.getByTestId("account-delete-fresh-note")).toBeVisible();
   expect(deletes).toEqual([]);
   const users = await userRow(claims.email);
@@ -104,13 +104,13 @@ test("a session that goes stale while the page is open: the server refuses and t
   expect((await userRows(userId)).user).toBe(1);
 });
 
-test("cancel at Google during 'sign in again': back on /account, the dialog says so, nothing is deleted", async ({ page, context }) => {
+test("cancel at Google during 'sign in again': back on /profile, the dialog says so, nothing is deleted", async ({ page, context }) => {
   const { userId } = await googleSignUp(page, "ui-cancel");
   await makeStale(context, userId);
   const google = await fakeGoogle(page, { mode: "cancel" });
   await openDialog(page);
   await page.getByTestId("account-delete-reauth").click();
-  await page.waitForURL(/\/account(\?.*)?$/);
+  await page.waitForURL(/\/profile(\?.*)?$/);
   await expect(page.getByRole("dialog", { name: "Delete your account?" })).toBeVisible();
   await expect(page.getByTestId("account-delete-error")).toHaveText("Google sign-in was cancelled.");
   await expect(page.getByTestId("account-delete-reauth")).toBeEnabled();

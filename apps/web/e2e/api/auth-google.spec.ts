@@ -98,8 +98,8 @@ test.describe("signed in", () => {
   test("/connect-google is a 404 when Google is off, and the sidebar link is hidden", async () => {
     test.skip(GOOGLE_ON, "Google is on in this env");
     expect((await ctx.get("/connect-google")).status()).toBe(404);
-    const html = await (await ctx.get("/create")).text();
-    expect(html).not.toContain('data-testid="nav-connect-google"');
+    const html = await (await ctx.get("/profile")).text();
+    expect(html).not.toContain('data-testid="profile-connect-google"');
   });
 
   test("/oauth-error sends a signed-in person to /connect-google (on) or /create (off), never /sign-in", async ({ baseURL }) => {

@@ -40,7 +40,7 @@ export async function newUser(browser: Browser, baseURL: string, tag: string): P
     await page.getByTestId("auth-password").fill(PASSWORD);
     await page.getByTestId("auth-submit").click();
     const ok = await page
-      .waitForURL("**/create", { timeout: 20_000 })
+      .waitForURL("**/home", { timeout: 20_000 })
       .then(() => true)
       .catch(() => false);
     if (ok) break;

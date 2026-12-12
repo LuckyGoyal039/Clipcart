@@ -1,6 +1,6 @@
 /**
  * Google ON (fake keys, playwright.google.config.ts; adopted from the hostile round). /connect-google states (success / error / retry /
- * link_start_failed), the sidebar "Google sign-in" entry and mobile key icon, keyboard access, visible focus,
+ * link_start_failed), the Profile page's "Google sign-in" entry, keyboard access, visible focus,
  * light + dark readability, and the error-code allowlist.
  * Plan refs: FINAL-PLAN.md §1.3, §3 (oauth-errors, /connect-google, buttons with theme tokens), §4 R5/R7, §5c, §8.
  */
@@ -23,6 +23,7 @@ import {
   tabTo,
   test,
 } from "./on-support";
+import { toggleThemeFromMenu } from "../support/shell";
 
 const created: string[] = [];
 test.afterAll(async () => {
@@ -47,7 +48,7 @@ async function closeAll(ctx: BrowserContext) {
 }
 
 test.describe("/connect-google states", () => {
-  test("C1 direct visit shows the account email, Connect Google and Back to Create; success shows 'Google is connected' (plan §1.3)", async ({ browser }) => {
+  test("C1 direct visit shows the account email, Connect Google and Back to Profile; success shows 'Google is connected' (plan §1.3)", async ({ browser }) => {
     const { ctx, page, email } = await signedIn(browser);
     const sub = randomSub();
     await fakeGoogle(page, { mode: "allow", claims: { sub, email, email_verified: true } });
@@ -56,14 +57,14 @@ test.describe("/connect-google states", () => {
     await expect(page.getByRole("main").getByText(email)).toBeVisible();
     await expect(page.getByTestId("connect-google")).toHaveText("Connect Google");
     await expect(page.getByTestId("connect-google-error")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Back to Create" })).toHaveAttribute("href", "/create");
+    await expect(page.getByRole("link", { name: "Back to Profile" })).toHaveAttribute("href", "/profile");
     await page.getByTestId("connect-google").click();
     await page.waitForURL(/\/connect-google$/);
     await expect(page.getByTestId("google-linked")).toContainText("Google is connected");
     await expect(page.getByTestId("connect-google")).toHaveCount(0);
     expect(await googleRowsBySub(sub)).toHaveLength(1);
-    await page.getByRole("link", { name: "Back to Create" }).click();
-    await page.waitForURL(/\/create$/);
+    await page.getByRole("link", { name: "Back to Profile" }).click();
+    await page.waitForURL(/\/profile$/);
     await closeAll(ctx);
   });
 
@@ -184,7 +185,7 @@ test.describe("/connect-google states", () => {
     await fakeGoogle(page, { mode: "allow", claims: { sub: randomSub(), email, email_verified: true, name: "G Only" } });
     await page.goto("/sign-in");
     await page.getByTestId("auth-google").click();
-    await page.waitForURL(/\/create$/);
+    await page.waitForURL(/\/home$/);
     await page.goto("/connect-google?error=access_denied");
     await expect(page.getByTestId("google-linked")).toBeVisible();
     await expect(page.getByTestId("connect-google-error")).toHaveCount(0);
@@ -232,25 +233,26 @@ test.describe("every allowlisted code has its own fixed text on /connect-google 
   });
 });
 
-test.describe("sidebar entry and mobile key icon", () => {
-  test("S1 desktop sidebar shows 'Google sign-in' with the key icon and opens /connect-google (track: sidebar entry)", async ({ browser }) => {
+test.describe("Profile page entry (the shell no longer links Google sign-in)", () => {
+  test("S1 /profile shows 'Google sign-in' and opens /connect-google; the sidebar has no such link", async ({ browser }) => {
     const { ctx, page } = await signedIn(browser);
     await page.goto("/create");
-    const link = page.getByTestId("nav-connect-google");
+    await expect(page.locator('a[href="/connect-google"]')).toHaveCount(0);
+    await page.goto("/profile");
+    const link = page.getByTestId("profile-connect-google");
     await expect(link).toBeVisible();
     await expect(link).toHaveText("Google sign-in");
-    await expect(link.locator("svg")).toHaveCount(1);
-    await expect(page.getByRole("link", { name: "Google sign-in" }).filter({ visible: true })).toHaveCount(1);
     await link.click();
     await page.waitForURL(/\/connect-google$/);
     await expect(page.getByRole("heading", { name: "Google sign-in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Back to Profile" })).toHaveAttribute("href", "/profile");
     await closeAll(ctx);
   });
 
-  test("S2 keyboard: Tab reaches the sidebar entry with a visible focus ring and Enter opens it (track: keyboard access)", async ({ browser }) => {
+  test("S2 keyboard: Tab reaches the Profile entry with a visible focus ring and Enter opens it", async ({ browser }) => {
     const { ctx, page } = await signedIn(browser);
-    await page.goto("/create");
-    const link = page.getByTestId("nav-connect-google");
+    await page.goto("/profile");
+    const link = page.getByTestId("profile-connect-google");
     expect(await tabTo(page, link, 40)).toBe(true);
     expect(await hasVisibleFocus(link)).toBe(true);
     await page.keyboard.press("Enter");
@@ -259,34 +261,19 @@ test.describe("sidebar entry and mobile key icon", () => {
   });
 
   for (const theme of ["light", "dark"] as const) {
-    test(`S3 mobile (390px, ${theme}): the key icon 'Google sign-in' is visible, readable and opens /connect-google; no sideways scroll (track: mobile key icon)`, async ({ browser }) => {
+    test(`S3 mobile (390px, ${theme}): the Profile entry is visible and opens /connect-google; no sideways scroll`, async ({ browser }) => {
       const { ctx, page } = await signedIn(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, theme);
-      await page.goto("/create");
-      await expect(page.getByTestId("nav-connect-google")).toBeHidden();
-      const key = page.getByRole("banner").getByRole("link", { name: "Google sign-in" });
-      await expect(key).toBeVisible();
-      const box = await key.boundingBox();
-      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-      expect(await contrastOf(key), "icon colour vs header").toBeGreaterThanOrEqual(3);
+      await page.goto("/profile");
+      const link = page.getByTestId("profile-connect-google");
+      await expect(link).toBeVisible();
       expect(await noHorizontalScroll(page)).toBe(true);
-      await key.tap();
+      await link.tap();
       await page.waitForURL(/\/connect-google$/);
       await expect(page.getByTestId("connect-google")).toBeVisible();
       expect(await noHorizontalScroll(page)).toBe(true);
       await closeAll(ctx);
     });
   }
-
-  test("S4 mobile: the key icon is keyboard reachable with a visible focus ring (track: keyboard access, visible focus)", async ({ browser }) => {
-    const { ctx, page } = await signedIn(browser, { viewport: { width: 390, height: 844 } });
-    await page.goto("/create");
-    const key = page.getByRole("banner").getByRole("link", { name: "Google sign-in" });
-    expect(await tabTo(page, key, 20)).toBe(true);
-    expect(await hasVisibleFocus(key)).toBe(true);
-    await page.keyboard.press("Enter");
-    await page.waitForURL(/\/connect-google$/);
-    await closeAll(ctx);
-  });
 });
 
 test.describe("keyboard and focus on the Google buttons", () => {
@@ -387,10 +374,10 @@ test.describe("light and dark readability (plan §3 'theme tokens, so light and 
     });
   }
 
-  test("T3 the theme toggle on /connect-google switches to dark and the button stays readable (plan §3)", async ({ browser }) => {
+  test("T3 the avatar menu theme switch on /connect-google switches to dark and the button stays readable (plan §3)", async ({ browser }) => {
     const { ctx, page } = await signedIn(browser, {}, "light");
     await page.goto("/connect-google");
-    await page.getByTestId("theme-toggle").click();
+    await toggleThemeFromMenu(page);
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     // Let the 150 ms colour transition finish before measuring.
     await expect.poll(() => contrastOf(page.getByTestId("connect-google")), { timeout: 5000 }).toBeGreaterThanOrEqual(4.5);

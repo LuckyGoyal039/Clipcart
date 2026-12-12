@@ -11,6 +11,7 @@ import { notify } from "@/components/ds/toast/toast";
 import { GoogleSignInButton, startGoogleLink } from "@/components/google-button";
 import { signIn, signUp } from "@/lib/auth-client";
 import { oauthErrorMessage } from "@/lib/oauth-errors";
+import { HOME_HREF } from "@/lib/ui-config/nav";
 
 export type AuthFormProps = {
   mode: "sign-in" | "sign-up";
@@ -61,7 +62,7 @@ export function AuthForm({ mode, googleEnabled = false, oauthError, extraActions
       await startGoogleLink(router, email); // Goes to Google, or to /connect-google with the error shown.
       return;
     }
-    router.replace("/create");
+    router.replace(HOME_HREF);
     router.refresh();
   }
 

@@ -6,6 +6,7 @@ import { Button } from "@/components/ds/button/button";
 import { Progress } from "@/components/ds/progress/progress";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { Stepper } from "@/components/ds/stepper/stepper";
+import { WorkerJobNote } from "@/components/worker-job-note";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import { stepsFor } from "@/lib/ui-config/video-options";
 import { stagesFor, type VideoKind, type VideoStage, type VideoStatus } from "@/lib/video-types";
@@ -64,6 +65,7 @@ export function VideoProgress({ kind = "animate", status, stage, progress, queue
       <Stepper steps={stepsFor(kind)} current={current} state={stage === "done" ? "done" : "active"} label="Video progress" testId="video-stepper" />
       <Progress label="Video progress" value={queued ? undefined : progress} caption={caption} testId="video-progress-bar" />
       {queued && <p className="text-caption text-muted">{kind === "talking" ? TALKING_QUEUED_HINT : QUEUED_HINT}</p>}
+      <WorkerJobNote active={queued} />
     </div>
   );
 }

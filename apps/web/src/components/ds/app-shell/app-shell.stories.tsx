@@ -1,13 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { Link2, LogOut } from "lucide-react";
+import { Link2, LogOut, Sun, UserRound } from "lucide-react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { APP_NAV } from "@/lib/ui-config/nav";
-import { Avatar } from "../avatar/avatar";
 import { Badge } from "../badge/badge";
 import { Button } from "../button/button";
-import { IconButton } from "../icon-button/icon-button";
+import type { MenuItem } from "../dropdown-menu/dropdown-menu";
 import { PageHeader } from "../page-header/page-header";
-import { ThemeToggle } from "../theme-toggle/theme-toggle";
+import { UserMenu } from "../user-menu/user-menu";
 import { AppShell } from "./app-shell";
 
 const brand = (
@@ -16,15 +15,14 @@ const brand = (
     ClipCart
   </span>
 );
+const items: MenuItem[] = [
+  { id: "profile", label: "Profile", icon: UserRound, href: "/profile" },
+  { id: "theme", label: "Theme: Light", icon: Sun, onSelect: () => {} },
+  { id: "sep", type: "separator" },
+  { id: "out", label: "Sign out", icon: LogOut, onSelect: () => {} },
+];
 const user = (
-  <div className="flex items-center gap-2">
-    <Avatar name="Ana Lopez" size="sm" decorative />
-    <p className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="user-name">
-      Ana Lopez
-    </p>
-    <ThemeToggle />
-    <IconButton icon={LogOut} label="Sign out" />
-  </div>
+  <UserMenu name="Ana Lopez" email="ana@example.com" items={items} side="top" align="start" testId="user-menu" slotProps={{ name: { "data-testid": "user-name" } }} />
 );
 
 const meta = {
@@ -35,7 +33,8 @@ const meta = {
     nav: APP_NAV,
     brand,
     user,
-    mobileActions: <ThemeToggle testId="theme-toggle-mobile" />,
+    mobileUser: null,
+    mobileActions: <UserMenu name="Ana Lopez" email="ana@example.com" items={items} compact testId="user-menu-mobile" />,
     children: <PageHeader title="Generation 42" subtitle="4 images · InstantID" />,
   },
 } satisfies Meta<typeof AppShell>;
@@ -49,6 +48,9 @@ export const Desktop: Story = {
     // /generations/42 lights up Gallery (nav config matcher).
     await expect(within(nav).getByRole("link", { name: "Gallery" })).toHaveAttribute("aria-current", "page");
     await expect(within(nav).getByRole("link", { name: "Characters" })).not.toHaveAttribute("aria-current");
+    // Home, Create, Characters, Gallery, then How it works; no Account or Leaderboard.
+    await expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Create", "Characters", "Gallery", "How it works"]);
+    await expect(c.getByTestId("user-name")).toHaveTextContent("Ana Lopez");
     // Skip link is the first Tab stop and targets <main>.
     await userEvent.tab();
     await expect(c.getByRole("link", { name: "Skip to content" })).toHaveFocus();
@@ -61,8 +63,8 @@ export const Mobile: Story = {
   args: { pathname: "/characters/abc" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    // The mobile theme toggle sits in the top bar, outside the drawer.
-    await expect(c.getByTestId("theme-toggle-mobile")).toBeInTheDocument();
+    // The account menu (avatar) sits in the top bar, outside the drawer.
+    await expect(c.getByTestId("user-menu-mobile")).toBeInTheDocument();
     const menu = c.getByRole("button", { name: "Open menu" });
     await userEvent.click(menu);
     const drawer = await screen.findByRole("dialog", { name: "Menu" });
@@ -73,7 +75,7 @@ export const Mobile: Story = {
   },
 };
 
-/** The slots later tracks plug into: an action under the nav (Connect Google) and a live status (GPU worker). */
+/** The optional slots: an action under the nav and a live status above the user menu. */
 export const WithSlots: Story = {
   args: {
     navFooter: (
@@ -107,3 +109,6 @@ export const WithSlotsMobile: Story = {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   },
 };
+
+/** The same frame in the dark theme (the toolbar also runs every story in dark). */
+export const DesktopDark: Story = { ...Desktop, globals: { theme: "dark" } };

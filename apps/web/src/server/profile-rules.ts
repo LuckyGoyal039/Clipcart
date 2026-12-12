@@ -3,6 +3,8 @@
  * `/update-user`). Better Auth itself accepts any string: a 200 kB name or a `javascript:` image link would be
  * stored and returned by /api/v1/me. Pure on purpose (no db, no next/*) so unit tests can call it.
  */
+import { AVATAR_PATH_RE } from "../lib/avatar";
+
 export const MAX_USER_NAME = 100;
 export const MAX_IMAGE_URL = 2048;
 
@@ -22,6 +24,8 @@ export function profileProblem(body: unknown): string | null {
   }
   if (image !== undefined && image !== null) {
     if (typeof image !== "string" || image.length > MAX_IMAGE_URL) return "Image must be an https link.";
+    // One of the person's own character photos, by its fixed same-origin path (lib/avatar.ts; the route checks the owner).
+    if (AVATAR_PATH_RE.test(image)) return null;
     let url: URL;
     try {
       url = new URL(image);
