@@ -1,5 +1,52 @@
 import type { FieldConfig } from "@/components/ds/form-fields/form-fields";
+import type { FaceMethod } from "@/lib/api-types";
 import { LIMITS, MAX_SEED, SIZES } from "@/lib/schemas";
+
+/** "Layout": the image shapes the composer offers (width x height). Labels are e2e contracts (the Layout select). */
+export const LAYOUT_PRESETS: { label: string; w: number; h: number }[] = [
+  { label: "Square", w: 1024, h: 1024 },
+  { label: "Portrait", w: 896, h: 1152 },
+  { label: "Landscape", w: 1152, h: 896 },
+  { label: "Tall", w: 768, h: 1216 },
+  { label: "Wide", w: 1216, h: 768 },
+];
+
+/** "How many": images per generation (test ids num-images-N). A reused draft with another count also shows it. */
+export const COUNT_CHOICES: number[] = [1, 2, 4];
+
+/** Who is in the image: nobody (plain text-to-image), one photo (a quick character made behind the scenes), or a saved character. */
+export type Subject = "character" | "nobody" | "photo";
+
+/** The "Who's in it?" picker's fixed choices (saved characters follow as chips, test id character-chip). */
+export const WHO_CHOICES: { value: Exclude<Subject, "character">; label: string; testId: string }[] = [
+  { value: "nobody", label: "Nobody", testId: "who-nobody" },
+  { value: "photo", label: "One photo", testId: "who-photo" },
+];
+
+/** The draft's method: `auto` picks for the person (autoFaceMethod); the rest are the Advanced override. */
+export type MethodChoice = FaceMethod | "auto";
+
+/** Advanced > Method (test ids method-<id>). LoRA ones show only while the character has a ready LoRA. */
+export const METHOD_CHOICES: { id: MethodChoice; label: string; note: string; lora?: boolean }[] = [
+  { id: "auto", label: "Auto", note: "best for this person" },
+  { id: "instantid", label: "InstantID", note: "locks the face" },
+  { id: "prompt_only", label: "Prompt only", note: "no face lock, a baseline to compare" },
+  { id: "lora", label: "LoRA", note: "the trained LoRA alone", lora: true },
+  { id: "lora_instantid", label: "LoRA + InstantID", note: "trained LoRA and face lock", lora: true },
+];
+
+export const isLoraMethod = (m: string) => m === "lora" || m === "lora_instantid";
+
+/**
+ * The method a generation is sent with. Nobody: prompt_only (no face to lock). Auto: LoRA + InstantID when the
+ * character has a ready LoRA, else InstantID. A LoRA override without a ready LoRA falls back to InstantID.
+ */
+export function effectiveFaceMethod(subject: Subject, choice: MethodChoice, loraReady: boolean): FaceMethod {
+  if (subject === "nobody") return "prompt_only";
+  if (choice === "auto") return loraReady ? "lora_instantid" : "instantid";
+  if (isLoraMethod(choice) && !loraReady) return "instantid";
+  return choice;
+}
 
 /** The composer's advanced settings as flat form values (composer.tsx maps them to and from the draft). */
 export type AdvancedValues = {

@@ -15,7 +15,7 @@ import { postCharacter } from "../support/seed";
  * then only what holds for both is asserted (its verdicts for these files are the fake's:
  * fixture A accepted, the flat PNG no_face).
  */
-const REJECT_REASONS = ["no_face", "multiple_faces", "face_too_small", "too_blurry", "duplicate", "different_person", "unreadable"];
+const REJECT_REASONS = ["no_face", "multiple_faces", "face_too_small", "too_blurry", "duplicate", "different_person", "unreadable", "too_small"];
 
 const emailA = testEmail("pa-api-a-");
 const emailB = testEmail("pa-api-b-");

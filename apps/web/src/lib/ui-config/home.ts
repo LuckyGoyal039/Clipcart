@@ -2,12 +2,12 @@ import { Clapperboard, ImagePlus, Images, Megaphone, MessageCircle, ScanFace, Sp
 
 /**
  * Where each "make something" entry point goes. ONE map, so moving video into the Create page's tabs is a one-line
- * change here (e.g. video: "/create?tab=video" once that tab exists).
+ * change here.
  */
 export const MAKE_LINKS = {
   image: "/create",
-  video: "/videos/new",
-  talking: "/videos/talk",
+  video: "/create?tab=video",
+  talking: "/create?tab=talking",
 } as const;
 
 export type HomeAction = {

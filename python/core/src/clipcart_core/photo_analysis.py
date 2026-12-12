@@ -4,6 +4,7 @@
 `PhotoFacts` with `quality_reject` set. Checks run in order and the first failure wins:
 
   1. unreadable      load_reference (the generator's own decode) refuses the bytes
+     too_small       ...because the image is under images.MIN_SIDE (256) px on its short side
   2. no_face         the detector finds nothing (or only a face under MIN_REF_DET_SCORE)
   3. multiple_faces  2+ faces whose area is >= 25 % of the largest face (small background faces are ignored)
   4. face_too_small  largest face short side < MIN_REF_FACE_SIDE in the working image
@@ -41,8 +42,11 @@ REJECT_REASONS: Final[tuple[str, ...]] = (
     "duplicate",
     "different_person",
     "unreadable",
+    "too_small",
 )
-QUALITY_REJECTS: Final[frozenset[str]] = frozenset({"unreadable", "no_face", "multiple_faces", "face_too_small", "too_blurry"})
+QUALITY_REJECTS: Final[frozenset[str]] = frozenset(
+    {"unreadable", "too_small", "no_face", "multiple_faces", "face_too_small", "too_blurry"}
+)
 
 # A second face counts only when its box is at least this fraction of the largest face's box.
 MULTI_FACE_AREA_FRAC: Final[float] = 0.25
@@ -183,6 +187,12 @@ def _bbox_dict(face: Face, scale: float) -> dict[str, float]:
     return {"x": round(x1, 1), "y": round(y1, 1), "w": round(x2 - x1, 1), "h": round(y2 - y1, 1)}
 
 
+def _load_reject(e: JobError) -> str:
+    """Why the loader refused the file: `too_small` for a readable image under images.MIN_SIDE px on its short side
+    (the person can fix that with a bigger photo), `unreadable` for everything else."""
+    return "too_small" if e.details.get("tooSmall") is True else "unreadable"
+
+
 # ---------------------------------------------------------------------------- entry
 def analyze_photo(data: bytes, faces: FaceAnalyzer, *, keep_rgb: bool = False) -> PhotoFacts:
     """Analyse one uploaded photo. Never raises for a bad photo (it becomes a quality reject).
@@ -194,8 +204,8 @@ def analyze_photo(data: bytes, faces: FaceAnalyzer, *, keep_rgb: bool = False) -
     sha = hashlib.sha256(raw).hexdigest()
     try:
         ref = load_reference(raw)
-    except JobError:
-        return PhotoFacts(sha256=sha, quality_reject="unreadable")
+    except JobError as e:
+        return PhotoFacts(sha256=sha, quality_reject=_load_reject(e))
     rgb_keep = ref.rgb if keep_rgb else None
     base: dict[str, Any] = {"sha256": ref.sha256, "width": ref.orig_size[0], "height": ref.orig_size[1], "rgb": rgb_keep}
 

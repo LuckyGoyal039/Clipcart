@@ -1457,7 +1457,7 @@ components:
         rejectReason:
           type: [string, 'null']
           description: snake_case like every other enum (D15).
-          enum: [no_face, multiple_faces, face_too_small, too_blurry, duplicate, different_person, unreadable, null]
+          enum: [no_face, multiple_faces, face_too_small, too_blurry, duplicate, different_person, unreadable, too_small, null]
         thumbnailUrl: { type: [string, 'null'], format: uri, description: 256 px WebP once analysed, else the original. }
         analysis:
           type: [object, 'null']

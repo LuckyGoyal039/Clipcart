@@ -58,12 +58,17 @@ connect-google-error
 consent-checkbox
 copies-badge-*
 create-character
+create-tab-image
+create-tab-talking
+create-tab-video
+create-tabs
 danger-zone
 detail-meta-*
 detail-method
 detail-strip
 detail-thumb
 detail-thumb-score
+details-toggle
 diff-*
 elapsed
 end-picker
@@ -98,6 +103,7 @@ generate-button
 generated-image
 generation-card
 generation-detail
+generation-details
 generation-error
 generation-feed
 google-linked
@@ -130,6 +136,7 @@ landing-demo
 landing-footer
 landing-how-link
 landing-start
+layout-select
 leaderboard
 leaderboard-empty
 leaderboard-empty-how-link
@@ -146,6 +153,7 @@ lora-status
 lora-steps
 lora-strength
 lora-train
+make-another
 meta-identity
 meta-method
 method-*
@@ -174,6 +182,8 @@ photo-recheck
 photo-ref
 photo-status
 photo-talk
+photo-tips
+photo-tips-button
 profile-avatar
 profile-connect-google
 profile-name-input
@@ -181,6 +191,9 @@ profile-name-save
 prompt-input
 public-nav-leaderboard
 queue-position
+quick-photo
+quick-photo-problem
+quick-photo-status
 readiness-counts
 readiness-note
 readiness-state
@@ -199,6 +212,10 @@ samples-*
 score-badge
 score-explainer
 seed-input
+source-change
+source-option
+source-picker
+source-picker-loading
 stage-label
 stat-pass-*
 status-badge
@@ -215,6 +232,7 @@ talk-submit
 talk-voice
 talking-off
 theme-toggle
+took
 upload-grid
 use-case-ad
 use-case-face-match
@@ -259,5 +277,8 @@ videos-empty
 videos-load-more
 videos-off
 voice-option-*
+who-nobody
+who-photo
+who-picker
 worker-job-note
 worker-status

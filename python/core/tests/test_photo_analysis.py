@@ -81,11 +81,10 @@ def test_keep_rgb_only_when_asked():
         b"not an image at all",
         imgutil.face_png()[:200],  # truncated
         imgutil.encode(imgutil.face_like_rgb(), "GIF"),
-        imgutil.face_png(200, 200),  # short side under 256
         imgutil.huge_png_header_only(9000, 9000),
         b"\x00" * (5_242_880 + 1),  # over 5 MB
     ],
-    ids=["empty", "garbage", "truncated", "gif", "too-small-image", "bomb-header", "oversize"],
+    ids=["empty", "garbage", "truncated", "gif", "bomb-header", "oversize"],
 )
 def test_unreadable(data):
     faces = fakes.FakeFaceAnalyzer()
@@ -93,6 +92,21 @@ def test_unreadable(data):
     assert f.quality_reject == "unreadable" and f.embedding is None
     assert faces.detect_calls == 0
     assert len(f.sha256) == 64
+
+
+@pytest.mark.parametrize("w,h", [(200, 200), (255, 600), (600, 255)])
+def test_too_small_image_is_its_own_reason(w, h):
+    """A readable photo under 256 px on its short side is `too_small` (the UI says "Photo too small"), not unreadable."""
+    faces = fakes.FakeFaceAnalyzer()
+    f = pa.analyze_photo(imgutil.face_png(w, h), faces)
+    assert f.quality_reject == "too_small" and f.embedding is None
+    assert faces.detect_calls == 0
+    assert f.analysis_json()["qualityReject"] == "too_small"
+
+
+def test_exactly_min_side_is_not_too_small():
+    f = pa.analyze_photo(imgutil.face_png(256, 256), fakes.FakeFaceAnalyzer())
+    assert f.quality_reject != "too_small"
 
 
 def test_no_face_on_flat_image():
@@ -285,6 +299,6 @@ def test_bad_embedding_from_analyzer_raises():
 
 def test_reject_reason_catalogue():
     assert pa.REJECT_REASONS == ("no_face", "multiple_faces", "face_too_small", "too_blurry", "duplicate",
-                                 "different_person", "unreadable")
+                                 "different_person", "unreadable", "too_small")
     assert pa.QUALITY_REJECTS < set(pa.REJECT_REASONS)
     assert all(r == r.lower() and " " not in r for r in pa.REJECT_REASONS)

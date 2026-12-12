@@ -1,6 +1,6 @@
 {
   "id": "bf6cd6c0-bab8-44ea-ba7d-32827561c5f7",
-  "prevId": "d7c475ef-5491-4d0f-af36-64f987c79c44",
+  "prevId": "603f6ae9-9306-4fa8-bbef-23ff7494e4b1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -331,7 +331,7 @@
         },
         "character_photos_reject_reason_check": {
           "name": "character_photos_reject_reason_check",
-          "value": "\"character_photos\".\"reject_reason\" IS NULL OR \"character_photos\".\"reject_reason\" IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable')"
+          "value": "\"character_photos\".\"reject_reason\" IS NULL OR \"character_photos\".\"reject_reason\" IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable','too_small')"
         }
       },
       "isRLSEnabled": false

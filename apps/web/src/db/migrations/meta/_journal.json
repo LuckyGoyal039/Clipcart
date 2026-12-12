@@ -87,6 +87,13 @@
       "breakpoints": true
     },
     {
+      "idx": 13,
+      "version": "7",
+      "when": 1796880000000,
+      "tag": "0013_photo_too_small",
+      "breakpoints": true
+    },
+    {
       "idx": 16,
       "version": "7",
       "when": 1796910000000,

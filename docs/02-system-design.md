@@ -79,7 +79,7 @@ CREATE TABLE character_photos (
                     CHECK (status IN ('pending_upload','uploaded','analyzing','accepted','rejected')),
   role              text NOT NULL DEFAULT 'unassigned' CHECK (role IN ('unassigned','train','holdout')),
   reject_reason     text CHECK (reject_reason IN ('no_face','multiple_faces','face_too_small','too_blurry',
-                                                   'duplicate','different_person','unreadable')),
+                                                   'duplicate','different_person','unreadable','too_small')),
   width             integer,
   height            integer,
   face_count        smallint,

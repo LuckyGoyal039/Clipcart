@@ -18,7 +18,8 @@ export type RejectReason =
   | "too_blurry"
   | "duplicate"
   | "different_person"
-  | "unreadable";
+  | "unreadable"
+  | "too_small";
 export type ReadinessState = "analyzing" | "ready" | "needs_photos";
 
 export type Me = {

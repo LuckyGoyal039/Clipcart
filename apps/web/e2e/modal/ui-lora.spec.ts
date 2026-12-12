@@ -72,23 +72,22 @@ test("train -> queued -> progress -> ready -> LoRA methods and the strength slid
 
   await setLora(lora.id, { status: "ready", step: 400, volumePath: `u/${userId}/c/${charId}/${lora.id}.safetensors` });
   await expect(panel.getByTestId("lora-status")).toHaveText("ready", { timeout: 20_000 });
-  // the character reloads on finish: the composer now offers both LoRA methods
+  // the character reloads on finish: Advanced now offers both LoRA methods, and Auto uses LoRA + InstantID
+  await page.getByTestId("advanced-toggle").click();
   await expect(page.getByTestId("method-lora")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("method-lora_instantid")).toBeVisible();
-  await page.getByTestId("method-lora").click();
-  await page.getByTestId("advanced-toggle").click();
+  await expect(page.getByTestId("method-auto")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("lora-strength")).toBeVisible();
-  // the LoRA alone has no InstantID: the identity slider is not rendered, the summary shows the LoRA strength
+  await page.getByTestId("method-lora").click();
+  await expect(page.getByTestId("lora-strength")).toBeVisible();
+  // the LoRA alone has no InstantID: the identity slider is not rendered
   await expect(page.locator("#identity")).toHaveCount(0);
-  await expect(page.getByTestId("advanced-toggle")).toContainText("id —");
-  await expect(page.getByTestId("advanced-toggle")).toContainText("LoRA 0.90");
   await page.getByTestId("method-lora_instantid").click();
   await expect(page.locator("#identity")).toBeEnabled();
   await expect(page.getByTestId("lora-strength")).toBeVisible();
   // no LoRA method, no LoRA strength (and prompt_only keeps its disabled identity slider)
   await page.getByTestId("method-instantid").click();
   await expect(page.getByTestId("lora-strength")).toHaveCount(0);
-  await expect(page.getByTestId("advanced-toggle")).not.toContainText("LoRA");
   await page.getByTestId("method-prompt_only").click();
   await expect(page.locator("#identity")).toBeDisabled();
   await expect(page.getByTestId("lora-strength")).toHaveCount(0);
@@ -101,10 +100,9 @@ test("a LoRA that is no longer ready: no LoRA methods and no LoRA strength slide
   const page = await ctx.newPage();
   await page.goto(`/characters/${charId}`);
   await expect(page.getByTestId("composer")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("advanced-toggle").click();
   await expect(page.getByTestId("method-instantid")).toBeVisible();
   await expect(page.getByTestId("method-lora")).toHaveCount(0);
-  await page.getByTestId("advanced-toggle").click();
   await expect(page.locator("#identity")).toBeEnabled();
   await expect(page.getByTestId("lora-strength")).toHaveCount(0);
-  await expect(page.getByTestId("advanced-toggle")).not.toContainText("LoRA");
 });

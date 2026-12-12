@@ -48,8 +48,10 @@ async function noHScroll(page: Page, label: string) {
 test("empty and error states of /videos/talk: no source, a stranger's photo, an unaccepted photo, a bad id", async ({ page, playwright, baseURL }) => {
   const u = await login(page, "states");
   const other = await newHv4User(playwright, baseURL!, "stranger");
+  // No source: /videos/talk redirects to Create > Talking, which asks for an image first.
   await page.goto("/videos/talk");
-  await expect(page.getByTestId("talk-notice")).toBeVisible();
+  await expect(page).toHaveURL(/\/create\?tab=talking$/);
+  await expect(page.getByTestId("source-picker")).toBeVisible();
   await expect(page.getByTestId("talk-form")).toHaveCount(0);
   await axe(page, "empty");
 
@@ -185,12 +187,12 @@ test("Make it talk entry points: photo icon button (name, keyboard) and the gene
   expect(box!.height).toBeGreaterThanOrEqual(24);
   await btn.focus();
   await page.keyboard.press("Enter");
-  await page.waitForURL(/\/videos\/talk\?characterId=.*&photoId=/);
+  await page.waitForURL(/\/create\?tab=talking&characterId=.*&photoId=/);
   await expect(page.getByTestId("talk-form")).toBeVisible();
   const { generationId } = await seedImage(u);
   await page.goto(`/generations/${generationId}`);
   await page.getByTestId("talk-image").click();
-  await page.waitForURL(/\/videos\/talk\?generationId=.*&imageId=/);
+  await page.waitForURL(/\/create\?tab=talking&generationId=.*&imageId=/);
   await expect(page.getByTestId("talk-form")).toBeVisible();
   await expect(page.getByTestId("talk-source")).toBeVisible();
 });
