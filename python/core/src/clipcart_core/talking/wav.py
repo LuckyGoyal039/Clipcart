@@ -39,7 +39,7 @@ def rms_dbfs(pcm16: bytes) -> float:
 
 
 def check_wav(path: Path) -> AudioFile:
-    """Raises ScriptTooLong (over 16 MB or over 60 s), NoSpeech (0 frames, under 0.3 s, or silent) or
+    """Raises ScriptTooLong (over 16 MB or over 180 s), NoSpeech (0 frames, under 0.3 s, or silent) or
     EngineFailed('bad_audio') (not 16-bit PCM, 8-48 kHz, 1-2 channels, or unreadable)."""
     try:
         size = path.stat().st_size

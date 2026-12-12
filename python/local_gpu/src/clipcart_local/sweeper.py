@@ -8,7 +8,8 @@ Steps (each in its own try, with its own short-lived DB connection, so one failu
 - pending_uploads  photo rows still `pending_upload` after a day: delete the object, then the row
 - heartbeats       worker_heartbeats rows not seen for 7 days
 - orphans          stored files under u/ whose row (or whole user) is gone (see `sweep_orphans`); knows the
-                   photo, generation and video (vid/) key layouts
+                   photo, generation and video (vid/) key layouts. Face match photos (fm/) are temporary: any
+                   older than 1 h is deleted in every mode (the worker deletes them after scoring; this is the backstop)
 
 CLI: `clipcart-local-sweep [all|jobs|uploads|orphans]`. It is a DRY RUN unless `--apply` (DB steps run in a
 transaction that is rolled back; nothing is deleted from storage). Orphan files are deleted only with
@@ -61,8 +62,14 @@ ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 KEY_OWNERS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/photos/(?P<photo>{ID})(-thumb)?\.[a-z0-9]{{2,5}}$"), "photo"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
+    # A generation with no character (plain text-to-image): no `char` part, its row has character_id NULL.
+    (re.compile(rf"^u/(?P<user>{UID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/vid/(?P<video>{ID})/(video\.mp4|poster(-thumb)?\.webp)$"), "video"),
+    # The Face match game's two uploads (apps/web/src/server/storage.ts keys.faceMatch): temporary, never looked up.
+    (re.compile(rf"^u/(?P<user>{UID})/fm/(?P<compare>{ID})/[ab]\.(jpg|png|webp)$"), "face_match"),
 ]
+# Face match photos live at most this long: the worker deletes them after scoring, the orphan pass after this.
+FACE_MATCH_TTL = timedelta(hours=1)
 
 ORPHAN_GRACE = timedelta(hours=24)
 ORPHAN_MAX_LIST = 20_000
@@ -202,7 +209,7 @@ class SweepRepo:
     def existing_photos(self, ids: list[str]) -> set[tuple[str, str]]:
         return {(r["id"], r["char"]) for r in self.conn.execute(Q.PHOTOS_EXIST_SQL, (ids,)).fetchall()}
 
-    def existing_generations(self, ids: list[str]) -> set[tuple[str, str]]:
+    def existing_generations(self, ids: list[str]) -> set[tuple[str, str | None]]:
         return {(r["id"], r["char"]) for r in self.conn.execute(Q.GENERATIONS_EXIST_SQL, (ids,)).fetchall()}
 
     def existing_videos(self, ids: list[str]) -> set[tuple[str, str]]:
@@ -236,6 +243,7 @@ class OrphanReport:
     orphan: int = 0
     deleted: int = 0
     delete_errors: int = 0
+    face_match_expired: int = 0  # fm/ files older than FACE_MATCH_TTL (deleted in every mode, outside the breaker)
     breaker: str | None = None
     truncated: bool = False
     samples: dict[str, list[str]] = field(default_factory=dict)
@@ -244,7 +252,8 @@ class OrphanReport:
         return {
             "listed": self.listed, "unknown": self.unknown, "young": self.young, "alive": self.alive,
             "userGone": self.user_gone, "orphan": self.orphan, "deleted": self.deleted,
-            "deleteErrors": self.delete_errors, "breaker": self.breaker, "truncated": self.truncated,
+            "deleteErrors": self.delete_errors, "faceMatchExpired": self.face_match_expired,
+            "breaker": self.breaker, "truncated": self.truncated,
             "samples": self.samples,
         }
 
@@ -267,8 +276,8 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
 
     unknown    the key matches no known layout: never deleted
     young      under 24 h old: skipped (a worker may be about to insert its row)
-    alive      its row exists
-    user_gone  older than 24 h and the user no longer exists
+    alive      its row exists (also when the user in the key is gone: a guest's rows moved to their new account)
+    user_gone  older than 24 h, the row is gone and the user no longer exists
     orphan     older than 24 h, the user exists, the photo/generation/video row is gone
 
     mode "cli" deletes user_gone + orphan; mode "timer" (the worker's daily pass) deletes user_gone only.
@@ -278,6 +287,7 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     rep = OrphanReport()
     now = now or datetime.now(timezone.utc)
     parsed: list[tuple[str, str, dict[str, str]]] = []
+    expired: list[str] = []  # face match uploads past FACE_MATCH_TTL
     for obj in storage.list_prefix(prefix, max_list):
         rep.listed += 1
         key = obj["key"]
@@ -288,11 +298,28 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
             if len(unknown) < SAMPLE_KEYS:
                 unknown.append(key)
             continue
-        if now - _as_utc(obj["last_modified"]) < ORPHAN_GRACE:
+        age = now - _as_utc(obj["last_modified"])
+        if p[0] == "face_match":  # temporary uploads: kept for an hour, then deleted whatever the database says
+            if age < FACE_MATCH_TTL:
+                rep.young += 1
+            else:
+                rep.face_match_expired += 1
+                expired.append(key)
+            continue
+        if age < ORPHAN_GRACE:
             rep.young += 1
             continue
         parsed.append((key, p[0], p[1]))
     rep.truncated = rep.listed >= max_list
+    if delete:
+        # Before the breaker: these never depend on a row lookup, so a wrong database cannot make them look dead.
+        for key in expired[:max_delete]:
+            try:
+                storage.delete(key)
+                rep.deleted += 1
+            except Exception as exc:  # noqa: BLE001 - retried on the next pass
+                rep.delete_errors += 1
+                log.warning("orphan_delete_failed", error=type(exc).__name__)
 
     users = sorted({parts["user"] for _, _, parts in parsed})
     photo_ids = sorted({parts["photo"] for _, kind, parts in parsed if kind == "photo"})
@@ -304,7 +331,7 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     live_photos: set[tuple[str, str]] = set()
     for b in _batches(photo_ids):
         live_photos |= repo.existing_photos(b)
-    live_gens: set[tuple[str, str]] = set()
+    live_gens: set[tuple[str, str | None]] = set()
     for b in _batches(gen_ids):
         live_gens |= repo.existing_generations(b)
     live_videos: set[tuple[str, str]] = set()
@@ -313,14 +340,21 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
 
     dead: list[tuple[str, str]] = []  # (key, category)
     for key, kind, parts in parsed:
-        if parts["user"] not in live_users:
-            cat = "user_gone"
-        elif kind == "photo":
-            cat = "alive" if (parts["photo"], parts["char"]) in live_photos else "orphan"
+        if kind == "photo":
+            row_alive = (parts["photo"], parts["char"]) in live_photos
         elif kind == "video":  # explicit: a video key must never be looked up as a generation
-            cat = "alive" if (parts["video"], parts["char"]) in live_videos else "orphan"
+            row_alive = (parts["video"], parts["char"]) in live_videos
+        else:  # parts has no "char" for a no-character key; its row's char is None (character_id NULL)
+            row_alive = (parts["gen"], parts.get("char")) in live_gens
+        # A live row keeps its file even when the user in the key is gone: a guest who signed up had their rows
+        # moved to the new account (apps/web src/server/guests.ts), and a file the worker wrote mid-move keeps
+        # the guest's prefix.
+        if row_alive:
+            cat = "alive"
+        elif parts["user"] not in live_users:
+            cat = "user_gone"
         else:
-            cat = "alive" if (parts["gen"], parts["char"]) in live_gens else "orphan"
+            cat = "orphan"
         if cat == "alive":
             rep.alive += 1
             continue

@@ -171,11 +171,13 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   const list = fs.readFileSync(path.join(web, "route.ts"), "utf8");
   const one = fs.readFileSync(path.join(web, "[videoId]/route.ts"), "utf8");
   const talking = fs.readFileSync(path.join(web, "talking/route.ts"), "utf8");
+  const story = fs.readFileSync(path.join(web, "story/route.ts"), "utf8");
   // V4: both create routes (animate and talking) share server/queue-video.ts, which holds the create steps.
   const queue = fs.readFileSync(path.join(ROOT, "apps/web/src/server/queue-video.ts"), "utf8");
   expect(list.match(/expireOverdueVideosForUser\(/g)?.length).toBe(1); // GET (POST runs it inside queueVideo)
   expect(list).toContain("return queueVideo(");
   expect(talking).toContain("return queueVideo(");
+  expect(story).toContain("return queueVideo(");
   expect(one).toContain("expireOverdueVideosForUser(");
   const expiry = queue.indexOf("await expireOverdueVideosForUser(userId, requestId);");
   expect(expiry).toBeGreaterThan(-1);
@@ -183,10 +185,14 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   // cloud-first: videos run on the Modal media pool, so the shared create steps (animate AND talking) apply the
   // cloud gate (pause, daily + monthly budget) with a per-video reserve, after the caps, through the shared capacity
   // rule (no hand-rolled usage sums), and wake the worker after the enqueue
-  expect(list + queue + talking).not.toContain("usageEvents");
-  // Stage D: in-flight talking videos count at the talking reserve, this video at its own kind's reserve
-  expect(queue).toContain("const inFlight = videoReserveUsd(e) * Number(animate) + talkingReserveUsd(e) * Number(talking);");
-  expect(queue).toContain("await assertCapacity(tx, new Date(), inFlight + reserveFor(jobType) + trainings);");
+  expect(list + queue + talking + story).not.toContain("usageEvents");
+  // Stage D: in-flight talking videos count at the talking reserve, this video at its own kind's reserve. Story mode:
+  // an in-flight story counts one video reserve per scene (clips) plus the talking reserve with a voiceover (voices),
+  // and a new story passes its own reserve (storyReserveUsd).
+  expect(queue).toContain("const inFlight = videoReserveUsd(e) * Number(clips) + talkingReserveUsd(e) * Number(voices);");
+  expect(queue).toContain("await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);");
+  expect(queue).toContain("return videoReserveUsd(e) * scenes + (voiced ? talkingReserveUsd(e) : 0);");
+  expect(story).toContain("reserveUsd: storyReserveUsd(body.scenes.length, body.script !== \"\"),");
   expect(queue).toContain('return jobType === "generate_talking" ? talkingReserveUsd(e) : videoReserveUsd(e);');
   expect(queue.indexOf("assertCapacity(tx")).toBeGreaterThan(queue.indexOf("activeVideos(tx"));
   expect(queue).toContain('scheduleQueueWake("video", created.video.id, requestId);');

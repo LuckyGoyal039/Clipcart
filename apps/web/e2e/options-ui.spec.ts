@@ -1,6 +1,6 @@
 /**
  * Generation options in the UI: the method picker and image count (light + dark), the multi-image
- * results grid with per-image scores, partial and running states, gallery, detail, Reuse settings
+ * results grid with per-image scores, partial and running states, gallery, detail, Make another like this
  * and the daily cap in Studio. Every generation state is seeded in the DB with no job row
  * (support/seed.ts), and the one create is answered by page.route, so nothing is queued and no
  * worker is involved.
@@ -88,8 +88,12 @@ for (const theme of ["light", "dark"] as const) {
 
     const instant = page.getByTestId("method-instantid");
     const promptOnly = page.getByTestId("method-prompt_only");
+    // The method is picked automatically; the override lives under Advanced settings.
+    await expect(page.getByRole("radiogroup", { name: "Face method" })).toHaveCount(0);
+    await page.getByTestId("advanced-toggle").click();
     await expect(page.getByRole("radiogroup", { name: "Face method" })).toBeVisible();
-    await expect(instant).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("method-auto")).toHaveAttribute("aria-checked", "true");
+    await expect(instant).toHaveAttribute("aria-checked", "false");
     await expect(promptOnly).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("num-images-1")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("generate-button")).toHaveText(/^\s*Generate\s*$/);
@@ -97,15 +101,15 @@ for (const theme of ["light", "dark"] as const) {
     await promptOnly.click();
     await expect(promptOnly).toHaveAttribute("aria-checked", "true");
     await expect(instant).toHaveAttribute("aria-checked", "false");
-    await page.getByTestId("advanced-toggle").click();
     await expect(page.locator("#identity")).toBeDisabled();
     await expect(page.getByText("Only used by InstantID")).toBeVisible();
-    await expect(page.getByTestId("advanced-toggle")).toContainText("id —");
+    await expect(page.getByTestId("advanced-toggle")).toHaveText(/^\s*Advanced settings\s*$/);
 
-    await page.getByTestId("num-images-3").click();
-    await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("num-images-3")).toHaveCount(0); // How many: 1, 2 or 4
+    await page.getByTestId("num-images-4").click();
+    await expect(page.getByTestId("num-images-4")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("num-images-1")).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByTestId("generate-button")).toContainText("Generate 3");
+    await expect(page.getByTestId("generate-button")).toContainText("Generate 4");
 
     // Selected and unselected chips look different, and the chip text is readable on its background.
     const [selBg, selBorder, selColor] = await Promise.all([style(promptOnly, "backgroundColor"), style(promptOnly, "borderColor"), style(promptOnly, "color")]);
@@ -133,7 +137,7 @@ for (const theme of ["light", "dark"] as const) {
     const meReload = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/me" && r.method() === "GET");
     await page.getByTestId("generate-button").click();
     await meReload; // Studio reloads /me after a create (daily cap)
-    expect(posted).toMatchObject({ faceMethod: "prompt_only", numImages: 3, characterId: charId, prompt: "a portrait by the sea" });
+    expect(posted).toMatchObject({ faceMethod: "prompt_only", numImages: 4, characterId: charId, prompt: "a portrait by the sea" });
   });
 
   test(`results grid, partial and running cards (${theme})`, async ({ page, baseURL }) => {
@@ -152,6 +156,8 @@ for (const theme of ["light", "dark"] as const) {
     await expect(badges.nth(1)).toContainText("0.31");
     await expect(badges.nth(2)).toContainText("No face found");
     await expect(badges.nth(3)).toContainText("0.48");
+    await expect(grid.getByTestId("generation-details")).toHaveCount(0); // behind "Details"
+    await grid.getByTestId("details-toggle").click();
     await expect(grid.getByTestId("best-match")).toContainText("0.62");
     await expect(grid.getByTestId("meta-method")).toContainText("Prompt only");
     await expect(grid.getByTestId("meta-identity")).toContainText("—");
@@ -221,42 +227,45 @@ test("detail: thumbnail strip selects the image, its seed and its score", async 
   await expect(page.getByTestId("detail-thumb")).toHaveCount(3);
 });
 
-test("Reuse settings copies the method and the image count", async ({ page }) => {
+test("Make another like this copies the method and the image count, with a new random seed", async ({ page }) => {
   await page.goto(`/characters/${charId}`);
   await expect(card(page, gens.grid.id)).toBeVisible({ timeout: PAGE_LOAD });
-  await expect(page.getByTestId("method-instantid")).toHaveAttribute("aria-checked", "true");
-  await card(page, gens.grid.id).getByRole("button", { name: "Reuse settings" }).click();
+  await page.getByTestId("advanced-toggle").click();
+  await expect(page.getByTestId("method-auto")).toHaveAttribute("aria-checked", "true");
+  await card(page, gens.grid.id).getByRole("button", { name: "Make another like this" }).click();
   await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("num-images-4")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("generate-button")).toContainText("Generate 4");
+  await expect(page.getByTestId("seed-input")).toHaveValue("");
 });
 
 test("pickers follow the WAI-ARIA radio group pattern (one Tab stop, arrows move the selection)", async ({ page }) => {
   await page.goto(`/characters/${charId}`);
   await expect(card(page, gens.grid.id)).toBeVisible({ timeout: PAGE_LOAD });
+  await page.getByTestId("advanced-toggle").click();
   const methods = page.getByRole("radiogroup", { name: "Face method" }).getByRole("radio");
-  const counts = page.getByRole("radiogroup", { name: "Images" }).getByRole("radio");
+  const counts = page.getByRole("radiogroup", { name: "How many" }).getByRole("radio");
   // One Tab stop per group: the checked radio.
   await expect(methods.nth(0)).toHaveAttribute("tabindex", "0");
   await expect(methods.nth(1)).toHaveAttribute("tabindex", "-1");
   await expect(counts.nth(0)).toHaveAttribute("tabindex", "0");
-  for (const i of [1, 2, 3]) await expect(counts.nth(i)).toHaveAttribute("tabindex", "-1");
+  for (const i of [1, 2]) await expect(counts.nth(i)).toHaveAttribute("tabindex", "-1");
 
   await methods.nth(0).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("method-prompt_only")).toBeFocused();
-  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("tabindex", "0");
-  await expect(page.getByTestId("method-instantid")).toHaveAttribute("tabindex", "-1");
-  await page.keyboard.press("ArrowRight"); // wraps
   await expect(page.getByTestId("method-instantid")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("method-instantid")).toBeFocused();
+  await expect(page.getByTestId("method-instantid")).toHaveAttribute("tabindex", "0");
+  await expect(page.getByTestId("method-auto")).toHaveAttribute("tabindex", "-1");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowRight"); // wraps
+  await expect(page.getByTestId("method-auto")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("method-auto")).toBeFocused();
   await page.keyboard.press("ArrowLeft"); // wraps back
   await expect(page.getByTestId("method-prompt_only")).toBeFocused();
 
-  // Tab leaves the group and lands on the checked radio of the next group.
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("num-images-1")).toBeFocused();
+  await page.getByTestId("num-images-1").focus();
   await page.keyboard.press("End");
   await expect(page.getByTestId("num-images-4")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("num-images-4")).toBeFocused();
@@ -266,12 +275,11 @@ test("pickers follow the WAI-ARIA radio group pattern (one Tab stop, arrows move
   await expect(page.getByTestId("num-images-4")).toBeFocused();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("generate-button")).toContainText("Generate 3");
-  // Shift+Tab goes back to the method group's checked radio.
-  await page.keyboard.press("Shift+Tab");
-  await expect(page.getByTestId("method-prompt_only")).toBeFocused();
+  await expect(page.getByTestId("num-images-2")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("generate-button")).toContainText("Generate 2");
+  // Tab leaves the group for the Layout select.
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Layout", { exact: true })).toBeFocused();
 });
 
 test("delete confirmation names the number of images", async ({ page }) => {

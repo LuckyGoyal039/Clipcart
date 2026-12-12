@@ -16,7 +16,7 @@ describe("token files", () => {
   it("parse: the semantic file has a light and a dark block", () => {
     const t = themeVars(semantic);
     expect(Object.keys(t.light).length).toBeGreaterThan(50);
-    expect(t.dark["--fg-subtle"]).toBe("#8a8998");
+    expect(t.dark["--fg-subtle"]).toBe("#8c8c8c");
   });
 
   it("drift: globals.css imports the tokens and defines no token vars or utilities of its own", () => {
@@ -59,8 +59,8 @@ describe("token files", () => {
       const c = parseColor(vars[n])!;
       return [c.r, c.g, c.b].map((x) => Math.round(x));
     };
-    expect(hex("--color-brand-700")).toEqual([187, 63, 13]);
-    expect(hex("--color-brand-400")).toEqual([255, 106, 61]);
+    expect(hex("--color-brand-700")).toEqual([77, 124, 15]);
+    expect(hex("--color-brand-300")).toEqual([210, 252, 49]);
     expect(hex("--color-ink-950")).toEqual([8, 8, 11]);
   });
 

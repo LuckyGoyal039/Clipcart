@@ -4,7 +4,7 @@ talking test and CI (no Windows voices, no model, no network). Choose it with CL
 Rules that mirror a real voice closely enough for the worker's checks:
 - only letters and digits make sound, so an emoji- or punctuation-only script gives a 0-frame wav (NoSpeech),
   as SAPI does;
-- a digit takes 0.3 s (SAPI: 60 digits = 17.9 s), a letter 0.06 s, so 300 digits run past 60 s (ScriptTooLong);
+- a digit takes 0.3 s (SAPI: 60 digits = 17.9 s), a letter 0.06 s, so 600 digits run past 180 s (ScriptTooLong);
 - markup is just text: `<silence msec="60000"/>` is three short words, never a minute of silence.
 """
 

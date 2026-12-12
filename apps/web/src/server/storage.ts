@@ -3,9 +3,13 @@
  * presigned URLs. Key layout (design §3):
  *   u/{userId}/c/{characterId}/photos/{photoId}.{ext}
  *   u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)
+ *   u/{userId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)   a generation with no character
  *   u/{userId}/c/{characterId}/vid/{videoId}/video.mp4 (+ poster.webp, poster-thumb.webp)
+ *   u/{userId}/fm/{compareId}/{a|b}.{ext}   the Face match game's two photos, deleted once scored (the sweeper
+ *                                           deletes any older than 1 h)
  */
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
@@ -47,10 +51,14 @@ export const keys = {
   characterPrefix: (userId: string, characterId: string) => `u/${userId}/c/${characterId}/`,
   photo: (userId: string, characterId: string, photoId: string, contentType: string) =>
     `u/${userId}/c/${characterId}/photos/${photoId}.${EXT_BY_TYPE[contentType] ?? "bin"}`,
-  generationPrefix: (userId: string, characterId: string, generationId: string) =>
-    `u/${userId}/c/${characterId}/gen/${generationId}/`,
+  /** Written by the worker (python/local_gpu clipcart_local/policy.py image_key, thumb_key). */
+  generationPrefix: (userId: string, characterId: string | null, generationId: string) =>
+    characterId ? `u/${userId}/c/${characterId}/gen/${generationId}/` : `u/${userId}/gen/${generationId}/`,
   /** Written by the worker (python/local_gpu clipcart_local/policy.py video_key, poster_key, poster_thumb_key). */
   videoPrefix: (userId: string, characterId: string, videoId: string) => `u/${userId}/c/${characterId}/vid/${videoId}/`,
+  /** The Face match game's photos (python/local_gpu clipcart_local/face_compare.py KEY_PATTERN checks them again). */
+  faceMatch: (userId: string, compareId: string, side: "a" | "b", contentType: string) =>
+    `u/${userId}/fm/${compareId}/${side}.${EXT_BY_TYPE[contentType]}`,
 };
 
 export const DOWNLOAD_URL_TTL_S = 300;
@@ -119,6 +127,19 @@ export async function headObject(key: string): Promise<{ size: number; contentTy
   }
 }
 
+/** The object's bytes as a web stream (for a same-origin proxy such as a share card image); null when it is gone. */
+export async function getObjectStream(key: string): Promise<{ body: ReadableStream; contentType?: string; size?: number } | null> {
+  try {
+    const r = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+    if (!r.Body) return null;
+    return { body: r.Body.transformToWebStream(), contentType: r.ContentType, size: r.ContentLength };
+  } catch (e) {
+    const status = (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    if (status === 404 || (e as Error).name === "NoSuchKey" || (e as Error).name === "NotFound") return null;
+    throw e;
+  }
+}
+
 export async function deleteObject(key: string): Promise<void> {
   await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
 }
@@ -156,4 +177,22 @@ export async function countPrefix(prefix: string, max = 10_000): Promise<number>
     token = page.IsTruncated && count < max ? page.NextContinuationToken : undefined;
   } while (token);
   return count;
+}
+
+/** Every key under a prefix (at most `max`). */
+export async function listKeys(prefix: string, max = 1000): Promise<string[]> {
+  const out: string[] = [];
+  let token: string | undefined;
+  do {
+    const page = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }));
+    for (const o of page.Contents ?? []) if (o.Key) out.push(o.Key);
+    token = page.IsTruncated && out.length < max ? page.NextContinuationToken : undefined;
+  } while (token);
+  return out;
+}
+
+/** Server-side copy inside the bucket (no bytes pass through the app). */
+export async function copyObject(from: string, to: string): Promise<void> {
+  const source = `${bucket()}/${from.split("/").map(encodeURIComponent).join("/")}`;
+  await s3().send(new CopyObjectCommand({ Bucket: bucket(), Key: to, CopySource: source }));
 }

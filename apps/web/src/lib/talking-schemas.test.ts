@@ -50,16 +50,17 @@ describe("scriptSchema", () => {
   });
 
   it("counts code points, not UTF-16 units", () => {
-    expect(scriptSchema.safeParse("\u{1F600}".repeat(499) + "a").success).toBe(true);
-    expect(scriptSchema.safeParse("\u{1F600}".repeat(500) + "a").success).toBe(false);
+    expect(scriptSchema.safeParse("\u{1F600}".repeat(2499) + "a").success).toBe(true);
+    expect(scriptSchema.safeParse("\u{1F600}".repeat(2500) + "a").success).toBe(false);
   });
 
   it("rejects non-strings", () => {
     for (const v of [123, ["hi"], null, { s: "hi" }]) expect(scriptSchema.safeParse(v).success).toBe(false);
   });
 
-  it("matches the video prompt cap (the script is stored in videos.prompt)", () => {
-    expect(SCRIPT_MAX).toBe(VIDEO_PROMPT_MAX);
+  it("allows about 3 minutes of speech, more than an animate prompt (both live in videos.prompt)", () => {
+    expect(SCRIPT_MAX).toBe(2500);
+    expect(SCRIPT_MAX).toBeGreaterThan(VIDEO_PROMPT_MAX);
   });
 });
 
@@ -88,7 +89,7 @@ describe("createTalkingSchema", () => {
   it("rejects a script that is a number, an array or invalid", () => {
     expect(paths({ ...ok, script: 42 })).toEqual(["script"]);
     expect(paths({ ...ok, script: ["hi"] })).toEqual(["script"]);
-    expect(paths({ ...ok, script: "a".repeat(501) })).toEqual(["script"]);
+    expect(paths({ ...ok, script: "a".repeat(2501) })).toEqual(["script"]);
     expect(paths({ ...ok, script: "x".repeat(1_000_000) })).toEqual(["script"]);
   });
 
@@ -99,12 +100,13 @@ describe("createTalkingSchema", () => {
 });
 
 describe("estimateSpeechSeconds", () => {
-  it("is code points / 14, clamped to 1..60", () => {
+  it("is code points / 14, clamped to 1..180", () => {
     expect(estimateSpeechSeconds("hi")).toBe(1);
     expect(estimateSpeechSeconds("a".repeat(126))).toBe(9);
     expect(estimateSpeechSeconds("a".repeat(127))).toBe(10);
     expect(estimateSpeechSeconds("a".repeat(500))).toBe(36);
-    expect(estimateSpeechSeconds("a".repeat(5000))).toBe(60);
+    expect(estimateSpeechSeconds("a".repeat(2500))).toBe(179);
+    expect(estimateSpeechSeconds("a".repeat(5000))).toBe(180);
     expect(estimateSpeechSeconds("\u{1F600}".repeat(28))).toBe(2);
   });
 });
@@ -127,9 +129,9 @@ describe("talking constants", () => {
   });
 
   it("video kinds and job types, and the SQL list built from them", () => {
-    expect(VIDEO_KINDS).toEqual(["animate", "talking"]);
-    expect(VIDEO_JOB_TYPES).toEqual(["generate_video", "generate_talking"]);
-    expect(VIDEO_JOB_TYPES_SQL).toBe("('generate_video','generate_talking')");
-    expect(EXPIRE_OVERDUE_VIDEOS_SQL).toContain("j.type in ('generate_video','generate_talking')");
+    expect(VIDEO_KINDS).toEqual(["animate", "talking", "story"]);
+    expect(VIDEO_JOB_TYPES).toEqual(["generate_video", "generate_talking", "generate_story"]);
+    expect(VIDEO_JOB_TYPES_SQL).toBe("('generate_video','generate_talking','generate_story')");
+    expect(EXPIRE_OVERDUE_VIDEOS_SQL).toContain("j.type in ('generate_video','generate_talking','generate_story')");
   });
 });

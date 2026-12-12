@@ -113,7 +113,7 @@ test("X5 after cancelling at Google, trying again from the same page signs a new
   await expect(page.getByTestId("auth-error")).toHaveText(TEXT.cancelled);
   g.plan.current = { mode: "allow", claims: { sub: randomSub(), email, email_verified: true, name: "Again" } };
   await page.getByTestId("auth-google").click();
-  await page.waitForURL(/\/create$/);
+  await page.waitForURL(/\/home$/);
   await expect(page.getByTestId("user-name")).toHaveText("Again");
 });
 
@@ -129,19 +129,19 @@ test("X6 a Google name containing markup is shown as text, nothing is injected (
   await fakeGoogle(page, { mode: "allow", claims: { sub: randomSub(), email, email_verified: true, name } });
   await page.goto("/sign-in");
   await page.getByTestId("auth-google").click();
-  await page.waitForURL(/\/create$/);
+  await page.waitForURL(/\/home$/);
   await expect(page.getByTestId("user-name")).toHaveText(name);
   await expect(page.locator("#h3nm")).toHaveCount(0);
   expect(dialog).toBe(false);
 });
 
-test("X7 a Google profile without a name still lands on /create (plan §1.1 new Google user)", async ({ page }) => {
+test("X7 a Google profile without a name still lands on /home (plan §1.1 new Google user)", async ({ page }) => {
   const email = h3Email("noname-");
   created.push(email);
   await fakeGoogle(page, { mode: "allow", claims: { sub: randomSub(), email, email_verified: true } });
   await page.goto("/sign-in");
   await page.getByTestId("auth-google").click();
-  await page.waitForURL(/\/create$/);
+  await page.waitForURL(/\/home$/);
   expect(await userRow(email)).toHaveLength(1);
 });
 
@@ -154,7 +154,7 @@ test("X8 Google with a MIXED-CASE email creates one account; a later password si
   await fakeGoogle(p, { mode: "allow", claims: { sub: randomSub(), email: mixed, email_verified: true, name: "Case" } });
   await p.goto("/sign-in");
   await p.getByTestId("auth-google").click();
-  await p.waitForURL(/\/create$/);
+  await p.waitForURL(/\/home$/);
   await ctx.close();
   expect(await userRow(email)).toHaveLength(1);
   await page.goto("/sign-up");
@@ -186,8 +186,9 @@ test("X9 after linking, the sidebar entry stays and /connect-google says connect
   await pp.getByTestId("auth-email").fill(email);
   await pp.getByTestId("auth-password").fill(PASSWORD);
   await pp.getByTestId("auth-submit").click();
-  await pp.waitForURL(/\/create$/);
-  await pp.getByTestId("nav-connect-google").click();
+  await pp.waitForURL(/\/home$/);
+  await pp.goto("/profile");
+  await pp.getByTestId("profile-connect-google").click();
   await pp.waitForURL(/\/connect-google$/);
   await expect(pp.getByTestId("google-linked")).toBeVisible();
   expect(await googleRowsBySub(sub)).toHaveLength(1);

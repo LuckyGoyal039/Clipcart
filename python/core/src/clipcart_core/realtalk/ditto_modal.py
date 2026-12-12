@@ -33,8 +33,8 @@ CLS_NAME: Final[str] = "DittoTalker"
 FPS: Final[int] = 25
 LONG_SIDE: Final[int] = 512
 MULTIPLE: Final[int] = 16
-MAX_TALK_FRAMES: Final[int] = 1500
-REMOTE_CAP_S: Final[float] = 300.0 + 300.0 + 60.0
+MAX_TALK_FRAMES: Final[int] = 4500  # 180 s x 25 fps (MAX_AUDIO_MS)
+REMOTE_CAP_S: Final[float] = 300.0 + 900.0 + 60.0  # startup + rm_app DITTO_TIMEOUT_S + slack
 ERRORS: Final[calls.ErrorMap] = {
     "NO_FACE": lambda r: NoFace(r),
     "NO_SPEECH": lambda r: NoSpeech(r),

@@ -6,6 +6,7 @@
  * part of a contract.
  * loras (M4) is created by migration 0009_loras.
  * eval_runs / eval_results are written only by the Python test bench (`clipcart-bench sync`).
+ * face_compares (the Face match game) is created by migration 0016_face_compare and written by the worker too.
  */
 import { sql } from "drizzle-orm";
 import {
@@ -39,15 +40,21 @@ const updatedAt = () =>
 // ------------------------------------------------------------------ Better Auth
 // Better Auth owns these four (singular names). Its drizzle adapter maps by JS property names.
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    // A guest ("Try it free", Better Auth's anonymous plugin). Migration 0019; the Modal sweep deletes guests after 24 h.
+    isAnonymous: boolean("is_anonymous").default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("user_anonymous_created_idx").on(t.createdAt).where(sql`${t.isAnonymous} = true`)],
+);
 
 export const session = pgTable(
   "session",
@@ -136,6 +143,7 @@ export const REJECT_REASONS = [
   "duplicate",
   "different_person",
   "unreadable",
+  "too_small",
 ] as const;
 
 /** character_photos.analysis (written by the analyze_photos worker). */
@@ -191,7 +199,7 @@ export const characterPhotos = pgTable(
     check("character_photos_role_check", sql`${t.role} IN ('unassigned','train','holdout')`),
     check(
       "character_photos_reject_reason_check",
-      sql`${t.rejectReason} IS NULL OR ${t.rejectReason} IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable')`,
+      sql`${t.rejectReason} IS NULL OR ${t.rejectReason} IN ('no_face','multiple_faces','face_too_small','too_blurry','duplicate','different_person','unreadable','too_small')`,
     ),
   ],
 );
@@ -215,9 +223,8 @@ export const generations = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    characterId: uuid("character_id")
-      .notNull()
-      .references(() => characters.id, { onDelete: "cascade" }),
+    // Null = plain text-to-image (prompt_only, no reference photo, no face score). Migration 0011.
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
     loraId: uuid("lora_id").references((): AnyPgColumn => loras.id, { onDelete: "set null" }),
     baseModel: text("base_model").notNull(),
     faceMethod: text("face_method", { enum: FACE_METHODS }).notNull(),
@@ -230,6 +237,10 @@ export const generations = pgTable(
     stage: text("stage").notNull().default("queued"),
     progress: smallint("progress").notNull().default(0),
     idempotencyKey: text("idempotency_key"),
+    // Photoshoot pack (migration 0018): the 5 generations of one pack share pack_id; pack_name is the pack's
+    // name when it was made (lib/ui-config/photo-packs.ts). Null for a normal generation.
+    packId: uuid("pack_id"),
+    packName: text("pack_name"),
     gpuType: text("gpu_type"),
     queueMs: integer("queue_ms"),
     coldStartMs: integer("cold_start_ms"),
@@ -238,16 +249,23 @@ export const generations = pgTable(
     errorCode: text("error_code"),
     errorMessage: text("error_message"),
     lastWakeAt: tz("last_wake_at"),
+    // Set only on a guest's generation: a keyed hash of the client IP (server/guests.ts). Migration 0019.
+    guestIpHash: text("guest_ip_hash"),
     createdAt: createdAt(),
     startedAt: tz("started_at"),
     completedAt: tz("completed_at"),
     updatedAt: updatedAt(),
+    // Public share link (0014): a random URL-safe token while shared, null otherwise (src/server/share.ts).
+    shareToken: text("share_token"),
+    sharedAt: tz("shared_at"),
   },
   (t) => [
     unique("generations_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
+    uniqueIndex("generations_share_token_idx").on(t.shareToken).where(sql`share_token IS NOT NULL`),
     index("generations_user_idx").on(t.userId, t.createdAt.desc()),
     index("generations_char_idx").on(t.characterId, t.createdAt.desc()),
     index("generations_lora_idx").on(t.loraId),
+    index("generations_guest_day_idx").on(t.createdAt).where(sql`${t.guestIpHash} IS NOT NULL`),
     check(
       "generations_face_method_check",
       sql`${t.faceMethod} IN ('prompt_only','instantid','lora','lora_instantid')`,
@@ -359,13 +377,20 @@ export const VIDEO_ASPECTS = ["source", "landscape", "portrait", "square"] as co
 export const MAX_VIDEO_BYTES = 52_428_800;
 /**
  * V4: a video is an `animate` clip (V2) or a `talking` clip (a script spoken over the image). A talking row keeps
- * its script in `prompt` (1-500 code points, the same CHECK), stores motion 'auto', and adds voice,
- * audio_duration_ms and tts_engine (`engine` keeps the animator, e.g. audiopulse@1). Voice ids are checked for
+ * its script in `prompt` (1-2500 code points since 0012; an animate prompt stays 1-500), stores motion 'auto', and
+ * adds voice, audio_duration_ms and tts_engine (`engine` keeps the animator, e.g. audiopulse@1). Voice ids are checked for
  * format only; the catalogue (src/lib/voices.ts) is enforced by the API and the worker.
  */
-export const VIDEO_KINDS = ["animate", "talking"] as const;
+export const VIDEO_KINDS = ["animate", "talking", "story"] as const;
 /** Longest talking clip (seconds); clipcart_core.talking.api.MAX_AUDIO_MS / 1000. */
-export const MAX_TALKING_S = 60;
+export const MAX_TALKING_S = 180;
+/**
+ * Story mode (0017): a `story` row joins 2-6 scenes into one video. `scenes` holds the scene list (ids only, never a
+ * storage key; the worker reads each image's key from the live row); `prompt` holds the optional voiceover script
+ * ('' when there is none, the only kind whose prompt may be empty) and `voice` its voice (null without one). The
+ * source columns point at scene 1. clipcart_core.video.story parses the same shape.
+ */
+export type StorySceneJson = { generationId: string; imageId: string; motion: string; camera: string };
 
 export const videos = pgTable(
   "videos",
@@ -418,9 +443,14 @@ export const videos = pgTable(
     voice: text("voice"),
     audioDurationMs: integer("audio_duration_ms"),
     ttsEngine: text("tts_engine"),
+    scenes: jsonb("scenes").$type<StorySceneJson[]>(),
+    // Public share link (0014), as on generations.
+    shareToken: text("share_token"),
+    sharedAt: tz("shared_at"),
   },
   (t) => [
     unique("videos_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
+    uniqueIndex("videos_share_token_idx").on(t.shareToken).where(sql`share_token IS NOT NULL`),
     index("videos_user_idx").on(t.userId, t.createdAt.desc()),
     index("videos_char_idx").on(t.characterId, t.createdAt.desc()),
     index("videos_source_generation_idx").on(t.sourceGenerationId),
@@ -431,18 +461,22 @@ export const videos = pgTable(
       "videos_source_check",
       sql`(${t.sourceKind} = 'generation_image' AND ${t.sourcePhotoId} IS NULL) OR (${t.sourceKind} = 'character_photo' AND ${t.sourceImageId} IS NULL AND ${t.sourceGenerationId} IS NULL)`,
     ),
-    check("videos_prompt_check", sql`char_length(${t.prompt}) BETWEEN 1 AND 500`),
+    check(
+      "videos_prompt_check",
+      sql`(${t.kind} = 'animate' AND char_length(${t.prompt}) BETWEEN 1 AND 500) OR (${t.kind} = 'talking' AND char_length(${t.prompt}) BETWEEN 1 AND 2500) OR (${t.kind} = 'story' AND char_length(${t.prompt}) BETWEEN 0 AND 500)`,
+    ),
     check(
       "videos_duration_s_check",
-      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 60)`,
+      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 180) OR (${t.kind} = 'story' AND ${t.durationS} BETWEEN 2 AND 40)`,
     ),
-    check("videos_kind_check", sql`${t.kind} IN ('animate','talking')`),
+    check("videos_kind_check", sql`${t.kind} IN ('animate','talking','story')`),
     check("videos_voice_check", sql`${t.voice} IS NULL OR ${t.voice} ~ '^[a-z][a-z0-9_]{0,39}$'`),
-    check("videos_audio_duration_ms_check", sql`${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} BETWEEN 1 AND 60000`),
+    check("videos_audio_duration_ms_check", sql`${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} BETWEEN 1 AND 180000`),
     check(
       "videos_kind_fields_check",
-      sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL)`,
+      sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL) OR (${t.kind} = 'story' AND ${t.scenes} IS NOT NULL AND (${t.voice} IS NOT NULL OR char_length(${t.prompt}) = 0))`,
     ),
+    check("videos_scenes_check", sql`${t.scenes} IS NULL OR (${t.kind} = 'story' AND jsonb_typeof(${t.scenes}) = 'array')`),
     check("videos_motion_check", sql`${t.motion} IN ('auto','zoom_in','zoom_out','pan_left','pan_right')`),
     check("videos_aspect_check", sql`${t.aspect} IN ('source','landscape','portrait','square')`),
     check(
@@ -458,11 +492,11 @@ export const videos = pgTable(
   ],
 );
 
-export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video", "generate_talking"] as const;
+export const JOB_TYPES = ["analyze_photos", "train_lora", "generate", "generate_video", "generate_talking", "face_compare", "generate_story"] as const;
 // V4: the job types whose payload is {videoId, characterId} and whose subject is a `videos` row. Cancel, lazy
-// expiry, queue position and character delete treat them alike.
-export const VIDEO_JOB_TYPES = ["generate_video", "generate_talking"] as const;
-/** `('generate_video','generate_talking')` for raw SQL. Built from the constants above, never from input. */
+// expiry, queue position and character delete treat them alike (story mode's generate_story too).
+export const VIDEO_JOB_TYPES = ["generate_video", "generate_talking", "generate_story"] as const;
+/** `('generate_video','generate_talking','generate_story')` for raw SQL. Built from the constants above, never from input. */
 export const VIDEO_JOB_TYPES_SQL = `(${VIDEO_JOB_TYPES.map((t) => `'${t}'`).join(",")})`;
 export const JOB_STATUSES = ["waiting", "running", "done", "failed"] as const;
 
@@ -494,7 +528,7 @@ export const jobs = pgTable(
       .where(sql`type = 'train_lora'`),
     check(
       "jobs_type_check",
-      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video','generate_talking')`,
+      sql`${t.type} IN ('analyze_photos','train_lora','generate','generate_video','generate_talking','face_compare','generate_story')`,
     ),
     check("jobs_status_check", sql`${t.status} IN ('waiting','running','done','failed')`),
   ],
@@ -519,6 +553,37 @@ export const usageEvents = pgTable(
       "usage_events_kind_check",
       sql`${t.kind} IN ('generate','train_lora','analyze_photos','bench','generate_video','generate_talking')`,
     ),
+  ],
+);
+
+// ------------------------------------------------------------------ Face match game (migration 0016)
+export const FACE_COMPARE_STATUSES = ["waiting", "running", "done", "failed"] as const;
+
+/**
+ * One "How alike are these two faces?" round. The two photos live at u/{userId}/fm/{id}/{a|b}.{ext} only until the
+ * worker scores them (then it deletes them; the sweeper deletes any left after 1 h). Its face_compare job has the SAME
+ * id, so the API reads the job's state with a primary-key join. The Python worker (clipcart_local/face_compare.py)
+ * writes status, score (ArcFace cosine, NULL when either photo has no usable face), face_a, face_b and finished_at.
+ */
+export const faceCompares = pgTable(
+  "face_compares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: text("status", { enum: FACE_COMPARE_STATUSES }).notNull().default("waiting"),
+    score: real("score"),
+    faceA: boolean("face_a"),
+    faceB: boolean("face_b"),
+    error: text("error"),
+    createdAt: createdAt(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [
+    index("face_compares_user_idx").on(t.userId, t.createdAt.desc()),
+    check("face_compares_status_check", sql`${t.status} IN ('waiting','running','done','failed')`),
+    check("face_compares_score_check", sql`${t.score} IS NULL OR ${t.score} BETWEEN -1 AND 1`),
   ],
 );
 

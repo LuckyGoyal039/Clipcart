@@ -141,6 +141,11 @@ def gen_key(user: str, char: str, gen: str, pos: int = 0, thumb: bool = False) -
     return f"u/{user}/c/{char}/gen/{gen}/{pos}{'-thumb' if thumb else ''}.webp"
 
 
+def nochar_gen_key(user: str, gen: str, pos: int = 0, thumb: bool = False) -> str:
+    """A generation with no character (plain text-to-image)."""
+    return f"u/{user}/gen/{gen}/{pos}{'-thumb' if thumb else ''}.webp"
+
+
 def run(repo: FakeSweepRepo, storage: FakeListStorage, **kw: Any) -> S.SweepResult:
     kw.setdefault("me", "host:1")
     return S.sweep(lambda: object(), storage, repo_factory=lambda conn, me: repo, **kw)
@@ -159,6 +164,12 @@ def test_known_keys_parse(key, kind):
     assert p is not None and p[0] == kind and p[1]["user"] == U1 and p[1]["char"] == C1
 
 
+@pytest.mark.parametrize("pos,thumb", [(0, False), (3, True)])
+def test_no_character_generation_keys_parse(pos, thumb):
+    p = S.parse_key(nochar_gen_key(U1, uid(2), pos, thumb))
+    assert p is not None and p[0] == "generation" and p[1] == {"user": U1, "gen": uid(2)}
+
+
 @pytest.mark.parametrize("key", [
     "bench/x",
     "u/x/../y",
@@ -166,6 +177,8 @@ def test_known_keys_parse(key, kind):
     photo_key(U1, C1, uid(1)).replace("0000-4000", "0000-4ABC"),  # uppercase UUID
     gen_key(U1, C1, uid(2), 4),  # position 4 does not exist
     f"u/{U1}/c/{C1}/gen/{uid(2)}/extra/0.webp",  # extra path segment
+    nochar_gen_key(U1, uid(2), 4),  # no-character layout: position 4 does not exist either
+    f"u/{U1}/gen/{uid(2)}/extra/0.webp",
     f"u/{U1}/misc/x.webp",
     f"u/short/c/{C1}/photos/{uid(1)}.png",  # user id too short
 ])
@@ -239,6 +252,21 @@ def test_orphan_categories():
     assert rep.deleted == 0 and st.deleted == []  # no delete flag: report only
 
 
+def test_no_character_generation_files_alive_orphan_and_user_gone():
+    # The row of a no-character generation has character_id NULL (char None): only the no-character key is alive.
+    repo, st = FakeSweepRepo(), FakeListStorage()
+    repo.gens = {(uid(2), None), (uid(6), C1)}
+    alive = [st.add(nochar_gen_key(U1, uid(2))), st.add(nochar_gen_key(U1, uid(2), thumb=True))]
+    orphan_row_gone = st.add(nochar_gen_key(U1, uid(3)))
+    orphan_has_char = st.add(nochar_gen_key(U1, uid(6)))  # this generation has a character: its files are under c/
+    orphan_wrong_layout = st.add(gen_key(U1, C1, uid(2)))  # this one has none: never under c/
+    gone = st.add(nochar_gen_key("goneUser99", uid(4)))
+    rep = S.sweep_orphans(repo, st, delete=True, mode="cli", now=NOW)
+    assert (rep.alive, rep.orphan, rep.user_gone, rep.unknown) == (2, 3, 1, 0)
+    assert sorted(st.deleted) == sorted([orphan_row_gone, orphan_has_char, orphan_wrong_layout, gone])
+    assert all(k in st.objects for k in alive)
+
+
 def test_cli_delete_removes_user_gone_and_orphans_but_never_unknown_or_young():
     repo, st, k = world()
     rep = S.sweep_orphans(repo, st, delete=True, mode="cli", now=NOW)
@@ -251,6 +279,19 @@ def test_timer_mode_deletes_only_files_of_users_that_are_gone():
     repo, st, k = world()
     rep = S.sweep_orphans(repo, st, delete=True, mode="timer", now=NOW)
     assert st.deleted == [k["gone"]] and rep.orphan == 2
+
+
+def test_a_live_row_keeps_its_file_when_the_user_in_the_key_is_gone():
+    """A guest signed up: their rows now belong to the new account, a straggler file still has the guest's prefix."""
+    repo, st = FakeSweepRepo(), FakeListStorage()
+    repo.photos = {(uid(1), C1)}
+    repo.gens = {(uid(2), C1), (uid(3), None)}
+    kept = [st.add(photo_key("guestGone01", C1, uid(1))), st.add(gen_key("guestGone01", C1, uid(2))),
+            st.add(nochar_gen_key("guestGone01", uid(3)))]
+    gone = st.add(nochar_gen_key("guestGone01", uid(4)))  # its row is gone too: still deleted
+    rep = S.sweep_orphans(repo, st, delete=True, mode="timer", now=NOW)
+    assert (rep.alive, rep.user_gone, rep.orphan) == (3, 1, 0)
+    assert st.deleted == [gone] and all(k in st.objects for k in kept)
 
 
 def test_max_delete_and_delete_errors():

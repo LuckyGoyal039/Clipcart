@@ -27,7 +27,7 @@ from clipcart_core.talking.api import (
 from clipcart_core.video.api import EngineFailed, RunContext
 
 CLS_NAME: Final[str] = "KokoroTts"
-REMOTE_CAP_S: Final[float] = 120.0 + 120.0 + 30.0  # startup + timeout + slack
+REMOTE_CAP_S: Final[float] = 120.0 + 300.0 + 30.0  # startup + timeout (rm_app KOKORO_TIMEOUT_S) + slack
 VOICE_TABLE: Final[tuple[Voice, ...]] = (
     Voice("en_us_female", "Female (US)", "en-US", "female", "af_heart"),
     Voice("en_us_male", "Male (US)", "en-US", "male", "am_michael"),

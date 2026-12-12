@@ -3,20 +3,16 @@ import { Images, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Badge } from "@/components/ds/badge/badge";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
-import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { LoadMore } from "@/components/ds/pagination/pagination";
 import { PageHeader } from "@/components/ds/page-header/page-header";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
-import { GenerationStatusBadge, bestScore } from "@/components/generation-card";
+import { GalleryTile } from "@/components/gallery-tile";
 import { LoadError } from "@/components/load-error";
 import { VideoList } from "@/components/video/video-list";
-import { ImageScoreBadge } from "@/components/score";
 import { useApi } from "@/hooks/use-api";
-import { isActive } from "@/hooks/use-generation";
 import { api, toastError } from "@/lib/api";
 import type { Generation, GenerationStatus, Page } from "@/lib/api-types";
 
@@ -44,9 +40,12 @@ export default function GalleryPage() {
   // Images | Videos lives in the URL (?tab=videos), so Back from a video lands on the Videos view again.
   const router = useRouter();
   const pathname = usePathname();
-  const kind: Kind = useSearchParams().get("tab") === "videos" ? "videos" : "images";
+  const params = useSearchParams();
+  const kind: Kind = params.get("tab") === "videos" ? "videos" : "images";
   const setKind = (k: Kind) => router.replace(k === "videos" ? `${pathname}?tab=videos` : pathname, { scroll: false });
-  const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}`;
+  // ?pack=<id> (Create's "See the pack in Gallery"): only that photoshoot pack's images.
+  const pack = /^[0-9a-f-]{36}$/i.test(params.get("pack") ?? "") ? params.get("pack") : null;
+  const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}${pack ? `&packId=${pack}` : ""}`;
   const { data, error, loading, reload, setData } = useApi<Page<Generation>>(kind === "images" ? path : null);
   const [more, setMore] = useState(false);
   const items = data?.data ?? [];
@@ -89,6 +88,14 @@ export default function GalleryPage() {
             onValueChange={setFilter}
             className="mb-6 max-w-full overflow-x-auto"
           />
+          {pack && (
+            <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted" data-testid="gallery-pack-filter">
+              Showing one photoshoot pack{items[0]?.pack ? `: ${items[0].pack.name}` : ""}.
+              <Link href={pathname} className="text-accent underline-offset-4 hover:underline focus-ring">
+                Show everything
+              </Link>
+            </p>
+          )}
           {error ? (
             <LoadError error={error} onRetry={reload} />
           ) : loading && !data ? (
@@ -119,56 +126,5 @@ export default function GalleryPage() {
         </>
       )}
     </div>
-  );
-}
-
-const glass = "border-line-strong bg-bg/70 text-fg backdrop-blur-md";
-
-function GalleryTile({ g }: { g: Generation }) {
-  const img = g.images[0];
-  // The badge shows the best match of the set; the tile still shows the first image.
-  const best = bestScore(g);
-  const badgeImg = g.images.find((i) => i.scores.arcface === best && best != null) ?? img;
-  return (
-    <Link
-      href={`/generations/${g.id}`}
-      className="group block rounded-card focus-ring"
-      data-testid="gallery-item"
-      data-status={g.status}
-    >
-      <ImageFrame
-        src={img?.thumbnailUrl}
-        alt={g.prompt}
-        state={img ? "ready" : isActive(g) ? "loading" : g.status === "failed" ? "error" : "empty"}
-        errorLabel="Generation failed"
-        className="ring-1 ring-line transition-[box-shadow,transform] duration-base ease-standard group-hover:-translate-y-0.5 group-hover:shadow-raised group-hover:ring-line-control"
-        slotProps={{ img: { className: "transition-transform duration-slow ease-standard group-hover:scale-105" } }}
-        imgProps={{ loading: "lazy" }}
-        topLeft={badgeImg ? <ImageScoreBadge image={badgeImg} size="sm" /> : <GenerationStatusBadge gen={g} />}
-        bottomLeft={img && isActive(g) ? <GenerationStatusBadge gen={g} /> : undefined}
-        bottomRight={
-          g.images.length > 1 || g.faceMethod === "prompt_only" ? (
-            <span className="flex gap-1">
-              {g.faceMethod === "prompt_only" && (
-                <Badge className={glass} testId="method-chip" title="Prompt only: no face lock">
-                  Prompt only
-                </Badge>
-              )}
-              {g.images.length > 1 && (
-                <Badge className={`${glass} font-mono tabular-nums`} testId="image-count" title={`${g.images.length} images`}>
-                  ×{g.images.length}
-                </Badge>
-              )}
-            </span>
-          ) : undefined
-        }
-      />
-      <div className="mt-2 min-w-0 px-0.5">
-        <p className="truncate text-sm text-fg">{g.prompt}</p>
-        <p className="truncate text-caption text-muted">
-          {g.characterName ?? "Character"} · {new Date(g.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-        </p>
-      </div>
-    </Link>
   );
 }

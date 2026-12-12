@@ -139,8 +139,10 @@ test("/videos/new: axe clean; the 500 limit shows; empty prompt disables submit;
   await expect(page.getByTestId("animate-submit")).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: /not found|does not exist/i }).or(page.getByTestId("animate-notice")).first()).toBeVisible();
   for (const q of ["", "?characterId=x&photoId=y", `?generationId=${u.charId}`, "?characterId=../../etc&photoId=%00"]) {
+    // No valid source: Create > Video asks for an image instead.
     await page.goto(`/videos/new${q}`);
-    await expect(page.getByTestId("animate-notice"), q).toBeVisible();
+    await expect(page.getByTestId("source-picker"), q).toBeVisible();
+    await expect(page.getByTestId("animate-submit"), q).toHaveCount(0);
   }
 });
 

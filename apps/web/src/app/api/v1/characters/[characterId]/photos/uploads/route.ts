@@ -4,6 +4,8 @@ import { characterPhotos } from "@/db/schema";
 import type { UploadTicket } from "@/lib/api-types";
 import { MAX_PHOTOS_PER_CHARACTER, createUploadsSchema } from "@/lib/schemas";
 import { getOwnedCharacter } from "@/server/characters";
+import { MAX_GUEST_PHOTOS } from "@/server/guards";
+import { GUEST_DETAIL, signUpRequired } from "@/server/guests";
 import { db } from "@/server/db";
 import { ApiError, authed, json, readJson, uuidParam } from "@/server/http";
 import { UPLOAD_URL_TTL_S, keys, presignPut } from "@/server/storage";
@@ -27,6 +29,7 @@ export const POST = authed(async ({ req, user, params }) => {
           sql`(${characterPhotos.status} <> 'pending_upload' or ${characterPhotos.createdAt} > now() - interval '1 hour')`,
         ),
       );
+    if (user.isAnonymous && n + body.files.length > MAX_GUEST_PHOTOS) throw signUpRequired(GUEST_DETAIL.photos);
     if (n + body.files.length > MAX_PHOTOS_PER_CHARACTER) {
       throw new ApiError(
         409,
@@ -60,4 +63,4 @@ export const POST = authed(async ({ req, user, params }) => {
     })),
   );
   return json({ uploads }, 201);
-});
+}, { guests: true });

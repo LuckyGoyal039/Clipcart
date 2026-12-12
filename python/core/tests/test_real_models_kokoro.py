@@ -69,7 +69,7 @@ def test_no_opt_in(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("text", "voice", "cls"), [
     ("", "en_us_female", ti.NoSpeech),
     ("   ", "en_us_female", ti.NoSpeech),
-    ("a" * 501, "en_us_female", ti.ScriptTooLong),
+    ("a" * 2501, "en_us_female", ti.ScriptTooLong),
     ("hi", "en_gb_robot", ti.VoiceUnavailable),
 ])
 def test_local_checks_never_spend(tmp_path: Path, text: str, voice: str, cls: type) -> None:
@@ -98,7 +98,7 @@ def test_remote_codes(tmp_path: Path, code: str, cls: type, retryable: bool) -> 
     (_wav(1.0, width=1), api.EngineFailed),
     (_wav(1.0, sr=96000), api.EngineFailed),
     (_wav(0.0), ti.NoSpeech),
-    (_wav(61.0, sr=8000), ti.ScriptTooLong),
+    (_wav(181.0, sr=8000), ti.ScriptTooLong),
 ])
 def test_bad_audio(tmp_path: Path, wav: bytes, cls: type) -> None:
     with pytest.raises(cls):

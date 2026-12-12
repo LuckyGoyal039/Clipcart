@@ -1,7 +1,7 @@
 "use client";
-import { Clock, Copy, ExternalLink, Maximize2, RotateCcw, Trash2, X } from "lucide-react";
+import { ChevronDown, Clock, Copy, ExternalLink, Maximize2, RotateCcw, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
 import { Badge } from "@/components/ds/badge/badge";
@@ -15,6 +15,7 @@ import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { Stepper } from "@/components/ds/stepper/stepper";
 import { notify } from "@/components/ds/toast/toast";
 import { ImageScoreBadge } from "@/components/score";
+import { WorkerJobNote } from "@/components/worker-job-note";
 import { fmtDuration, isActive, useElapsed, useGeneration } from "@/hooks/use-generation";
 import { api, toastError } from "@/lib/api";
 import { FACE_METHOD_LABEL, type Generation, type GenerationStage } from "@/lib/api-types";
@@ -68,10 +69,10 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
         ? "Still waiting for the GPU worker to pick this up. It starts as soon as the worker is online."
         : gen.queuePosition && gen.queuePosition > 1
           ? `${gen.queuePosition - 1} ahead of you in the queue.`
-          : "Next in line. Usually 1-4 min on the local GPU."
+          : "Next in line. Usually 1-4 min."
       : elapsed > 240
         ? "Taking longer than usual. The GPU is still working on it."
-        : `Usually 1-4 min${gen.numImages > 1 ? " per image" : ""} on the local GPU. You can leave this page; it keeps going.`;
+        : `Usually 1-4 min${gen.numImages > 1 ? " per image" : ""}. You can leave this page; it keeps going.`;
   const n = gen.numImages;
   const current = Math.min(gen.images.length + 1, n); // the image being made now
   const label =
@@ -114,6 +115,7 @@ export function LiveProgress({ gen, onCancel, canceling }: { gen: Generation; on
         orientation="vertical"
         className="grid grid-cols-2 gap-x-4 gap-y-2 @md:grid-cols-3"
       />
+      <WorkerJobNote active={gen.status === "queued" || gen.stage === "starting_gpu"} />
       <div className="flex items-center justify-between gap-3">
         <p className="text-caption text-muted">{hint}</p>
         {gen.status === "queued" && onCancel && (
@@ -194,7 +196,7 @@ function ResultsGrid({ gen }: { gen: Generation }) {
                 radius="md"
                 reveal
                 className="ring-1 ring-line transition-shadow duration-fast group-hover:ring-line-control"
-                topLeft={<ImageScoreBadge image={img} size="sm" compact />}
+                topLeft={gen.characterId ? <ImageScoreBadge image={img} size="sm" compact /> : undefined}
               />
             </a>
           );
@@ -265,6 +267,9 @@ export function GenerationCard({
   useDoneTitle(gen);
   const [canceling, setCanceling] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // The settings panel (method, size, steps, seed, timings) stays behind "Details": most people only need the image.
+  const [details, setDetails] = useState(false);
+  const detailsId = useId();
   const image = gen.images[0];
   const active = isActive(gen);
   const multi = gen.numImages > 1;
@@ -297,7 +302,7 @@ export function GenerationCard({
                 className="ring-1 ring-line"
                 slotProps={{ img: { "data-testid": "generated-image", className: loaded ? "animate-reveal" : "opacity-0" } }}
                 imgProps={{ onLoad: () => setLoaded(true) }}
-                topLeft={loaded ? <ImageScoreBadge image={image} className="animate-fade-up" /> : undefined}
+                topLeft={loaded && gen.characterId ? <ImageScoreBadge image={image} className="animate-fade-up" /> : undefined}
               />
             ) : active ? (
               <ImageFrame alt="" ratio={ratio} state="loading" />
@@ -332,21 +337,42 @@ export function GenerationCard({
             <PartialNotice gen={gen} />
             <GenerationError gen={gen} showRetryable />
 
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card bg-surface-sunken p-3 @md:grid-cols-3">
-              <Meta k="Method" v={FACE_METHOD_LABEL[gen.faceMethod] ?? gen.faceMethod} testId="meta-method" />
-              <Meta k="Size" v={`${gen.settings.width}×${gen.settings.height}`} />
-              <Meta k="Steps" v={String(gen.settings.steps)} />
-              <Meta k="Identity" v={gen.faceMethod === "prompt_only" ? "—" : gen.settings.identityStrength.toFixed(2)} testId="meta-identity" />
-              <Meta k={multi ? "Seeds" : "Seed"} v={multi ? `${gen.seed}…+${gen.numImages - 1}` : String(gen.seed)} mono />
-              {multi && <Meta k="Best match" v={best == null ? "—" : best.toFixed(2)} mono testId="best-match" />}
-              {gen.timings.runMs != null && <Meta k="GPU time" v={fmtDuration(Math.round(gen.timings.runMs / 1000))} />}
-              {gen.timings.totalMs != null && <Meta k="Total" v={fmtDuration(Math.round(gen.timings.totalMs / 1000))} />}
-            </dl>
+            {gen.timings.totalMs != null && (
+              <p className="flex items-center gap-1.5 text-caption text-muted" data-testid="took">
+                <Clock aria-hidden className="h-3.5 w-3.5" /> Took {fmtDuration(Math.round(gen.timings.totalMs / 1000))}
+              </p>
+            )}
+
+            <div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDetails((d) => !d)}
+                aria-expanded={details}
+                aria-controls={details ? detailsId : undefined}
+                testId="details-toggle"
+              >
+                Details
+                <ChevronDown aria-hidden className={cn("transition-transform duration-fast", details && "rotate-180")} />
+              </Button>
+              {details && (
+                <dl id={detailsId} className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card bg-surface-sunken p-3 @md:grid-cols-3" data-testid="generation-details">
+                  <Meta k="Method" v={FACE_METHOD_LABEL[gen.faceMethod] ?? gen.faceMethod} testId="meta-method" />
+                  <Meta k="Size" v={`${gen.settings.width}×${gen.settings.height}`} />
+                  <Meta k="Steps" v={String(gen.settings.steps)} />
+                  <Meta k="Identity" v={gen.faceMethod === "prompt_only" ? "—" : gen.settings.identityStrength.toFixed(2)} testId="meta-identity" />
+                  <Meta k={multi ? "Seeds" : "Seed"} v={multi ? `${gen.seed}…+${gen.numImages - 1}` : String(gen.seed)} mono />
+                  {multi && <Meta k="Best match" v={best == null ? "—" : best.toFixed(2)} mono testId="best-match" />}
+                  {gen.timings.runMs != null && <Meta k="GPU time" v={fmtDuration(Math.round(gen.timings.runMs / 1000))} />}
+                  {gen.timings.totalMs != null && <Meta k="Total" v={fmtDuration(Math.round(gen.timings.totalMs / 1000))} />}
+                </dl>
+              )}
+            </div>
 
             <div className="mt-auto flex flex-wrap items-center gap-2">
               {onReuse && (
-                <Button variant="secondary" size="sm" leadingIcon={Copy} onClick={() => onReuse(gen)}>
-                  Reuse settings
+                <Button variant="secondary" size="sm" leadingIcon={Copy} onClick={() => onReuse(gen)} testId="make-another">
+                  Make another like this
                 </Button>
               )}
               {gen.status === "failed" && onRetry && (

@@ -107,7 +107,7 @@ def process_talking(rt: Runtime, job: dict[str, Any]) -> JobResult:
         ctx = vapi.RunContext(
             on_progress=lambda stage, f: video_job._safe_progress(progress, stage, jlog,
                                                                   int(max(0.0, min(1.0, f)) * 100)),
-            deadline=Deadline(rt.video_deadline_s),
+            deadline=Deadline(rt.talking_deadline_s),
             should_stop=lambda: False,  # queued videos only are cancellable; touch() below catches cancel/erase
             tmp_dir=tmp,
         )

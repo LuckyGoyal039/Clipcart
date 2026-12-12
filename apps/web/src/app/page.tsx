@@ -1,4 +1,5 @@
-import { ArrowRight, Fingerprint, Gauge, ScanFace, ShieldCheck, Trophy } from "lucide-react";
+import { ArrowRight, BookOpen, CirclePlay, Fingerprint, Gauge, ScanFace, ShieldCheck } from "lucide-react";
+import { redirect } from "next/navigation";
 import { Badge } from "@/components/ds/badge/badge";
 import { Card } from "@/components/ds/card/card";
 import { Footer } from "@/components/ds/footer/footer";
@@ -10,8 +11,11 @@ import { Stepper } from "@/components/ds/stepper/stepper";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
 import { SCORE_BANDS } from "@/components/score";
-import { SITE_DESCRIPTION, pageMetadata } from "@/lib/site";
-import { PUBLIC_NAV } from "@/lib/ui-config/nav";
+import { TryFreeButton } from "@/components/try-free-button";
+import { HOW_IT_WORKS_LABEL, HOW_IT_WORKS_PATH } from "@/lib/how-it-works";
+import { DEMO_VIDEO_URL, REPO_URL, SITE_DESCRIPTION, demoEmbedUrl, pageMetadata } from "@/lib/site";
+import { GUEST_COPY } from "@/lib/ui-config/guest";
+import { PUBLIC_NAV, type NavItem } from "@/lib/ui-config/nav";
 import { getSession } from "@/server/auth";
 
 const STEPS = [
@@ -76,35 +80,62 @@ function StudioPreview() {
 
 export const metadata = pageMetadata({ description: SITE_DESCRIPTION, path: "/" });
 
+/** The public header links plus "How it works" (added here only if the shared nav config does not list it yet). */
+const HEADER_LINKS: NavItem[] = PUBLIC_NAV.primary.some((n) => n.href === HOW_IT_WORKS_PATH)
+  ? PUBLIC_NAV.primary
+  : [{ id: "how-it-works", label: HOW_IT_WORKS_LABEL, href: HOW_IT_WORKS_PATH, icon: BookOpen }, ...PUBLIC_NAV.primary];
+
+/** "Watch the 2-minute demo": shown only when DEMO_VIDEO_URL (lib/site.ts) is a YouTube or Loom link. */
+function DemoVideo({ src }: { src: string }) {
+  return (
+    <section id="demo" aria-labelledby="demo-title" className="border-t border-line px-page-x" data-testid="landing-demo">
+      <div className="mx-auto max-w-4xl py-section">
+        <p className="flex items-center gap-2 text-label uppercase text-accent">
+          <CirclePlay aria-hidden className="h-4 w-4" />
+          Demo
+        </p>
+        <h2 id="demo-title" className="mt-2 text-h2">
+          Watch the 2-minute demo
+        </h2>
+        <div className="mt-6 aspect-video overflow-hidden rounded-2xl border border-line bg-surface-sunken shadow-raised">
+          <iframe
+            src={src}
+            title="ClipCart: 2-minute demo"
+            className="h-full w-full"
+            loading="lazy"
+            allow="fullscreen; picture-in-picture; encrypted-media"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default async function Landing() {
-  const session = await getSession();
+  // Signed-in people start at their home page; the landing page is for visitors.
+  if (await getSession()) redirect("/home");
+  const demoSrc = demoEmbedUrl(DEMO_VIDEO_URL);
   return (
     <div className="relative min-h-dvh overflow-hidden bg-bg">
       <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-96 w-full max-w-3xl -translate-x-1/2 rounded-pill bg-accent/6 blur-3xl" />
       <header className="relative px-page-x">
         <div className="mx-auto flex max-w-6xl items-center justify-between py-5">
         <Logo />
-        <nav aria-label="Account" className="flex items-center gap-2">
-          {PUBLIC_NAV.primary.map((n) => (
+        <nav aria-label="Main" className="flex items-center gap-2">
+          {HEADER_LINKS.map((n) => (
             <LinkButton key={n.id} href={n.href} variant="ghost" size="sm" leadingIcon={n.icon} testId={n.testId} className="hidden sm:inline-flex">
               {n.label}
             </LinkButton>
           ))}
           <ThemeToggle />
-          {session ? (
-            <LinkButton href="/create" size="sm" trailingIcon={ArrowRight}>
-              Open studio
-            </LinkButton>
-          ) : (
-            <>
-              <LinkButton href="/sign-in" variant="ghost" size="sm">
-                Sign in
-              </LinkButton>
-              <LinkButton href="/sign-up" size="sm">
-                Get started
-              </LinkButton>
-            </>
-          )}
+          <LinkButton href="/sign-in" variant="ghost" size="sm">
+            Sign in
+          </LinkButton>
+          <LinkButton href="/sign-up" size="sm">
+            Get started
+          </LinkButton>
         </nav>
         </div>
       </header>
@@ -126,25 +157,25 @@ export default async function Landing() {
               (with their consent), describe a scene, and each image comes back with a face-match score that shows how close it is.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <LinkButton href={session ? "/create" : "/sign-up"} size="lg" trailingIcon={ArrowRight}>
-                {session ? "Open studio" : "Create your first character"}
+              <LinkButton href="/sign-up" size="lg" trailingIcon={ArrowRight} testId="landing-start">
+                Start creating
               </LinkButton>
-              {!session && (
-                <LinkButton href="/sign-in" variant="secondary" size="lg">
-                  I have an account
-                </LinkButton>
-              )}
+              <TryFreeButton />
+              <LinkButton href="/sign-in" variant="ghost" size="lg">
+                I have an account
+              </LinkButton>
             </div>
+            <p className="mt-3 text-caption text-muted">{GUEST_COPY.tryFreeNote}</p>
             <LinkButton
-              href="/leaderboard"
+              href={HOW_IT_WORKS_PATH}
               variant="ghost"
               size="sm"
-              leadingIcon={Trophy}
+              leadingIcon={BookOpen}
               trailingIcon={ArrowRight}
               className="-ml-3 mt-5"
-              testId="landing-leaderboard-link"
+              testId="landing-how-link"
             >
-              See how the face-lock methods compare
+              {HOW_IT_WORKS_LABEL}
             </LinkButton>
             <p className="mt-4 flex items-center gap-2 text-caption text-muted">
               <ShieldCheck aria-hidden className="h-4 w-4 text-ok" />
@@ -200,11 +231,18 @@ export default async function Landing() {
             </Card>
           </div>
         </section>
+
+        {demoSrc && <DemoVideo src={demoSrc} />}
       </main>
 
       <Footer
         brand={<Logo className="text-body" />}
         testId="landing-footer"
+        links={[
+          { label: HOW_IT_WORKS_LABEL, href: HOW_IT_WORKS_PATH },
+          { label: "Face-lock test results", href: "/leaderboard" },
+          { label: "Code on GitHub", href: REPO_URL, external: true },
+        ]}
         note="ClipCart is an engineering project. Only upload photos of yourself or of people who agreed."
         className="relative"
       />

@@ -29,4 +29,4 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
     log.error("generation_files_delete_failed", { requestId, generationId: g.id, err: String(e) });
   }
   return noContent();
-});
+}, { guests: true });

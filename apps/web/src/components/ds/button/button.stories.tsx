@@ -106,7 +106,7 @@ export const ThemeColour: Story = {
   play: async ({ canvasElement }) => {
     const button = within(canvasElement).getByTestId("accent-button");
     const bg = getComputedStyle(button).backgroundColor;
-    await expect(bg).toBe(isDark() ? "rgb(255, 106, 61)" : "rgb(187, 63, 13)");
+    await expect(bg).toBe("rgb(210, 252, 49)"); // lime CTA fill in both themes
   },
 };
 

@@ -144,13 +144,11 @@ test.describe("a password account and Google", () => {
   test.describe("signed in", () => {
     test.use({ storageState: statePath });
 
-    test("the sidebar links to /connect-google, which starts linking with the account's email", async ({ page }) => {
+    test("the Profile page links to /connect-google, which starts linking with the account's email", async ({ page }) => {
       const authorize = await stubGoogle(page);
-      await page.goto("/create");
-      await expect(page.getByTestId("nav-connect-google")).not.toHaveAttribute("aria-current", "page");
-      await page.getByTestId("nav-connect-google").click();
+      await page.goto("/profile");
+      await page.getByTestId("profile-connect-google").click();
       await page.waitForURL(/\/connect-google$/);
-      await expect(page.getByTestId("nav-connect-google")).toHaveAttribute("aria-current", "page");
       await expect(page.getByTestId("google-linked")).toHaveCount(0);
       await expect(page.getByRole("main").getByText(email)).toBeVisible();
       await page.getByTestId("connect-google").click();

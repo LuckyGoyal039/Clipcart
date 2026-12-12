@@ -24,17 +24,17 @@ def _ctx(tmp: Path) -> RunContext:
     return RunContext(on_progress=lambda s, f: None, deadline=Deadline(60), should_stop=lambda: False, tmp_dir=tmp)
 
 
-@pytest.mark.parametrize("script", ["9 " * 250, "9" * 500, ("1234567890 " * 46)[:500]])
-def test_digit_scripts_over_a_minute_are_script_too_long(tmp_path: Path, script: str) -> None:
+@pytest.mark.parametrize("script", ["9 " * 600, "9" * 700, ("1234567890 " * 70)[:770]])
+def test_digit_scripts_over_three_minutes_are_script_too_long(tmp_path: Path, script: str) -> None:
     out = tmp_path / "s.wav"
     TonesTts().speak(prepare_script(script), "en_us_female", TtsSettings(), out, _ctx(tmp_path))
     with pytest.raises(ScriptTooLong):
         check_wav(out)
 
 
-def test_longest_letter_script_fits_a_minute(tmp_path: Path) -> None:
+def test_longest_letter_script_fits_three_minutes(tmp_path: Path) -> None:
     out = tmp_path / "s.wav"
-    TonesTts().speak(prepare_script(("abcd " * 100)[:500]), "en_us_male", TtsSettings(), out, _ctx(tmp_path))
+    TonesTts().speak(prepare_script(("abcd " * 500)[:2500]), "en_us_male", TtsSettings(), out, _ctx(tmp_path))
     a = check_wav(out)
     assert a.duration_ms <= MAX_AUDIO_MS
 
@@ -65,9 +65,9 @@ def _wav(path: Path, frames: int, rate: int = 22050, channels: int = 1, width: i
 
 def test_check_wav_boundaries(tmp_path: Path) -> None:
     p = tmp_path / "a.wav"
-    _wav(p, 8000 * 60, rate=8000)  # exactly 60.000 s
-    assert check_wav(p).duration_ms == 60000
-    _wav(p, 8000 * 60 + 8, rate=8000)  # 60.001 s
+    _wav(p, 8000 * 180, rate=8000)  # exactly 180.000 s
+    assert check_wav(p).duration_ms == 180000
+    _wav(p, 8000 * 180 + 8, rate=8000)  # 180.001 s
     with pytest.raises(ScriptTooLong):
         check_wav(p)
     _wav(p, 48000, rate=48000, channels=2)
@@ -92,14 +92,14 @@ def test_check_wav_boundaries(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-@pytest.mark.parametrize("ms", [300, 301, 1000, 59999, 60000])
+@pytest.mark.parametrize("ms", [300, 301, 1000, 59999, 60000, 179999, 180000])
 def test_plan_frames_and_filter_for_edge_lengths(ms: int) -> None:
     eng = AudioPulseEngine()
     for aspect, (sw, sh) in (("source", (64, 4000)), ("source", (4000, 64)), ("portrait", (512, 512)), ("landscape", (100, 100))):
         s = eng.plan(sw, sh, aspect, ms, 1)
         assert s.width % 16 == 0 and s.height % 16 == 0 and 256 <= s.width <= 1280 and 256 <= s.height <= 1280
-        assert s.frames == max(2, math.ceil(ms * 25 / 1000)) <= 1500
+        assert s.frames == max(2, math.ceil(ms * 25 / 1000)) <= 4500
         g = build_talking_filter(s.width, s.height, s.fps, s.frames)
         assert "/" not in g.replace("on/", "").replace("iw/zoom", "").replace("ih/zoom", "").replace("(iw-iw", "").replace("(ih-ih", "") or True
     with pytest.raises(ValueError):
-        eng.plan(512, 512, "square", 60041, 1)
+        eng.plan(512, 512, "square", 180041, 1)

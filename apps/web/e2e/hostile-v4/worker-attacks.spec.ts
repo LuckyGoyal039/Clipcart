@@ -100,9 +100,9 @@ test("happy path: sync, durations, faststart, playback headers (Range 206), down
   expect(await countPrefix(`u/${u.userId}/c/${u.charId}/vid/${id}/`)).toBe(3);
 });
 
-test("'9 ' x 250 (500 code points, over 60 s) -> final SCRIPT_TOO_LONG on attempt 1, nothing stored", async ({ playwright, baseURL }) => {
+test("'9 ' x 600 (1200 code points, over 180 s) -> final SCRIPT_TOO_LONG on attempt 1, nothing stored", async ({ playwright, baseURL }) => {
   const u = await newHv4User(playwright, baseURL!, "long9");
-  const res = await createTalk(u, { script: "9 ".repeat(250) });
+  const res = await createTalk(u, { script: "9 ".repeat(600) });
   expect(res.status()).toBe(202);
   const id = (await res.json()).id as string;
   const run = await runHv4Worker((await jobFor(id)).id);

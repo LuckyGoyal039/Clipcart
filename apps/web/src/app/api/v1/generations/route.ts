@@ -7,6 +7,7 @@ import { getOwnedCharacter } from "@/server/characters";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { serializeGenerations } from "@/server/generations";
+import { assertGuestCanGenerate, guestIpHash } from "@/server/guests";
 import { expireOverdueForUser } from "@/server/housekeeping";
 import {
   DAILY_IMAGE_LIMIT_PER_USER,
@@ -45,6 +46,7 @@ export const GET = authed(async ({ req, user, requestId }) => {
         eq(generations.userId, user.id),
         q.characterId ? eq(generations.characterId, q.characterId) : undefined,
         q.status ? eq(generations.status, q.status) : undefined,
+        q.packId ? eq(generations.packId, q.packId) : undefined,
         olderThan(generations.createdAt, generations.id, cur),
       ),
     )
@@ -61,9 +63,12 @@ export const GET = authed(async ({ req, user, requestId }) => {
 /**
  * Queue a generation. Any signed-in user may generate. Order of checks: signed in, kill switch,
  * body, character owned, idempotency replay, reference photo, then inside the per-user lock:
+ * (No characterId = plain text-to-image: the body schema forces prompt_only and the character checks are skipped.)
  * idempotency replay again, per-user queue limit (3 generations / 8 images), daily image cap
  * (DAILY_IMAGE_LIMIT_PER_USER), the cloud capacity gate (owner pause, GPU unavailable, daily + monthly budget).
  * Inserts the generation and its job in one transaction, then wakes the Modal cloud worker.
+ * Guests ("Try it free", server/guests.ts) get one image (numImages forced to 1) under the guest caps
+ * (403 SIGN_UP_REQUIRED), checked right after the idempotency replay.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
   const e = env();
@@ -71,8 +76,11 @@ export const POST = authed(async ({ req, user, requestId }) => {
     throw new ApiError(503, "GENERATION_DISABLED", "Generation is switched off", "Image generation is turned off right now. Try again later.");
   }
   // LoRA methods are 422 (today's message) unless LoRA is switched on.
-  const body = await readJson(req, e.LORA_ENABLED ? createGenerationSchemaWithLora : createGenerationSchema);
-  const character = await getOwnedCharacter(user.id, body.characterId);
+  const parsed = await readJson(req, e.LORA_ENABLED ? createGenerationSchemaWithLora : createGenerationSchema);
+  const guest = Boolean(user.isAnonymous);
+  const body = guest ? { ...parsed, numImages: 1 } : parsed;
+  const ipHash = guest ? await guestIpHash(req) : null;
+  const character = body.characterId ? await getOwnedCharacter(user.id, body.characterId) : null;
 
   const idemHeader = req.headers.get("idempotency-key");
   const idempotencyKey = idemHeader && /^[0-9a-f-]{36}$/i.test(idemHeader) ? idemHeader.toLowerCase() : null;
@@ -97,14 +105,14 @@ export const POST = authed(async ({ req, user, requestId }) => {
   }
 
   // Methods that copy a reference face need an accepted photo (409 PHOTOS_STILL_ANALYZING / NOT_ENOUGH_PHOTOS).
-  await assertReadyForMethod(character.id, body.faceMethod);
+  if (character) await assertReadyForMethod(character.id, body.faceMethod);
 
   // Frees queue slots held by generations no worker picked up in 30 minutes (before the queue limit check).
   await expireOverdueForUser(user.id, requestId);
 
   // M4: a LoRA method uses the character's latest ready LoRA; without one it cannot run.
   let loraId: string | null = null;
-  if (isLoraMethod(body.faceMethod)) {
+  if (character && isLoraMethod(body.faceMethod)) {
     loraId = (await readyLoraIds(db, [character.id])).get(character.id) ?? null;
     if (!loraId) {
       throw new ApiError(409, "LORA_NOT_READY", "No trained LoRA yet", "Train a LoRA for this character first, or use InstantID.");
@@ -125,6 +133,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
         const [prev] = await findPrev(tx);
         if (prev) return { replayOf: prev };
       }
+      if (ipHash) await assertGuestCanGenerate(tx, user.id, ipHash);
       const active = await activeLoad(tx, user.id);
       if (active.generations >= MAX_ACTIVE_GENERATIONS || active.images + body.numImages > MAX_ACTIVE_IMAGES) {
         throw new ApiError(
@@ -159,7 +168,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
         .insert(generations)
         .values({
           userId: user.id,
-          characterId: character.id,
+          characterId: character?.id ?? null,
           loraId,
           baseModel: body.baseModel,
           faceMethod: body.faceMethod,
@@ -172,6 +181,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
           stage: "queued",
           progress: 0,
           idempotencyKey,
+          guestIpHash: ipHash,
         })
         .returning();
       const [job] = await tx
@@ -194,4 +204,4 @@ export const POST = authed(async ({ req, user, requestId }) => {
   scheduleWake(created.gen.id, requestId, "created");
   const [out] = await serializeGenerations([created.gen], { withQueuePosition: true });
   return json(out, 202, { Location: `/api/v1/generations/${created.gen.id}` });
-});
+}, { guests: true });

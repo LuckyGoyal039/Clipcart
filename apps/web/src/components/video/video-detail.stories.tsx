@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { NOW, endFrameVideo, failedVideo, queuedVideo, sampleVideo, talkingVideo } from "./__fixtures__/videos";
+import { NOW, endFrameVideo, failedVideo, queuedVideo, sampleVideo, storyVideo, talkingVideo } from "./__fixtures__/videos";
 import { VideoDetail } from "./video-detail";
 
 const meta = {
@@ -151,5 +151,27 @@ export const TalkingMarkupIsText: Story = {
     const t = within(canvasElement).getByTestId("video-transcript");
     await expect(t).toHaveTextContent("<b>hi</b><img src=x onerror=alert(1)>");
     await expect(t.querySelector("b, img")).toBeNull();
+  },
+};
+
+/** A story: its scenes in order (a deleted one says so), the voiceover and the scene count. */
+export const StoryVideo: Story = {
+  args: { video: storyVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-kind-badge")).toHaveTextContent("Story");
+    await expect(c.getAllByTestId("video-story-scene")).toHaveLength(3);
+    await expect(c.getAllByTestId("video-story-scene")[2]).toHaveAttribute("data-state", "deleted");
+    await expect(c.getByTestId("video-transcript")).toHaveTextContent("Ada wakes early");
+  },
+};
+
+/** A story rendering its second scene: "Scene 2 of 3" and that scene highlighted. */
+export const StoryRendering: Story = {
+  args: { video: storyVideo({ status: "running", stage: "rendering", progress: 40, video: null, completedAt: null }) },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-story-scene-note")).toHaveTextContent("Scene 2 of 3");
+    await expect(c.getAllByTestId("video-story-scene")[1]).toHaveAttribute("aria-current", "step");
   },
 };

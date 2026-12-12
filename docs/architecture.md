@@ -17,7 +17,7 @@ This page describes the cloud-first design. Sections that depend on an open PR s
 |---|---|---|
 | Web app + API (`apps/web`) | Vercel | Pages, `/api/v1` routes, auth, caps, budgets and kill switches. Inserts jobs and wakes the workers. Never touches a GPU |
 | Postgres (Neon) | Neon, US East | All state, plus the job queue (`jobs`), the cost ledger (`usage_events`) and worker heartbeats |
-| Object storage (Neon) | Neon | Photos, images, videos, posters and thumbnails. Private bucket, presigned URLs |
+| Object storage (Backblaze B2) | Backblaze B2, S3 API | Photos, images, videos, posters and thumbnails. Private bucket, presigned URLs. Production moved here from Neon Object Storage on 2026-12-11 after a quota error |
 | Modal app `clipcart-worker` | Modal, one deployment per environment (`dev`, `main` = production) | The wake endpoint, four worker pools, the sweep and the daily housekeeping |
 | Modal app `clipcart-real-models` | Modal, L4 GPU and CPU | LTX-Video, Kokoro and Ditto. One model call at a time, for a worker pool |
 | Test bench (`python/bench`) | Modal L4 (runs), laptop (sync and publish) | Runs the same `run_job` the workers run, on fixed synthetic people, prompts and seeds |
@@ -168,7 +168,7 @@ flowchart TD
 - `speak(text, voice, settings, out_path, ctx) -> AudioFile`;
 - `animate_talking(image, wav, settings, out_path, ctx) -> VideoFile`.
 
-The default engines run on a CPU: `tones` for the voice and `audiopulse` for the clip (an ffmpeg zoom plus a waveform strip, with AAC audio). Kokoro and Ditto are the opt-in real engines. Scripts are 1–500 code points, English only for now, and the switch `TALKING_ENABLED` is off unless set.
+The default engines run on a CPU: `tones` for the voice and `audiopulse` for the clip (an ffmpeg zoom plus a waveform strip, with AAC audio). Kokoro and Ditto are the opt-in real engines. Scripts are 1–2500 code points (up to about 3 minutes of speech), English only for now, and the switch `TALKING_ENABLED` is off unless set.
 
 ---
 
@@ -225,7 +225,7 @@ sequenceDiagram
 | Reserves | A video needs $0.10 of headroom (`VIDEO_RESERVE_USD`). A LoRA training reserves its worst case (quick $0.508, standard $0.827) before it is queued |
 | Kill switch | `ops pause --env …`: waiting jobs fail with `SERVICE_PAUSED`, the API answers 503 |
 | Pools | At most 1 container each, no keep-warm, 60 s (GPU) or 30 s (CPU) scale-down, strict timeouts |
-| Real-model classes | No retries, timeouts of 420 s (LTX), 300 s (Ditto) and 120 s (Kokoro); the caller cancels on a deadline, a stop or Ctrl-C |
+| Real-model classes | No retries, timeouts of 420 s (LTX), 900 s (Ditto) and 300 s (Kokoro); the caller cancels on a deadline, a stop or Ctrl-C |
 | Environments | A container refuses a Secret whose `CLIPCART_ENV` does not match its environment, so dev can never use production credentials |
 | Paid commands | Deploys and weight fetches need `CLIPCART_ALLOW_PAID=1` in the shell and `--confirm`; production also needs `--i-mean-prod` |
 | Web app | Kill switches `GENERATION_ENABLED`, `VIDEO_ENABLED` (and `TALKING_ENABLED`, `LORA_ENABLED` from the open PRs); 50 images and 10 videos per user per UTC day; 5 characters per user; input caps |

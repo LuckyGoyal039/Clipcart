@@ -50,23 +50,25 @@ test("landing header (desktop): the Leaderboard link opens /leaderboard and is m
   await link.click();
   await expect(page).toHaveURL(/\/leaderboard$/);
   await expect(page.getByTestId("public-nav-leaderboard")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { level: 1, name: "Face-lock leaderboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Face-lock test results" })).toBeVisible();
 });
 
 test("landing hero link works on a phone (375px) and needs no login", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
-  const hero = page.getByTestId("landing-leaderboard-link");
+  const hero = page.getByTestId("landing-how-link");
   await expect(hero).toBeVisible();
-  await expect(hero).toHaveAccessibleName(/compare/i);
+  await expect(hero).toHaveAccessibleName(/How it works/);
   await hero.click();
+  await expect(page).toHaveURL(/\/how-it-works$/);
+  await page.getByTestId("how-results-link").click();
   await expect(page).toHaveURL(/\/leaderboard$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Face-lock leaderboard");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Face-lock test results");
 });
 
 test("landing hero link is reachable and activatable by keyboard with a visible focus ring", async ({ page }) => {
   await page.goto("/");
-  const hero = page.getByTestId("landing-leaderboard-link");
+  const hero = page.getByTestId("landing-how-link");
   let found = false;
   for (let i = 0; i < 15 && !found; i++) {
     await page.keyboard.press("Tab");
@@ -75,7 +77,7 @@ test("landing hero link is reachable and activatable by keyboard with a visible 
   expect(found, "hero link reachable by Tab").toBe(true);
   expect((await focusVisible(page)).ok).toBe(true);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/leaderboard$/);
+  await expect(page).toHaveURL(/\/how-it-works$/);
 });
 
 test("public header on /leaderboard: logo goes home, Open studio goes to the app (sign-in for guests), keyboard order is logo → nav → toggle → studio", async ({ page }) => {
@@ -100,35 +102,21 @@ test("breadcrumb: Home link goes to / and the current crumb is marked", async ({
   await page.goto("/leaderboard");
   const crumbs = page.getByRole("navigation", { name: /breadcrumb/i });
   await expect(crumbs).toBeVisible();
-  await expect(crumbs.getByText("Leaderboard")).toHaveAttribute("aria-current", "page");
+  await expect(crumbs.getByText("Test results")).toHaveAttribute("aria-current", "page");
   await crumbs.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("signed-in app sidebar (desktop) has a Leaderboard link; the page stays public and readable signed in", async ({ browser }) => {
+// The signed-in app no longer links the leaderboard (simpler sidebar: Home, Create, Characters, Gallery, How it works);
+// the landing page and the public header still do. The page itself stays public and works signed in.
+test("signed in: no Leaderboard link in the app shell, and /leaderboard is still public and readable", async ({ browser }) => {
   const page = await signedIn(browser, { width: 1440, height: 900 });
   await page.goto("/create");
-  const link = page.getByTestId("nav-leaderboard");
-  await expect(link).toBeVisible();
-  await expect(link).toHaveAttribute("href", "/leaderboard");
-  await link.click();
+  await expect(page.locator('a[href="/leaderboard"]')).toHaveCount(0);
+  await page.goto("/leaderboard");
   await expect(page).toHaveURL(/\/leaderboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Face-lock leaderboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Face-lock test results" })).toBeVisible();
 });
-
-// Below 640 px the mobile bar has no room for the secondary link next to the worker badge and Account
-// (the landing page still has it), so only a 700 px mobile bar is checked.
-for (const width of [700] as const) {
-  test(`signed-in app mobile bar at ${width}px offers a visible Leaderboard link (§6 'Add a … link in app-shell.tsx')`, async ({ browser }) => {
-    const page = await signedIn(browser, { width, height: 812 });
-    await page.goto("/create");
-    const link = page.locator('header a[href="/leaderboard"]');
-    await expect(link, `Leaderboard link in the mobile bar at ${width}px`).toBeVisible();
-    await expect(link).toHaveAccessibleName("Leaderboard");
-    await link.click();
-    await expect(page).toHaveURL(/\/leaderboard$/);
-  });
-}
 
 test("app mobile bar at 414px: axe has no serious/critical violations in the bar (icon links have names)", async ({ browser }) => {
   const page = await signedIn(browser, { width: 414, height: 812 });

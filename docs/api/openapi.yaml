@@ -21,6 +21,12 @@ info:
       `Origin`, or `Sec-Fetch-Site: cross-site`) are refused with `403 INVALID_ORIGIN` before the session is read,
       the same rule Better Auth applies to `/api/auth/*`. Clients that send no `Origin` (not browsers) are unaffected.
     - Upload URLs sign the declared `Content-Type` and size, so the store refuses (403) any other body.
+    - Guests ("Try it free"): `POST /api/auth/sign-in/anonymous` gives a visitor a session without an account
+      (`user.isAnonymous`). A guest may read, make ONE image (`POST /api/v1/generations`, `numImages` forced to 1)
+      and use the hidden "One photo" character (create 1 character with 1 photo, its upload, complete, analyze and
+      delete, cancel or delete its generation). Every other write is `403 SIGN_UP_REQUIRED`. Signing up or in
+      while a guest moves the guest's character, photo and image to the account. Guests not linked within 24 h are
+      deleted with their data.
 servers:
   - url: http://localhost:3000
     description: Local development
@@ -44,8 +50,18 @@ tags:
     description: |
       V2: turn one of your generated images or accepted photos into a short clip. A local worker plug-in makes
       the mp4 (today the Ken Burns placeholder; a real model later, same API). Switched on by VIDEO_ENABLED.
+  - name: face-match
+    description: |
+      The Face match game: how alike are the faces in two photos? Scored by the cloud analyze worker with the
+      same face model as the photo check; both photos are deleted right after scoring (and after 1 h at most).
+      Switched off with image making by GENERATION_ENABLED.
   - name: benchmarks
     description: Read-only results from the offline test bench. Public.
+  - name: share
+    description: |
+      Public share links. The owner makes a link (`/s/{token}`) to one finished image or video; anyone with it sees
+      the media, the prompt and the date without signing in (never the email, user id or character). The token is
+      128 random bits (base64url, 22 characters). Stopping sharing, or deleting the item, makes the link 404 at once.
 
 security:
   - sessionCookie: []
@@ -98,6 +114,20 @@ paths:
       responses:
         '200':
           description: Session and user, or null when signed out.
+  /api/auth/sign-in/anonymous:
+    post:
+      tags: [auth]
+      summary: Try it free (start a guest session)
+      description: |
+        Creates a guest user (`isAnonymous: true`, name "Guest") and sets the session cookie. A guest who is
+        already signed in as a guest gets 400. Rate limited per client IP like the other sign-in routes. Signing up
+        (`/api/auth/sign-up/email`) or signing in (email or Google) with a guest session moves the guest's data to
+        that account and deletes the guest.
+      security: []
+      responses:
+        '200': { description: Guest session started. }
+        '400': { description: Already a guest (`ANONYMOUS_USERS_CANNOT_SIGN_IN_AGAIN_ANONYMOUSLY`). }
+        '429': { description: Too many sign-ins from this client IP. }
   /api/auth/sign-out:
     post:
       tags: [auth]
@@ -172,7 +202,7 @@ paths:
               schema: { $ref: '#/components/schemas/DeleteAccountResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: INVALID_PASSWORD (answered after a 1 s delay). Nothing was deleted.
+          description: INVALID_PASSWORD (answered after a 1 s delay), or SIGN_UP_REQUIRED for a guest. Nothing was deleted.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -268,6 +298,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Character' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '409':
           description: A character with this name already exists (`CHARACTER_NAME_TAKEN`).
           content:
@@ -378,6 +409,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CreateUploadsResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: Photo limit for this character reached (`PHOTO_LIMIT_REACHED`).
@@ -553,6 +585,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Lora' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: |
@@ -590,6 +623,7 @@ paths:
       parameters:
         - { name: characterId, in: query, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/GenerationStatus' } }
+        - { name: packId, in: query, description: Only the generations of one photoshoot pack (`Generation.pack.id`)., schema: { type: string, format: uuid } }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -614,7 +648,8 @@ paths:
         Checks, in order: signed in, kill switch on, request body valid (face method
         available, numImages, seed span), character owned by user,
         Idempotency-Key replay, character ready for the method (photos analyzed; LoRA
-        `ready` for lora methods). Then, inside one transaction holding a per-user lock:
+        `ready` for lora methods). Without a characterId the character checks are skipped
+        and the generation is `prompt_only` (plain text-to-image). Then, inside one transaction holding a per-user lock:
         Idempotency-Key replay again (so parallel requests with the same key return the
         first result and a replay is never blocked by the limits), user queue limit
         (`USER_QUEUE_LIMIT`: 3 generations or 8 images queued or running), user daily
@@ -642,6 +677,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Generation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: |
@@ -687,6 +723,37 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/generations/{generationId}/share:
+    parameters:
+      - $ref: '#/components/parameters/GenerationId'
+    post:
+      tags: [share]
+      summary: Make (or read back) the public link of a finished generation
+      description: Idempotent. The link stays the same while the generation is shared.
+      responses:
+        '200':
+          description: Shared.
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Not finished, or no image was made (`NOT_SHAREABLE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [share]
+      summary: Stop sharing a generation
+      description: The link 404s from now on. Idempotent (204 when it was not shared).
+      responses:
+        '204': { description: No longer shared. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/generations/{generationId}/cancel:
     parameters:
       - $ref: '#/components/parameters/GenerationId'
@@ -707,6 +774,53 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+
+  # ---------------------------------------------------------------- photoshoot packs
+  /api/v1/packs:
+    post:
+      tags: [generations]
+      summary: Make a photoshoot pack (5 generations, one per scene, in one go)
+      description: |
+        Queues one 1-image generation per scene of a pack (the packs and their scene prompts live in
+        apps/web/src/lib/ui-config/photo-packs.ts) for a saved character. The 5 generations share `pack.id`
+        and `pack.name`. Face method as Create's Auto: `lora_instantid` when the character has a ready LoRA
+        (and LoRA is on), else `instantid`. Every scene gets the shared negative prompt
+        ("watermark, text, logo, hat, sunglasses, blurry face, extra people"), then `negativePrompt` if sent.
+        Checks, in order: signed in, kill switch on (`GENERATION_DISABLED`), body valid, character owned,
+        Idempotency-Key replay, character has an accepted photo, then inside the same per-user lock as
+        POST /generations: replay again, one pack queued or running per user (`USER_QUEUE_LIMIT`; a pack
+        does not use Create's 3-generation / 8-image slots, and Create's generations do not block a pack),
+        the daily image cap (`USER_DAILY_LIMIT`: the pack counts 5 images), the cloud gate with a reserve
+        of $0.01 per pack image. Then the 5 generations and their 5 `generate` jobs are inserted in one
+        transaction and the cloud worker is woken once.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePackRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen before; returns the original pack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '202':
+          description: Queued. Poll each `GET /api/v1/generations/{id}`, or list them with `?packId=`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Character not ready (`PHOTOS_STILL_ANALYZING`, `NOT_ENOUGH_PHOTOS`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
   # ---------------------------------------------------------------- videos (V2)
   /api/v1/videos:
@@ -771,6 +885,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Video' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: The photo (or the end frame photo) has not passed the face check (`SOURCE_NOT_READY`).
@@ -813,19 +928,19 @@ paths:
         steps as `POST /api/v1/videos`: Idempotency-Key replay (one key space with animate: a replay returns the
         original video, whatever its kind), source owned (404) and ready (409 `SOURCE_NOT_READY`), lazy expiry, and
         the caps, which animate and talking videos share (2 queued or running, 10 per UTC day), then the cloud gate
-        with `TALKING_RESERVE_USD` (unset: 0.15 with ditto_modal, else 0.10) of headroom under today's and this month's budgets
+        with `TALKING_RESERVE_USD` (unset: 0.45 with ditto_modal, else 0.10) of headroom under today's and this month's budgets
         (`GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`) and the owner's pause (503 `SERVICE_PAUSED`). The video
         row has `kind: talking`, the script in `prompt`, motion `auto` and an estimated `durationS` (code points /
-        14, 1-60); the worker records the real length when it is done. The Modal media pool is woken after the
+        14, 1-180); the worker records the real length when it is done. The Modal media pool is woken after the
         response (and again on a poll of a video still queued after 60 s); it speaks with the dev/prod Secret's
         `CLIPCART_TTS_ENGINE` (tones or kokoro_modal) and animates with `CLIPCART_TALKING_ENGINE` (audiopulse or
         ditto_modal). A talking job still waiting 30 minutes fails with `TIMEOUT`.
 
-        Script rules (422, the same in the form and in the worker): 1-500 code points; no control characters (C0
-        other than newline and tab, DEL, C1) or lone surrogates; not whitespace only; no bidi embedding, override
-        or isolate controls; at least one letter or digit; and, for now, English only: a letter or digit outside
-        the Latin range is refused with "English only for now with this voice". Markup is data: `<`, `>` and `&`
-        are stored and returned exactly as typed and never interpreted by the voice.
+        Script rules (422, the same in the form and in the worker): 1-2500 code points (about 3 minutes of
+        speech); no control characters (C0 other than newline and tab, DEL, C1) or lone surrogates; not whitespace
+        only; no bidi embedding, override or isolate controls; at least one letter or digit; and, for now, English
+        only: a letter or digit outside the Latin range is refused with "English only for now with this voice".
+        Markup is data: `<`, `>` and `&` are stored and returned exactly as typed and never interpreted by the voice.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -847,6 +962,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Video' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: The photo has not passed the face check (`SOURCE_NOT_READY`).
@@ -857,6 +973,55 @@ paths:
         '429': { $ref: '#/components/responses/LimitReached' }
         '503':
           description: Switched off (`GENERATION_DISABLED`, `VIDEO_DISABLED` or `TALKING_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/story:
+    post:
+      tags: [videos]
+      summary: Make a story (queues a generate_story job)
+      description: |
+        Story mode: 2-6 of the user's generated images, each made with a character, become one video. Each scene is
+        one 4 s clip (its image, a motion line and a camera); the clips are joined in order with 0.4 s crossfades
+        (`durationS` = ceil(4n - 0.4(n-1)): 8, 12, 15, 19, 22 s). An optional voiceover (`script` + `voice`, the
+        talking script rules) is read over the whole story: cut where the video ends if longer, padded with
+        silence if shorter. Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then
+        `VIDEO_DISABLED`; no other switch), request body, then the same steps as `POST /api/v1/videos`:
+        Idempotency-Key replay (one key space with every video kind), each scene's camera against the live
+        engines (422 at `scenes.<i>.camera`), each image owned (404) and made with a character (422 at
+        `scenes.<i>.imageId`), lazy expiry, and the caps (a story counts as one video: 2 queued or running, 10 per
+        UTC day), then the cloud gate with one `VIDEO_RESERVE_USD` per scene, plus `TALKING_RESERVE_USD` with a
+        voiceover. The video row has `kind: story`, scene 1 as its `source`, the voiceover in `prompt` ('' without
+        one) and the scenes in `story.scenes`. The Modal media pool renders the scenes one by one (`progress`
+        10-90 spans the scenes evenly), then joins them; if one scene fails the whole story fails, with the scene
+        named in the message. A story still waiting 30 minutes fails with `TIMEOUT`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateStoryVideoRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original video (of any kind).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '202':
+          description: Queued. Poll `GET /api/v1/videos/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -933,6 +1098,176 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ---------------------------------------------------------------- face match
+  /api/v1/face-compares/uploads:
+    post:
+      tags: [face-match]
+      summary: Step 1 - get one-time upload URLs for photo A and photo B
+      description: |
+        Returns a new compare id and a presigned PUT (10 minutes) for each photo under
+        `u/{userId}/fm/{compareId}/{a|b}.{ext}`. The browser resizes each photo and PUTs the bytes straight
+        to object storage. No row is made yet. Refused early with 429 when a compare could not start anyway.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFaceCompareUploadsRequest' }
+      responses:
+        '201':
+          description: Upload URLs created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompareUploads' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/face-compares:
+    post:
+      tags: [face-match]
+      summary: Step 2 - start the compare
+      description: |
+        Both keys must be this user's photo A and photo B of one compare from step 1, and `consent` must be
+        true. The server HEADs both files (size and type), then queues one `face_compare` job whose id is the
+        compare id. A repeat of the same compare returns it with 200 and adds no job. One compare at a time
+        (`USER_QUEUE_LIMIT`, Retry-After 10) and 20 per UTC day (`USER_DAILY_LIMIT`; failed compares do not
+        count).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFaceCompareRequest' }
+      responses:
+        '202':
+          description: Compare queued. Poll `GET /api/v1/face-compares/{compareId}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompare' }
+        '200':
+          description: The same compare was already started; returned as it is now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompare' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SignUpRequired' }
+        '422':
+          description: |
+            Body invalid or the keys are not this user's photo A and B of one compare (`VALIDATION_FAILED`),
+            or a file is missing in storage or does not match (`UPLOAD_NOT_FOUND`, `UPLOAD_MISMATCH`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/face-compares/{compareId}:
+    parameters:
+      - { name: compareId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [face-match]
+      summary: Get one compare - the UI polls this every 2 s until it is done or failed
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompare' }
+
+  /api/v1/photos/{photoId}/avatar:
+    parameters:
+      - name: photoId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [photos]
+      summary: The profile photo (one of your own accepted character photos)
+      description: |
+        `user.image` stores this fixed same-origin path when the person picks one of their character photos on
+        /profile (Better Auth `update-user`). 302 to a presigned link of the photo's thumbnail, valid 1 hour. Only
+        the owner's accepted photos; anything else is 404 and the avatar falls back to initials.
+      responses:
+        '302':
+          description: Redirect to the photo.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Cache-Control: { schema: { type: string, example: 'private, max-age=600' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/videos/{videoId}/share:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [share]
+      summary: Make (or read back) the public link of a finished video
+      description: Idempotent. The link stays the same while the video is shared.
+      responses:
+        '200':
+          description: Shared.
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Not finished (`NOT_SHAREABLE`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [share]
+      summary: Stop sharing a video
+      description: The link 404s from now on. Idempotent (204 when it was not shared).
+      responses:
+        '204': { description: No longer shared. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /s/{token}/media/{name}:
+    parameters:
+      - $ref: '#/components/parameters/ShareToken'
+      - name: name
+        in: path
+        required: true
+        schema: { type: string, pattern: '^(image-[0-3]|video|poster)$' }
+        description: '`image-{position}` for a shared generation; `video` or `poster` for a shared video.'
+    get:
+      tags: [share]
+      summary: A shared item's file (no login)
+      description: |
+        302 to a presigned URL made for this request. The public page links here instead of to the bucket, so its
+        HTML holds no storage key (keys contain the owner's id). Never cached: the token is checked every time.
+      security: []
+      responses:
+        '302':
+          description: Redirect to the file.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Cache-Control: { schema: { type: string, example: no-store } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /s/{token}/og:
+    parameters:
+      - $ref: '#/components/parameters/ShareToken'
+    get:
+      tags: [share]
+      summary: The share card picture (og:image) of a shared item (no login)
+      description: The best image, or the video's poster, streamed from the bucket (a presigned URL would expire in link-preview caches).
+      security: []
+      responses:
+        '200':
+          description: The picture.
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ---------------------------------------------------------------- benchmarks
   /api/v1/benchmarks/runs:
     get:
@@ -999,6 +1334,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ShareToken:
+      name: token
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{22,64}$' }
     VideoId:
       name: videoId
       in: path
@@ -1067,7 +1407,8 @@ components:
         `USER_DAILY_LIMIT` is 50 images per UTC day for every signed-in user (no tiers). It counts
         requested images (sum of `numImages`) of today's (UTC) queued, running and succeeded
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
-        running images per user. For videos (separate caps): `USER_QUEUE_LIMIT` is 2 queued or running videos
+        running images per user (a photoshoot pack's generations are not counted there: a pack has its own
+        limit of 1 pack queued or running per user, also `USER_QUEUE_LIMIT`). For videos (separate caps): `USER_QUEUE_LIMIT` is 2 queued or running videos
         (`Retry-After: 60`) and `USER_DAILY_LIMIT` is 10 videos per UTC day.
       headers:
         Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
@@ -1080,6 +1421,22 @@ components:
             status: 429
             code: USER_DAILY_LIMIT
             detail: You have used 49 of 50 images today. This needs 2. Resets at 00:00 UTC.
+            requestId: req_01JEXAMPLE
+    SignUpRequired:
+      description: |
+        A guest ("Try it free") tried something only accounts can do (`SIGN_UP_REQUIRED`). Every write except the
+        free image and its "One photo" character answers this for a guest, and so do the guest caps: one image per
+        guest, one guest image per client IP per UTC day, 30 guest images per UTC day site-wide, one character with
+        one photo. Signing up keeps the guest's image and lifts every guest cap.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://clipcart.dev/errors/sign-up-required
+            title: Sign up required
+            status: 403
+            code: SIGN_UP_REQUIRED
+            detail: You have made your free image. Sign up to keep it and make more.
             requestId: req_01JEXAMPLE
     ServiceUnavailable:
       description: |
@@ -1352,7 +1709,7 @@ components:
         rejectReason:
           type: [string, 'null']
           description: snake_case like every other enum (D15).
-          enum: [no_face, multiple_faces, face_too_small, too_blurry, duplicate, different_person, unreadable, null]
+          enum: [no_face, multiple_faces, face_too_small, too_blurry, duplicate, different_person, unreadable, too_small, null]
         thumbnailUrl: { type: [string, 'null'], format: uri, description: 256 px WebP once analysed, else the original. }
         analysis:
           type: [object, 'null']
@@ -1419,13 +1776,51 @@ components:
           default: 0.9
           description: LoRA weight. Ignored for prompt_only and instantid.
 
+    CreatePackRequest:
+      type: object
+      additionalProperties: false
+      required: [characterId, packId]
+      properties:
+        characterId: { type: string, format: uuid, description: A saved character of yours with an accepted photo. }
+        packId:
+          type: string
+          enum: [travel, headshots, cinematic, festive, lifestyle]
+        layout:
+          type: string
+          enum: [square, portrait, landscape, tall, wide]
+          default: square
+          description: Square 1024x1024, Portrait 896x1152, Landscape 1152x896, Tall 768x1216, Wide 1216x768.
+        negativePrompt:
+          type: [string, 'null']
+          maxLength: 433
+          description: Added after the shared pack negative prompt (the sum stays within 500).
+
+    PackCreated:
+      type: object
+      required: [packId, generations]
+      properties:
+        packId: { type: string, format: uuid }
+        generations:
+          type: array
+          minItems: 5
+          maxItems: 5
+          description: In scene order.
+          items: { $ref: '#/components/schemas/Generation' }
+
     CreateGenerationRequest:
       type: object
-      required: [characterId, baseModel, faceMethod, prompt]
+      required: [prompt]
       properties:
-        characterId: { type: string, format: uuid }
+        characterId:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            Omit (or null) for plain text-to-image: no character, no reference photo, no face score. The
+            generation is then `prompt_only`; any other faceMethod without a character is 422 at `faceMethod`.
         baseModel: { $ref: '#/components/schemas/BaseModel' }
-        faceMethod: { $ref: '#/components/schemas/FaceMethod' }
+        faceMethod:
+          $ref: '#/components/schemas/FaceMethod'
+          description: Default `instantid` with a character, `prompt_only` without one.
         prompt: { type: string, minLength: 1, maxLength: 1000, example: standing on a beach at sunset, 35mm photo }
         negativePrompt: { type: string, maxLength: 500 }
         numImages: { type: integer, minimum: 1, maximum: 4, default: 1, description: Images made one after another. }
@@ -1443,7 +1838,11 @@ components:
       required: [id, characterId, baseModel, faceMethod, prompt, status, stage, progress, images, createdAt]
       properties:
         id: { type: string, format: uuid }
-        characterId: { type: string, format: uuid }
+        characterId:
+          type: [string, 'null']
+          format: uuid
+          description: Null for plain text-to-image (made without a character; its images have no face score).
+        characterName: { type: string, description: 'The name of the character. Absent when characterId is null.' }
         loraId: { type: [string, 'null'], format: uuid }
         baseModel: { $ref: '#/components/schemas/BaseModel' }
         faceMethod: { $ref: '#/components/schemas/FaceMethod' }
@@ -1458,6 +1857,15 @@ components:
         queuePosition:
           type: [integer, 'null']
           description: 1 = next to run. Only while queued.
+        pack:
+          description: The photoshoot pack this generation is one scene of (POST /api/v1/packs); null otherwise.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string, example: Travel }
+            - type: 'null'
         images:
           type: array
           items: { $ref: '#/components/schemas/GeneratedImage' }
@@ -1479,6 +1887,7 @@ components:
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
+        shareUrl: { type: [string, 'null'], format: uri, description: The public link while shared (POST .../share), else null. }
       example:
         id: 7f3c2a10-1b2c-4d5e-8f90-a1b2c3d4e5f6
         characterId: 1a2b3c4d-0000-4000-8000-000000000001
@@ -1502,6 +1911,13 @@ components:
         createdAt: '2026-12-02T10:15:00Z'
         startedAt: '2026-12-02T10:15:02Z'
         completedAt: null
+
+    ShareLink:
+      type: object
+      required: [shareUrl, sharedAt]
+      properties:
+        shareUrl: { type: string, format: uri, example: 'https://clipcart.vercel.app/s/Zk3v9QpX2LmN8rT4yW6aBc' }
+        sharedAt: { type: string, format: date-time, description: When sharing started (kept while it stays shared). }
 
     GeneratedImage:
       type: object
@@ -1531,11 +1947,11 @@ components:
     VideoStage:
       type: string
       enum: [queued, preparing, speaking, loading_model, rendering, uploading, done]
-      description: '`speaking` (making the voice) belongs to talking videos only.'
+      description: '`speaking` (making the voice) belongs to talking videos and a story with a voiceover.'
     VideoKind:
       type: string
-      enum: [animate, talking]
-      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4).'
+      enum: [animate, talking, story]
+      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4). story: 2-6 scenes joined into one video.'
     VoiceId:
       type: string
       enum: [en_us_female, en_us_male]
@@ -1643,14 +2059,42 @@ components:
         script:
           type: string
           minLength: 1
-          maxLength: 500
+          maxLength: 2500
           description: Code points; the script rules are in the operation description. Stored as the video's `prompt`.
         voice: { $ref: '#/components/schemas/VoiceId' }
         aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+    CreateStoryVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [scenes]
+      properties:
+        scenes:
+          type: array
+          minItems: 2
+          maxItems: 6
+          description: In order. The same image may appear more than once.
+          items:
+            type: object
+            additionalProperties: false
+            required: [imageId, motion]
+            properties:
+              imageId: { type: string, format: uuid, description: A generated image of the caller's, made with a character. }
+              motion: { type: string, minLength: 1, maxLength: 200, description: 'Code points; how the scene moves. Not blank, no control characters.' }
+              camera: { allOf: [{ $ref: '#/components/schemas/VideoCamera' }], default: auto }
+        script:
+          type: string
+          minLength: 0
+          maxLength: 500
+          description: Optional voiceover ('' or absent = none). The talking script rules. Stored as the video's `prompt`.
+        voice:
+          allOf: [{ $ref: '#/components/schemas/VoiceId' }]
+          description: Required with a non-empty `script`; refused (422) without one.
+        aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
+        seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
     Video:
       type: object
-      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, error, createdAt]
+      required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, story, error, createdAt]
       properties:
         id: { type: string, format: uuid }
         characterId: { type: string, format: uuid }
@@ -1665,8 +2109,8 @@ components:
             photoId: { type: [string, 'null'], format: uuid }
             thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
         kind: { $ref: '#/components/schemas/VideoKind' }
-        prompt: { type: string, description: 'The text the clip was made from: the animate prompt, or the talking script.' }
-        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up.' }
+        prompt: { type: string, description: "The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none)." }
+        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up. Story: the planned length (2-40) until done, then the real one rounded up.' }
         motion:
           allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
           description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
@@ -1711,8 +2155,28 @@ components:
           properties:
             voice: { $ref: '#/components/schemas/VoiceId' }
             voiceLabel: { type: string, example: Female }
-            audioDurationMs: { type: [integer, 'null'], maximum: 60000 }
+            audioDurationMs: { type: [integer, 'null'], maximum: 180000 }
             ttsEngine: { type: [string, 'null'], example: tones@1 }
+        story:
+          type: [object, 'null']
+          description: Story videos only (null otherwise). `source` is scene 1.
+          required: [scenes, voice, voiceLabel, audioDurationMs, ttsEngine]
+          properties:
+            scenes:
+              type: array
+              items:
+                type: object
+                required: [generationId, imageId, motion, camera, thumbnailUrl]
+                properties:
+                  generationId: { type: [string, 'null'], format: uuid, description: null once the image was deleted }
+                  imageId: { type: [string, 'null'], format: uuid }
+                  motion: { type: string }
+                  camera: { $ref: '#/components/schemas/VideoCamera' }
+                  thumbnailUrl: { type: [string, 'null'], format: uri }
+            voice: { anyOf: [{ $ref: '#/components/schemas/VoiceId' }, { type: 'null' }], description: null without a voiceover }
+            voiceLabel: { type: [string, 'null'], example: Female }
+            audioDurationMs: { type: [integer, 'null'], maximum: 60000 }
+            ttsEngine: { type: [string, 'null'], example: kokoro@1 }
         timings:
           type: object
           properties:
@@ -1728,10 +2192,80 @@ components:
             image, unsupported_setting when the worker's engine cannot make it, invalid_payload), ENGINE_UNAVAILABLE,
             TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
             GPU_OUT_OF_MEMORY, INTERNAL. Talking only (all final): NO_SPEECH (the voice made no sound),
-            SCRIPT_TOO_LONG (over 60 s of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).
+            SCRIPT_TOO_LONG (over 3 minutes of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).
+            Story: a failed scene fails the whole story with that scene's code, and the message starts with
+            "Scene k of n:".
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
+        shareUrl: { type: [string, 'null'], format: uri, description: The public link while shared (POST .../share), else null. }
+
+    CreateFaceCompareUploadsRequest:
+      type: object
+      required: [a, b]
+      properties:
+        a: { $ref: '#/components/schemas/FaceMatchFile' }
+        b: { $ref: '#/components/schemas/FaceMatchFile' }
+
+    FaceMatchFile:
+      type: object
+      required: [contentType, sizeBytes]
+      properties:
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        sizeBytes: { type: integer, minimum: 1, maximum: 5242880 }
+
+    FaceMatchUploadTicket:
+      type: object
+      required: [key, uploadUrl, method, headers, expiresAt]
+      properties:
+        key: { type: string, example: u/abc12345/fm/0b0e1c9a-7f0e-4c49-9b1e-2f8a0c7d1e55/a.jpg }
+        uploadUrl: { type: string, format: uri }
+        method: { type: string, const: PUT }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+          example: { Content-Type: image/jpeg }
+        expiresAt: { type: string, format: date-time }
+
+    FaceCompareUploads:
+      type: object
+      required: [compareId, a, b]
+      properties:
+        compareId: { type: string, format: uuid }
+        a: { $ref: '#/components/schemas/FaceMatchUploadTicket' }
+        b: { $ref: '#/components/schemas/FaceMatchUploadTicket' }
+
+    CreateFaceCompareRequest:
+      type: object
+      required: [keyA, keyB, consent]
+      properties:
+        keyA: { type: string, maxLength: 200, description: The `a.key` from step 1. }
+        keyB: { type: string, maxLength: 200, description: The `b.key` from step 1. }
+        consent:
+          type: boolean
+          const: true
+          description: The user has permission to use both photos.
+
+    FaceCompare:
+      type: object
+      required: [id, status, score, faceA, faceB, error, createdAt, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [waiting, running, done, failed] }
+        score:
+          type: [number, 'null']
+          minimum: -1
+          maximum: 1
+          description: |
+            Cosine similarity of the two faces (ArcFace, -1..1). The UI shows round(score * 100) %.
+            Null until done, and when either photo has no usable face.
+        faceA: { type: [boolean, 'null'], description: A usable face was found in photo A (null until done). }
+        faceB: { type: [boolean, 'null'], description: A usable face was found in photo B (null until done). }
+        error:
+          type: [string, 'null']
+          description: Error code when failed, e.g. TIMEOUT, WORKER_CRASHED, VALIDATION_FAILED, INTERNAL.
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
 
     JobError:
       type: [object, 'null']

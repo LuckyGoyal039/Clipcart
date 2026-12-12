@@ -43,8 +43,9 @@ def _run(backend: Any, tmp_path: Path, env: Any = ON) -> tuple[api.VideoFile, li
 def test_plan_25fps_frames_from_audio() -> None:
     s = DittoModalTalker(backend=FakeBackend([])).plan(1000, 1000, "square", 4960, 1)
     assert (s.width, s.height, s.fps, s.frames, s.audio_ms) == (384, 384, 25, 124, 4960)
+    assert DittoModalTalker(backend=FakeBackend([])).plan(1000, 1000, "square", 180_000, 1).frames == 4500
     with pytest.raises(ValueError):
-        DittoModalTalker(backend=FakeBackend([])).plan(100, 100, "square", 61_000, 1)
+        DittoModalTalker(backend=FakeBackend([])).plan(100, 100, "square", 180_041, 1)
 
 
 def test_success(tmp_path: Path) -> None:

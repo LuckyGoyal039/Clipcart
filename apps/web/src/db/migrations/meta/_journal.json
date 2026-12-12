@@ -71,6 +71,62 @@
       "when": 1796850000000,
       "tag": "0010_usage_media_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796860000000,
+      "tag": "0011_generation_optional_character",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796870000000,
+      "tag": "0012_talking_3min",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796880000000,
+      "tag": "0013_photo_too_small",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796890000000,
+      "tag": "0014_share_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796910000000,
+      "tag": "0016_face_compare",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796920000000,
+      "tag": "0017_story_videos",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796930000000,
+      "tag": "0018_photo_packs",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796940000000,
+      "tag": "0019_guest_users",
+      "breakpoints": true
     }
   ]
 }

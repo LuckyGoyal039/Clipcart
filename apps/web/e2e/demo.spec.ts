@@ -51,7 +51,7 @@ test("ClipCart end-to-end demo", async ({ browser, baseURL }) => {
   await typeLikeAPerson(page, "auth-password", "demo-password-123");
   await page.waitForTimeout(600);
   await page.getByTestId("auth-submit").click();
-  await page.waitForURL("**/create", { timeout: 30_000 });
+  await page.waitForURL("**/home", { timeout: 30_000 });
   await page.waitForTimeout(1500);
 
   // 3. Create a character (synthetic face, consent recorded)

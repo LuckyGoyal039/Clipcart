@@ -68,6 +68,7 @@ for (const theme of THEMES) {
         await expect.poll(() => cells.nth(p).locator("img").evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
       }
       await expect(c.getByTestId("score-badge")).toHaveText([/0\.62/, /0\.31/, /0\.48/, /0\.21/]);
+      await c.getByTestId("details-toggle").click(); // the settings panel is behind "Details"
       await expect(c.getByTestId("best-match")).toContainText("0.62");
       await expect(c.getByTestId("meta-method")).toContainText("InstantID");
       await ctx.close();
@@ -183,6 +184,7 @@ test("no face in any image: every badge says No face found and Best match shows 
   await staticPage(page, "dark");
   const c = card(page, g.noface.id);
   await expect(c.getByTestId("score-badge")).toHaveText([/No face found/, /No face found/]);
+  await c.getByTestId("details-toggle").click(); // the settings panel is behind "Details"
   await expect(c.getByTestId("best-match")).not.toContainText(/\d/);
   await ctx.close();
 });
@@ -192,6 +194,7 @@ test("InstantID ×3 card shows the method and the identity strength", async ({ b
   const page = await ctx.newPage();
   await staticPage(page);
   const c = card(page, g.insta3.id);
+  await c.getByTestId("details-toggle").click(); // the settings panel is behind "Details"
   await expect(c.getByTestId("meta-method")).toContainText("InstantID");
   await expect(c.getByTestId("meta-identity")).toContainText("0.70");
   await expect(c.getByTestId("best-match")).toContainText("0.48");
@@ -252,6 +255,7 @@ test("live: running ×3 shows each new image without a reload, then the plural t
   await expect(c.getByTestId("result-pending")).toHaveCount(0);
   await expect(c.getByTestId("live-progress")).toHaveCount(0);
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Your 3 images are ready" })).toBeVisible();
+  await c.getByTestId("details-toggle").click(); // the settings panel is behind "Details"
   await expect(c.getByTestId("best-match")).toContainText("0.62");
   await ctx.close();
 });

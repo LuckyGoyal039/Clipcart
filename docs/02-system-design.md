@@ -28,7 +28,7 @@ Out of V1: video, products, payments, mobile apps, community, lipsync, content b
 | D3 | Queue | `jobs` table + `FOR UPDATE SKIP LOCKED`, behind `addJob / takeNextJob / finishJob / failJob` |
 | D3b | Waking the worker | API calls Modal wake endpoint after insert; poll-time re-wake; Modal scheduled sweeper every 30 min (not Vercel Cron — Hobby cron runs once/day only) |
 | D4 | Live progress | Polling every 2 s → 4 s after 30 s; stop on terminal; pause on hidden tab |
-| D5 | Files | Neon Object Storage (S3-compatible, no card) in the **same Neon project** as the database for now. Risk: files and Postgres share 5 GB/month egress; going over suspends the database. Watch network transfer weekly; at ~3 GB move files to a separate project `clipcart-files` (new `S3_*` values + one copy script). Private buckets, presigned PUT/GET, direct browser upload. Plan B: Cloudflare R2 (needs a card) |
+| D5 | Files | **Production now uses Backblaze B2 through the S3 API (moved 2026-12-11 after a Neon Object Storage quota error; only the `S3_*` values changed).** Original choice: Neon Object Storage (S3-compatible, no card) in the **same Neon project** as the database for now. Risk: files and Postgres share 5 GB/month egress; going over suspends the database. Watch network transfer weekly; at ~3 GB move files to a separate project `clipcart-files` (new `S3_*` values + one copy script). Private buckets, presigned PUT/GET, direct browser upload. Plan B: Cloudflare R2 (needs a card) |
 | D6 | Auth | Better Auth (option A) + Google OAuth. No Apple ($99/yr). Google Cloud client created at M1 |
 | D7 | GPU | Modal Starter ($30/month credits) |
 | D8 | Models | V1: SDXL + 4 face methods. V1.5: + Z-Image or FLUX.1 dev (decide with data) |
@@ -79,7 +79,7 @@ CREATE TABLE character_photos (
                     CHECK (status IN ('pending_upload','uploaded','analyzing','accepted','rejected')),
   role              text NOT NULL DEFAULT 'unassigned' CHECK (role IN ('unassigned','train','holdout')),
   reject_reason     text CHECK (reject_reason IN ('no_face','multiple_faces','face_too_small','too_blurry',
-                                                   'duplicate','different_person','unreadable')),
+                                                   'duplicate','different_person','unreadable','too_small')),
   width             integer,
   height            integer,
   face_count        smallint,
@@ -295,6 +295,7 @@ Object key layout (prefix per user and character so delete = delete one prefix):
 ```
 u/{userId}/c/{characterId}/photos/{photoId}.{ext}             (+ {photoId}-thumb.webp, 256 px, written by the analyzer)
 u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp  (+ {position}-thumb.webp)
+u/{userId}/gen/{generationId}/{position}.webp                  (a generation with no character: prompt_only, no score)
 u/{userId}/c/{characterId}/vid/{videoId}/video.mp4             (+ poster.webp, poster-thumb.webp 256 px; V2, §14)
 bench/{runId}/{subject}/{method}/{promptId}-{seed}.webp      (separate bucket)
 ```
@@ -442,6 +443,7 @@ Partial rule: the loop stops at the first failed image. Retryable with attempts 
 | App | LoRA training (M4, `LORA_ENABLED`) | 1 queued/running training per user and per character; steps <= 1500; soft deadline quick 1200 s / standard 2000 s (why 2000: §5 "Training deadline"); every queued/running training reserves its worst case (quick $0.508, standard $0.827) and the POST refuses when today's spend + reserves + the new reserve > `DAILY_BUDGET_USD`; the training and generation POSTs share the per-user advisory lock `gen:<userId>` and the generation check also counts the reserves; the worker re-checks spend + reserve before it claims |
 | App | Queued jobs per user | 3 generations and 8 images (queued + running) |
 | App | Characters per user | 5 |
+| App | Guests ("Try it free", Better Auth `anonymous` plugin, `src/server/guests.ts`; constants in `guards.ts`) | 1 image per guest (`numImages` forced to 1), 1 guest image per client IP per UTC day (a keyed hash of the IP in `generations.guest_ip_hash`, never the IP), 30 guest images per UTC day site-wide, 1 character with 1 photo; every other write is 403 `SIGN_UP_REQUIRED`. Signing up or in as a guest moves the guest's rows (and copies its files to the new `u/{userId}/` prefix) before Better Auth deletes the guest. The Modal sweep deletes guests not linked within 24 h (step `guests`); their files go with the daily orphan pass, which keeps any file whose row still exists |
 | App | Input caps | ≤4 images, ≤50 steps, ≤1216 px, prompt ≤1000 chars, ≤20 photos, ≤5 MB each after browser resize to 1536 px |
 | App | Idempotency-Key on paid POSTs | 24 h |
 | Queue | max_attempts | 3 (train_lora: 1) |
@@ -796,11 +798,11 @@ order.
 **Kind, not a new table.** A talking video is a `videos` row with `kind = 'talking'`; V2 rows are `animate`. So the
 list, detail, player, delete, download, cancel, caps, sweeper and account erasure cover talking videos with no new
 path; the type checks became `IN ('generate_video','generate_talking')` (web: cancel, lazy expiry, queue position,
-character delete; worker: `_reset_subject`, `release`, `stuck_videos`). The script is stored in `prompt` (the same
-1-500 code point CHECK), motion is `'auto'`, and the new columns are `voice` (a format check only; the catalogue is
-`src/lib/voices.ts` = `clipcart_core.talking.voices`), `audio_duration_ms` (1-60 000) and `tts_engine` (`engine`
-keeps the animator). `duration_s` is per kind: animate 1-10 s, talking 1-60 s (an estimate, code points / 14, until
-the worker records the audio length rounded up). `videos_kind_fields_check` keeps animate rows free of talking fields.
+character delete; worker: `_reset_subject`, `release`, `stuck_videos`). The script is stored in `prompt` (the CHECK
+is per kind since 0012: animate 1-500 code points, talking 1-2500), motion is `'auto'`, and the new columns are
+`voice` (a format check only; the catalogue is `src/lib/voices.ts` = `clipcart_core.talking.voices`),
+`audio_duration_ms` (1-180 000) and `tts_engine` (`engine` keeps the animator). `duration_s` is per kind: animate
+1-10 s, talking 1-180 s (an estimate, code points / 14, until the worker records the audio length rounded up). `videos_kind_fields_check` keeps animate rows free of talking fields.
 No new storage key: the wav is not stored (the mp4 carries the audio and the script can be spoken again), so the
 three V2 keys and the sweeper are unchanged.
 
@@ -808,7 +810,8 @@ three V2 keys and the sweeper are unchanged.
 `TALKING_ENABLED` (unset = off, 503 `TALKING_DISABLED`). The create steps are shared with animate in
 `server/queue-video.ts`: one Idempotency-Key space (a replay returns the original video of either kind) and shared
 caps (2 active, 10 per UTC day across both kinds). Script rules, the same in the form, the API and the worker (one
-corpus, `src/lib/__fixtures__/script-cases.json`, read by vitest and pytest): 1-500 code points, no C0 (except
+corpus, `src/lib/__fixtures__/script-cases.json`, read by vitest and pytest): 1-2500 code points (about 3 minutes
+of speech), no C0 (except
 newline and tab), DEL, C1, lone surrogates or bidi controls, not whitespace only, at least one letter or digit, and
 English only for now ("English only for now with this voice": a letter or digit outside U+0000-024F and
 U+1E00-1EFF is refused). Markup is data and is never interpreted.
@@ -824,7 +827,7 @@ U+1E00-1EFF is refused). Markup is data and is never interpreted.
 
 The engine contract: `text` is plain text (every markup, phoneme and filename mode is off); argv holds only numbers,
 enum strings and tmp paths; the script never reaches argv or logs. The worker checks every wav (`check_wav`: size
-before parsing, a 0-frame wav is NO_SPEECH, over 60 s is SCRIPT_TOO_LONG), every mp4 (the V2 rules plus an AAC mono
+before parsing, a 0-frame wav is NO_SPEECH, over 180 s is SCRIPT_TOO_LONG), every mp4 (the V2 rules plus an AAC mono
 48 kHz track within 0.1 s of the video), and re-checks the script. NO_SPEECH, SCRIPT_TOO_LONG, VOICE_UNAVAILABLE and
 an invalid script are final; a TTS timeout or an unavailable engine is retried.
 
@@ -838,3 +841,12 @@ reserved slot; V3 added no migration, so this is 0008 with `prevId` = 0007's sna
 web build or V4 worker uses the DB: V4 reads `kind`/`voice` on every video, and a V4 video worker refuses to start
 without them (`schema_too_old`, exit 3). A branch that adds a migration before it needs a `when` above 1796810000000,
 otherwise a DB that ran this one skips it silently. The next free number is 0009.
+
+**Up to 3 minutes (0012).** `0012_talking_3min` widens three CHECKs (talking prompt 1-2500, talking `duration_s`
+1-180, `audio_duration_ms` 1-180 000); animate rows keep 1-500 and 1-10. Its `when` (1796870000000) sorts after
+0011's. The time limits that follow from 180 s of speech: a talking job's deadline is 1080 s (a video's stays 600 s)
+and the media pool's `MEDIA_JOB_MAX_S` is 1200 s; on `clipcart-real-models` Kokoro's timeout is 300 s and Ditto's
+900 s (measured about 3.2x the audio length on a warm L4, so 180 s is about 580 s), with `REMOTE_CAP_S` 450 s and
+1260 s (startup + timeout + slack). Ditto writes a progress note every 15 s while it renders, so the job's heartbeat
+never waits on one long call. Both encoders cap the bitrate (audiopulse 2 Mb/s, Ditto 1.8 Mb/s), so a 180 s clip
+stays under the 50 MiB mp4 limit. The web's default Ditto reserve is $0.45.

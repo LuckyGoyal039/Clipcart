@@ -242,7 +242,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(signUp.status(), await signUp.text()).toBe(200);
       try {
         await page.goto("/characters/new");
-        await expect(page.getByText(/Photos are checked automatically/).first()).toBeVisible();
+        await expect(page.getByRole("button", { name: "Photo tips" })).toBeVisible(); // the tips sit behind a "?"
         await page.getByTestId("character-name-input").fill(`F10 ${theme}`);
         await page.getByTestId("consent-checkbox").check({ force: true });
         await page.getByTestId("photo-input").setInputFiles([FIXTURE_A, noFacePng()]);

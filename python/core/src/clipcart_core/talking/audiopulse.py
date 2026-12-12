@@ -24,8 +24,8 @@ from clipcart_core.video.prepare import fit, output_size
 FPS = 25
 LONG_SIDE = 768
 MULTIPLE = 16
-MAX_TALK_FRAMES = 1500  # 60 s x 25 fps; separate from the video plug-ins' MAX_FRAMES (300)
-RENDER_CAP_S = 300.0
+MAX_TALK_FRAMES = 4500  # 180 s x 25 fps; separate from the video plug-ins' MAX_FRAMES (300)
+RENDER_CAP_S = 600.0  # 4500 frames at 768 px on the media pool's 2 CPUs
 FILTERS = ("showwaves", "overlay", "apad", "asplit", "aresample", "aformat")
 
 
@@ -55,8 +55,9 @@ def build_talking_filter(w: int, h: int, fps: int, frames: int) -> str:
 
 def video_args(encoder: str, fps: int) -> list[str]:
     if encoder == "libx264":
+        # The bitrate cap keeps a 180 s clip (2 Mb/s video + 96 kb/s audio = 47 MB) under MAX_VIDEO_BYTES.
         return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-profile:v", "high", "-level:v", "4.0",
-                "-pix_fmt", "yuv420p", "-g", str(2 * fps)]
+                "-maxrate", "2M", "-bufsize", "4M", "-pix_fmt", "yuv420p", "-g", str(2 * fps)]
     return ["-c:v", encoder, "-b:v", "2M", "-pix_fmt", "yuv420p", "-g", str(2 * fps)]
 
 

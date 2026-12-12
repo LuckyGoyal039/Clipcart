@@ -57,9 +57,10 @@ async function openStudio(page: Page) {
   await expect(page.getByTestId("generation-card").first()).toBeVisible({ timeout: PAGE_LOAD });
 }
 
-test("composer: three radio groups of native buttons, with Enter/Space/arrow/Home/End keys", async ({ page }) => {
+test("composer: How many and Face method (under Advanced) are radio groups of native buttons with Enter/Space/arrow/Home/End keys; Layout is a native select", async ({ page }) => {
   await openStudio(page);
-  for (const name of ["Face method", "Images", "Size"]) {
+  await page.getByTestId("advanced-toggle").click();
+  for (const name of ["Face method", "How many"]) {
     const group = page.getByRole("radiogroup", { name });
     await expect(group).toBeVisible();
     const radios = group.getByRole("radio");
@@ -69,7 +70,8 @@ test("composer: three radio groups of native buttons, with Enter/Space/arrow/Hom
     expect(await radios.evaluateAll((els) => els.filter((e) => e.getAttribute("tabindex") === "0").length)).toBe(1);
   }
 
-  const counts = page.getByRole("radiogroup", { name: "Images" }).getByRole("radio");
+  const counts = page.getByRole("radiogroup", { name: "How many" }).getByRole("radio");
+  await expect(counts).toHaveCount(3); // 1, 2, 4
   await page.getByTestId("num-images-1").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("num-images-2")).toHaveAttribute("aria-checked", "true");
@@ -83,17 +85,24 @@ test("composer: three radio groups of native buttons, with Enter/Space/arrow/Hom
   await expect(page.getByTestId("num-images-1")).toBeFocused();
   await expect(counts.first()).toHaveAttribute("aria-checked", "true");
 
-  // Enter and Space select an option reached without moving the selection (Size has roving focus too).
-  const sizes = page.getByRole("radiogroup", { name: "Size" }).getByRole("radio");
-  await sizes.nth(1).focus();
+  // Layout: a native select with the five shapes.
+  const layout = page.getByLabel("Layout", { exact: true });
+  expect(await layout.evaluate((e) => e.tagName)).toBe("SELECT");
+  await expect(layout.locator("option")).toHaveText(["Square", "Portrait", "Landscape", "Tall", "Wide"]);
+  await layout.selectOption("Portrait");
+  await expect(layout).toHaveValue("Portrait");
+
+  // Enter and Space select an option reached without moving the selection (Face method has roving focus too).
+  const methods = page.getByRole("radiogroup", { name: "Face method" }).getByRole("radio");
+  await methods.nth(1).focus();
   await page.keyboard.press("Enter");
-  await expect(sizes.nth(1)).toHaveAttribute("aria-checked", "true");
-  await sizes.nth(2).focus();
+  await expect(methods.nth(1)).toHaveAttribute("aria-checked", "true");
+  await methods.nth(2).focus();
   await page.keyboard.press("Space");
-  await expect(sizes.nth(2)).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("ArrowRight");
-  await expect(sizes.nth(3)).toHaveAttribute("aria-checked", "true");
-  await expect(sizes.nth(3)).toBeFocused();
+  await expect(methods.nth(2)).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowRight"); // wraps to Auto
+  await expect(methods.nth(0)).toHaveAttribute("aria-checked", "true");
+  await expect(methods.nth(0)).toBeFocused();
 });
 
 test("advanced: #identity is a range (off for prompt only), Width/Height are selects, seed-input flags a bad seed", async ({ page }) => {
@@ -122,20 +131,24 @@ test("advanced: #identity is a range (off for prompt only), Width/Height are sel
   await expect(page.getByTestId("seed-input")).not.toHaveClass(/border-bad/);
 });
 
-test("/create: the character picker keeps focus when arrows switch characters", async ({ page }) => {
+test("/create: the Who's in it? picker keeps focus when arrows switch", async ({ page }) => {
   await page.goto(`/create?character=${charA}`);
-  const picker = page.getByRole("radiogroup", { name: "Character" });
+  const picker = page.getByRole("radiogroup", { name: "Who's in it?" });
   await expect(picker).toBeVisible({ timeout: PAGE_LOAD });
   const radios = picker.getByRole("radio");
-  await expect(radios).toHaveCount(2);
+  await expect(radios).toHaveCount(4);
+  await expect(radios.nth(0)).toHaveAttribute("data-testid", "who-nobody");
+  await expect(radios.nth(1)).toHaveAttribute("data-testid", "who-photo");
+  await expect(picker.getByTestId("character-chip")).toHaveCount(2);
   const checked = picker.locator('[role="radio"][aria-checked="true"]');
+  const onA = new RegExp(`character=${charA}`);
   await checked.focus();
-  // Two characters: an arrow moves to the other one (wrapping), and focus stays on the checked radio.
+  // An arrow moves to the neighbour and back; focus stays on the checked radio.
   await page.keyboard.press("ArrowRight");
-  await expect(page).toHaveURL(new RegExp(`character=${charB}`));
+  await expect(page).not.toHaveURL(onA);
   await expect(checked).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(page).toHaveURL(new RegExp(`character=${charA}`));
+  await expect(page).toHaveURL(onA);
   await expect(checked).toBeFocused();
   await page.keyboard.press("End");
   await expect(radios.last()).toHaveAttribute("aria-checked", "true");
@@ -143,6 +156,7 @@ test("/create: the character picker keeps focus when arrows switch characters", 
   await page.keyboard.press("Home");
   await expect(radios.first()).toHaveAttribute("aria-checked", "true");
   await expect(radios.first()).toBeFocused();
+  await expect(page).toHaveURL(/who=nobody/);
 });
 
 test("new character: consent is a checkbox input", async ({ page }) => {
@@ -229,12 +243,30 @@ test("delete asks in an alertdialog with the exact message; Cancel keeps the gen
   await expect(card).toBeVisible();
 });
 
-test("theme toggle names the theme it switches to", async ({ page }) => {
-  await page.goto("/sign-in");
-  const toggle = page.getByTestId("theme-toggle").first();
-  await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/);
+test("theme switches name the theme they switch to (public toggle and the avatar menu)", async ({ page, browser, baseURL }) => {
+  // Signed out (a signed-in visit to /sign-in goes to the app): the public pages' sun/moon button.
+  const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const pub = await ctx.newPage();
+  await pub.goto("/sign-in");
+  const toggle = pub.getByTestId("theme-toggle").first();
+  await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/, { timeout: PAGE_LOAD });
   const before = await toggle.getAttribute("aria-label");
   await toggle.click();
   await expect(toggle).not.toHaveAttribute("aria-label", before!);
   await expect(toggle).toHaveAttribute("aria-label", /^Switch to (dark|light) theme$/);
+  await ctx.close();
+
+  // Signed in: the theme item in the avatar menu.
+  await page.goto("/home");
+  const avatar = page.getByTestId("user-menu");
+  await avatar.click();
+  const item = page.getByTestId("user-menu-theme");
+  await expect(item).toHaveAccessibleName(/^Switch to (dark|light) theme$/, { timeout: PAGE_LOAD });
+  const was = (await item.textContent())!.trim();
+  await item.click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(avatar).toBeFocused();
+  await avatar.click();
+  await expect(item).toHaveAccessibleName(/^Switch to (dark|light) theme$/);
+  await expect(item).not.toHaveAccessibleName(was);
 });

@@ -140,7 +140,8 @@ jobs:
             echo "::error::the build job passed no staged deployment URL; nothing promoted"
             exit 1
           fi
-          vercel promote "$DEPLOYMENT_URL" --yes --timeout=5m
+          # --scope: the deployment lives in the team, not the token owner's personal account ("belongs to a different team").
+          vercel promote "$DEPLOYMENT_URL" --yes --timeout=5m --scope "$VERCEL_ORG_ID"
       - name: Smoke test the production domain (red on any 5xx)
         run: |
           fail=0

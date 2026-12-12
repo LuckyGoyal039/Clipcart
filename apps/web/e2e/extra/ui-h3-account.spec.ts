@@ -1,5 +1,5 @@
 /** (Adopted from the hostile round.)
- * Account page + delete dialog (plan §2.2, §2.1 error codes, §5 e2e-extra), light and dark.
+ * Profile page (was /account) + delete dialog (plan §2.2, §2.1 error codes, §5 e2e-extra), light and dark.
  * Non-destructive tests share one user per theme; error paths that would delete use page.route stubs.
  * Real deletes use their own users.
  */
@@ -37,7 +37,7 @@ const problem = (status: number, code: string, detail: string) => (route: Route)
   });
 
 async function openAccount(page: Page, theme?: Theme) {
-  await page.goto("/account");
+  await page.goto("/profile");
   if (theme) await assertTheme(page, theme);
   await expect(page.getByTestId("account-delete-open")).toBeVisible({ timeout: PAGE_LOAD });
 }
@@ -57,27 +57,31 @@ function countDeletes(page: Page) {
   return c;
 }
 
-test("signed out: /account redirects to /sign-in", async ({ page }) => {
+test("signed out: /profile (and the old /account) redirect to /sign-in", async ({ page }) => {
   await page.goto("/account");
+  await page.waitForURL("**/sign-in", { timeout: PAGE_LOAD });
+  await page.goto("/profile");
   await page.waitForURL("**/sign-in", { timeout: PAGE_LOAD });
 });
 
 for (const theme of THEMES) {
   test.describe(`[${theme}]`, () => {
-    test("page: header 'Account', the user's email, Danger zone card, active Account nav link", async ({ browser, baseURL }) => {
+    test("page: header 'Profile', the user's email, Danger zone card, Profile in the avatar menu", async ({ browser, baseURL }) => {
       const u = users[theme]!;
       const ctx = await themedContext(browser, baseURL!, u.state, theme);
       const page = await ctx.newPage();
       await openAccount(page, theme);
-      await expect(page.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
       await expect(page.getByTestId("account-email")).toHaveText(u.email);
       const dz = page.getByTestId("danger-zone");
       await expect(dz).toContainText("Danger zone");
       await expect(dz).toContainText("cannot be undone");
-      const nav = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Account" });
-      await expect(nav).toHaveAttribute("href", "/account");
-      await expect(nav).toHaveClass(/bg-surface-2/);
-      await expect(page).toHaveTitle(/Account/);
+      // No Account link in the sidebar any more: Profile is in the avatar menu.
+      await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Account" })).toHaveCount(0);
+      await page.getByTestId("user-menu").click();
+      await expect(page.getByTestId("user-menu-profile")).toHaveAttribute("href", "/profile");
+      await page.keyboard.press("Escape");
+      await expect(page).toHaveTitle(/Profile/);
       await ctx.close();
     });
 
@@ -278,7 +282,7 @@ test.describe("error states shown inline (plan §2.1 codes, §2.2 'Errors show i
       await page.getByTestId("account-delete-submit").click();
       await expect(page.getByTestId("account-delete-error")).toHaveText(detail);
       await expect(page.locator("dialog[open]")).toBeVisible();
-      await expect(page).toHaveURL(/\/account$/);
+      await expect(page).toHaveURL(/\/profile$/);
       await expect(page.getByTestId("account-delete-submit")).toBeEnabled();
       await page.getByTestId("account-delete-submit").click();
       await expect.poll(() => deletes.n).toBe(2);
@@ -367,7 +371,8 @@ test("filesPending 200: the plan's partial-delete message is shown to the user (
   await page.getByTestId("account-delete-email").fill(u.email);
   await page.getByTestId("account-delete-password").fill(PASSWORD);
   await page.getByTestId("account-delete-submit").click();
-  await page.waitForURL((url) => new URL(url).pathname === "/", { timeout: 30_000 });
+  // The DELETE is mocked, so the session is still valid and "/" sends a signed-in person on to /home.
+  await page.waitForURL((url) => ["/", "/home"].includes(new URL(url).pathname), { timeout: 30_000 });
   await expect(page.getByText(msg)).toBeVisible();
   await ctx.close();
 });
@@ -401,7 +406,7 @@ for (const theme of THEMES) {
     await assertTheme(page, theme);
     await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible({ timeout: PAGE_LOAD });
     await expect(page.getByRole("link", { name: "Open studio" })).toHaveCount(0);
-    for (const p of ["/characters", "/account"]) {
+    for (const p of ["/characters", "/profile"]) {
       await page.goto(p);
       await page.waitForURL("**/sign-in", { timeout: PAGE_LOAD });
     }
@@ -416,13 +421,14 @@ for (const theme of THEMES) {
 }
 
 for (const theme of THEMES) {
-  test(`[${theme}] phone width 390 px: Account nav icon reachable, dialog fits the screen, buttons visible, no horizontal scroll`, async ({ browser, baseURL }) => {
+  test(`[${theme}] phone width 390 px: Profile reachable from the top-bar avatar menu, dialog fits the screen, buttons visible, no horizontal scroll`, async ({ browser, baseURL }) => {
     const ctx = await themedContext(browser, baseURL!, users[theme]!.state, theme, { width: 390, height: 844 });
     const page = await ctx.newPage();
     await page.goto("/characters");
     await assertTheme(page, theme);
-    await page.getByRole("link", { name: "Account" }).click();
-    await page.waitForURL("**/account");
+    await page.getByTestId("user-menu-mobile").click();
+    await page.getByTestId("user-menu-profile").click();
+    await page.waitForURL("**/profile");
     await expect(page.getByTestId("account-delete-open")).toBeVisible({ timeout: PAGE_LOAD });
     await openDialog(page);
     const box = await page.locator("dialog[open]").boundingBox();

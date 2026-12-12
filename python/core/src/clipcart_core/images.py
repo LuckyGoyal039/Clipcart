@@ -95,7 +95,7 @@ def load_reference(data: bytes) -> RefImage:
                     height=h,
                 )
             if min(w, h) < MIN_SIDE:
-                raise _bad(f"Reference image is {w}x{h}; the short side must be at least {MIN_SIDE} px.", width=w, height=h)
+                raise _bad(f"Reference image is {w}x{h}; the short side must be at least {MIN_SIDE} px.", width=w, height=h, tooSmall=True)
             if img.format != "MPO" and int(getattr(img, "n_frames", 1) or 1) > 1:
                 raise _bad("Animated images are not supported; use a still photo.")
 

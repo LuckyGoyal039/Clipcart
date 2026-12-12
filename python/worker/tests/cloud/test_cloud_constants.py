@@ -34,7 +34,9 @@ def test_pools_are_disjoint_and_prefixes_never_match_each_other():
     from clipcart_worker.cloud.queue_sql import like_prefix
 
     types = [t for p in c.POOLS for t in p.types]
-    assert len(types) == len(set(types)) and set(types) == {"generate", "analyze_photos", "generate_video", "generate_talking"}
+    assert len(types) == len(set(types))
+    assert set(types) == {"generate", "analyze_photos", "generate_video", "generate_talking", "face_compare",
+                          "generate_story"}
     assert [p.function for p in c.POOLS] == ["run_gpu", "run_analyze", "run_media"]
     for a in c.POOLS:
         for b in c.POOLS:
@@ -136,12 +138,12 @@ def test_cost_functions_by_hand():
     cpu = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * Decimal("0.00000222")
     cpu_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * 2 * Decimal("0.00000222")
     assert costs.rate(c.ANALYZE_POOL) == cpu == Decimal("0.00003508")
-    spec = c.REMOTE_ENGINES["ltx_modal"]
-    pools = worst * (1260 + 60) + cpu_worst * (300 + 30) + cpu_worst * (720 + 30)
-    assert costs.worst_budget_overshoot_usd() == (pools + costs.remote_cost_of(780 + 60, spec)
+    spec = c.REMOTE_ENGINES["ditto_modal"]  # the dearest single remote call since talking clips run 3 minutes
+    pools = worst * (1260 + 60) + cpu_worst * (300 + 30) + cpu_worst * (2160 + 30)  # media: a 6-scene story
+    assert costs.worst_budget_overshoot_usd() == (pools + costs.remote_cost_of(1260 + 60, spec)
                                                   + costs.train_worst_call_usd())
     assert Decimal("0.84") < costs.worst_call_usd() < Decimal("0.86")
-    assert Decimal("1.8") < costs.worst_budget_overshoot_usd() < Decimal("1.9")
+    assert Decimal("1.95") < costs.worst_budget_overshoot_usd() < Decimal("2.05")
     spec = c.REMOTE_ENGINES["ltx_modal"]
     assert costs.remote_rate(spec) == Decimal("0.000206") + 4 * Decimal("0.0000131") + 32 * Decimal("0.00000222")
 

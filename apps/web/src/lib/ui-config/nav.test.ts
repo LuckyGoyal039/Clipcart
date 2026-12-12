@@ -52,11 +52,20 @@ describe("activeNavId", () => {
   });
 });
 
-describe("leaderboard links", () => {
-  it("the public leaderboard is in the app nav (secondary) and the public header", () => {
-    expect(activeNavId(APP_NAV, "/leaderboard")).toBe("leaderboard");
-    expect(activeNavId(APP_NAV, "/leaderboard?run=abc")).toBe("leaderboard");
-    expect(APP_NAV.secondary?.map((i) => i.href)).toEqual(["/leaderboard"]);
+describe("the simple app nav", () => {
+  it("is Home, Create, Characters, Gallery, then How it works; no Account or Leaderboard", () => {
+    expect(APP_NAV.primary.map((i) => [i.label, i.href])).toEqual([
+      ["Home", "/home"],
+      ["Create", "/create"],
+      ["Characters", "/characters"],
+      ["Gallery", "/gallery"],
+    ]);
+    expect(APP_NAV.secondary?.map((i) => [i.label, i.href])).toEqual([["How it works", "/how-it-works"]]);
+    expect(activeNavId(APP_NAV, "/home")).toBe("home");
+    expect(activeNavId(APP_NAV, "/leaderboard")).toBeNull();
+    expect(activeNavId(APP_NAV, "/profile")).toBeNull();
+  });
+  it("the public header still links the leaderboard", () => {
     expect(PUBLIC_NAV.primary.map((i) => [i.href, i.label])).toEqual([["/leaderboard", "Leaderboard"]]);
     expect(activeNavId(PUBLIC_NAV, "/")).toBeNull();
   });

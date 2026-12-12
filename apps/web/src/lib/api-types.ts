@@ -18,7 +18,8 @@ export type RejectReason =
   | "too_blurry"
   | "duplicate"
   | "different_person"
-  | "unreadable";
+  | "unreadable"
+  | "too_small";
 export type ReadinessState = "analyzing" | "ready" | "needs_photos";
 
 export type Me = {
@@ -144,7 +145,8 @@ export type GeneratedImage = {
 
 export type Generation = {
   id: string;
-  characterId: string;
+  /** Null for plain text-to-image (no character: prompt_only, no face score). */
+  characterId: string | null;
   characterName?: string;
   loraId: string | null;
   baseModel: "sdxl";
@@ -158,6 +160,8 @@ export type Generation = {
   stage: GenerationStage;
   progress: number;
   queuePosition: number | null;
+  /** Set when the generation is one scene of a photoshoot pack (POST /api/v1/packs). */
+  pack: { id: string; name: string } | null;
   images: GeneratedImage[];
   timings: { queueMs: number | null; coldStartMs: number | null; runMs: number | null; totalMs: number | null };
   gpuType: string | null;
@@ -166,6 +170,8 @@ export type Generation = {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  /** The public link while shared (POST .../share), else null. Optional so older fixtures still type-check. */
+  shareUrl?: string | null;
 };
 
 export type FaceMethod = Generation["faceMethod"];
@@ -227,3 +233,22 @@ export type DeleteAccountResponse = {
   filesPending: boolean;
   message?: string;
 };
+
+/** The Face match game (POST /face-compares, GET /face-compares/{compareId}). */
+export type FaceCompare = {
+  id: string;
+  status: "waiting" | "running" | "done" | "failed";
+  /** ArcFace cosine of the two largest faces (-1..1); null until done, and when either photo has no usable face. */
+  score: number | null;
+  faceA: boolean | null;
+  faceB: boolean | null;
+  /** Error code when failed (e.g. TIMEOUT, BUDGET_EXHAUSTED, SERVICE_PAUSED, VALIDATION_FAILED, INTERNAL). */
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type FaceMatchUploadTicket = { key: string; uploadUrl: string; method: "PUT"; headers: Record<string, string>; expiresAt: string };
+
+/** POST /face-compares/uploads. */
+export type FaceCompareUploads = { compareId: string; a: FaceMatchUploadTicket; b: FaceMatchUploadTicket };

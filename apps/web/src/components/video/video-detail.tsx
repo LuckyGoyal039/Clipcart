@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Download, Mic, Trash2 } from "lucide-react";
+import { ArrowLeft, Clapperboard, Download, Mic, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/components/ds/_internal/cn";
 import { Alert } from "@/components/ds/alert/alert";
@@ -10,8 +10,10 @@ import { ConfirmDialog } from "@/components/ds/dialog/confirm-dialog";
 import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
+import { ShareButton } from "@/components/share-button";
+import { storySceneOf } from "@/lib/story-schemas";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
-import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video } from "@/lib/video-types";
+import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video, type VideoStoryScene } from "@/lib/video-types";
 import { VideoPlayer } from "./video-player";
 import { VideoProgress } from "./video-progress";
 
@@ -49,11 +51,13 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
   const file = v.video;
   const ratio = file?.width && file.height ? { width: file.width, height: file.height } : undefined;
   const talk = v.kind === "talking" ? v.talking : null;
+  const story = v.kind === "story" ? v.story : null;
   // A talking clip's accessible name is short; its script is the description (a 500-character name helps nobody).
-  const label = talk ? "Talking video" : v.prompt;
+  const label = talk ? "Talking video" : story ? "Story video" : v.prompt;
+  const hasScript = !!talk || (!!story && v.prompt.length > 0);
   const transcriptId = `video-transcript-${v.id}`;
   const meta: [string, string][] = [
-    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${talk ? "~" : ""}${v.durationS} s`],
+    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${talk || story ? "~" : ""}${v.durationS} s`],
     ["Size", file?.width && file.height ? `${file.width}×${file.height}` : "-"],
     ["File", fmtBytes(file?.sizeBytes ?? null)],
     ["FPS", file?.fps != null ? String(file.fps) : "-"],
@@ -62,14 +66,20 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
           ["Voice", talk.voiceLabel],
           ["Audio length", fmtMs(talk.audioDurationMs)],
         ] as [string, string][])
-      : ([
-          ["Camera", CAMERA_LABEL[v.camera]],
-          ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
-          ["End frame", !v.endFrame ? "None" : endFrameGone(v) ? "Deleted" : v.endFrame.kind === "generation_image" ? "Generated image" : "Photo"],
-        ] as [string, string][])),
+      : story
+        ? ([
+            ["Scenes", String(story.scenes.length)],
+            ["Voiceover", story.voiceLabel ?? "None"],
+          ] as [string, string][])
+        : ([
+            ["Camera", CAMERA_LABEL[v.camera]],
+            ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
+            ["End frame", !v.endFrame ? "None" : endFrameGone(v) ? "Deleted" : v.endFrame.kind === "generation_image" ? "Generated image" : "Photo"],
+          ] as [string, string][])),
     ["Aspect", ASPECT_LABEL[v.aspect]],
     ["Engine", v.engine ?? "-"],
     ...(talk ? ([["Voice engine", talk.ttsEngine ?? "-"]] as [string, string][]) : []),
+    ...(story?.voice ? ([["Voice engine", story.ttsEngine ?? "-"]] as [string, string][]) : []),
     ["Render time", fmtMs(v.timings.runMs)],
     ["Created", new Date(v.createdAt).toLocaleString()],
   ];
@@ -83,7 +93,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             width={file.width}
             height={file.height}
             label={label}
-            describedBy={talk ? transcriptId : undefined}
+            describedBy={hasScript ? transcriptId : undefined}
             onExpired={onExpired}
             className="mx-auto w-full max-w-3xl"
           />
@@ -117,15 +127,28 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
                 </Badge>
                 <Badge>{v.durationS} s</Badge>
               </>
+            ) : story ? (
+              <>
+                <Badge icon={Clapperboard} testId="video-kind-badge">
+                  Story
+                </Badge>
+                <Badge>
+                  {story.scenes.length} scenes · {v.durationS} s
+                </Badge>
+              </>
             ) : (
               <Badge testId="video-camera">
                 {v.durationS} s · {CAMERA_LABEL[v.camera]}
               </Badge>
             )}
           </div>
-          {talk ? (
+          {story && !hasScript ? (
+            <p className="text-sm text-muted" data-testid="video-story-no-voiceover">
+              No voiceover.
+            </p>
+          ) : hasScript ? (
             <div>
-              <h2 className="mb-1 text-label uppercase text-muted">Script</h2>
+              <h2 className="mb-1 text-label uppercase text-muted">{story ? "Voiceover" : "Script"}</h2>
               <p
                 id={transcriptId}
                 dir="auto"
@@ -143,6 +166,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
           {active && (
             <VideoProgress
               kind={v.kind}
+              sceneCount={story?.scenes.length}
               status={v.status}
               stage={v.stage}
               progress={v.progress}
@@ -168,6 +192,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
           )}
         </Card>
 
+        {story && <StoryScenesCard video={v} scenes={story.scenes} />}
         {v.endFrame && <EndFrameCard video={v} />}
 
         <Card>
@@ -192,6 +217,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
               Download
             </a>
           )}
+          {v.status === "succeeded" && file && <ShareButton kind="video" id={v.id} shareUrl={v.shareUrl} />}
           {src && (
             <LinkButton href={src} variant="secondary" size="sm" leadingIcon={ArrowLeft} testId="video-source">
               Source
@@ -215,6 +241,56 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
         </div>
       </aside>
     </div>
+  );
+}
+
+/** A story's scenes in order: thumbnail (linking to its generation), motion line and camera. */
+function StoryScenesCard({ video: v, scenes }: { video: Video; scenes: VideoStoryScene[] }) {
+  const current = v.status === "running" ? storySceneOf(v.progress, scenes.length) : null;
+  return (
+    <Card padding="sm" testId="video-story-scenes">
+      <h2 className="mb-3 text-label uppercase text-muted">Scenes</h2>
+      <ol className="space-y-3">
+        {scenes.map((sc, i) => {
+          const gone = !sc.imageId;
+          const frame = (
+            <ImageFrame
+              src={sc.thumbnailUrl}
+              alt={gone ? "" : `Scene ${i + 1}`}
+              state={gone || !sc.thumbnailUrl ? "empty" : "ready"}
+              aspect="square"
+              radius="md"
+              className="w-16 shrink-0"
+            />
+          );
+          return (
+            <li
+              key={i}
+              className={cn("flex items-center gap-3 rounded-xl", current === i + 1 && "ring-2 ring-accent")}
+              data-testid="video-story-scene"
+              data-state={gone ? "deleted" : "ready"}
+              aria-current={current === i + 1 ? "step" : undefined}
+            >
+              {sc.generationId ? (
+                <Link href={`/generations/${sc.generationId}`} className="rounded-xl focus-ring" aria-label={`Open scene ${i + 1}'s image`}>
+                  {frame}
+                </Link>
+              ) : (
+                frame
+              )}
+              <div className="min-w-0">
+                <p className="text-caption text-muted">
+                  Scene {i + 1} · {CAMERA_LABEL[sc.camera]}
+                </p>
+                <p className="text-sm text-fg wrap-anywhere" dir="auto">
+                  {gone ? "Image deleted" : sc.motion}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
   );
 }
 

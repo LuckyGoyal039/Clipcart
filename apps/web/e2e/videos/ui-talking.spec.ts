@@ -48,7 +48,7 @@ test("make a photo talk: queued with a voice step -> real worker -> plays with s
 
   const script = "Hello there! I am a talking photo. \u{1F600}";
   await page.getByTestId("talk-script").fill(script);
-  await expect(page.getByTestId("talk-count")).toHaveText(`${[...script].length} / 500`);
+  await expect(page.getByTestId("talk-count")).toHaveText(`${[...script].length} / 2500`);
   await page.getByTestId("voice-option-en_us_male").check();
   await page.getByTestId("talk-aspect-square").click();
   const id = await submit(page);
@@ -108,8 +108,8 @@ test("non-English scripts are refused in the form before anything is sent", asyn
   await page.getByTestId("talk-script").fill("Hello مرحبا");
   await expect(page.getByText("English only for now with this voice")).toBeVisible();
   await expect(page.getByTestId("talk-submit")).toBeDisabled();
-  // 499 emoji + "a" is 500 code points (allowed); one more emoji is 501 (blocked)
-  await page.getByTestId("talk-script").fill("\u{1F600}".repeat(499) + "a");
+  // 2499 emoji + "a" is 2500 code points (allowed); one more emoji is 2501 (blocked)
+  await page.getByTestId("talk-script").fill("\u{1F600}".repeat(2499) + "a");
   await expect(page.getByTestId("talk-submit")).toBeEnabled();
   await page.getByTestId("talk-script").press("End");
   await page.keyboard.type("\u{1F600}");

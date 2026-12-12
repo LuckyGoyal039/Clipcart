@@ -45,7 +45,7 @@ Cloud-first ([PR #33](https://github.com/LuckyGoyal039/Clipcart/pull/33), in rev
 ```mermaid
 flowchart LR
   B["Browser"] -->|"pages + /api/v1"| W["Next.js 16 on Vercel"]
-  B -->|"presigned PUT / GET"| S[("Neon Object Storage<br/>photos, images, videos")]
+  B -->|"presigned PUT / GET"| S[("Backblaze B2 (S3 API)<br/>photos, images, videos")]
   W -->|"1. insert row + job<br/>in one transaction"| Q[("Neon Postgres<br/>jobs table = the queue")]
   W -->|"2. POST wake<br/>bearer token"| K["Modal wake endpoint"]
   K -->|"spawn each pool<br/>that has work"| P
@@ -62,7 +62,7 @@ flowchart LR
   B -->|"poll status"| W
 ```
 
-1. The browser uploads photos straight to object storage with presigned URLs. The web app never proxies file bytes.
+1. The browser uploads photos straight to object storage with presigned URLs. The web app never proxies file bytes. Production storage is Backblaze B2 through the S3 API (Neon Object Storage was the original choice; it moved on 2026-12-11 after a quota error).
 2. A request (photo upload, generate, animate) inserts a row and a `jobs` row in one transaction.
 3. The web app then POSTs the Modal wake endpoint. In one query it counts the runnable jobs of each pool, and it spawns every pool that has work. A status poll re-wakes anything still queued after 60 s. A scheduled sweep (every 30 min in production, every 120 min in dev) is only the safety net.
 4. A pool claims the oldest due job with `FOR UPDATE SKIP LOCKED`, runs it, writes `stage` and `progress`, uploads the result and marks the job done. It keeps claiming until the queue is empty, then scales to zero.
@@ -91,7 +91,7 @@ The deeper walkthrough, with the job state machine, the video pipeline and the r
 - The same budget sums over the `usage_events` ledger are checked in three places. The web app refuses new work (429 `GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`, and the Generate button is disabled first). Wake and sweep do not spawn. Each pool re-checks before every claim. Waiting jobs fail with `BUDGET_EXHAUSTED`.
 - A video also needs $0.10 of headroom (`VIDEO_RESERVE_USD`). A LoRA training reserves its worst-case cost before it is queued.
 - A kill switch (`ops pause --env …`) fails waiting jobs with `SERVICE_PAUSED`, and the API answers 503 until `resume`.
-- Every pool runs at most 1 container, with no keep-warm and a short scale-down (60 s on the GPU, 30 s on the CPU pools). Real-model classes have no retries and strict timeouts (LTX 420 s, Ditto 300 s, Kokoro 120 s). On a deadline, a stop or Ctrl-C, the caller cancels the remote call, so the GPU stops billing.
+- Every pool runs at most 1 container, with no keep-warm and a short scale-down (60 s on the GPU, 30 s on the CPU pools). Real-model classes have no retries and strict timeouts (LTX 420 s, Ditto 900 s, Kokoro 300 s). On a deadline, a stop or Ctrl-C, the caller cancels the remote call, so the GPU stops billing.
 - A container refuses a Secret whose environment does not match its own, so a dev deploy can never use production credentials.
 - Per-user caps: 50 images and 10 videos a day, 3 queued or running generations, 2 queued or running videos, 5 characters.
 
@@ -178,13 +178,13 @@ CI (GitHub Actions) runs lint, typecheck, the Next.js build, the Storybook build
 | UI | Tailwind CSS 4, Radix UI, own design system, Storybook 10 with the a11y addon |
 | Auth | Better Auth (email + password, Google OAuth) |
 | Database | Neon Postgres, Drizzle ORM + drizzle-kit migrations, pgvector |
-| Files | Neon Object Storage (S3 API, AWS SDK v3, presigned URLs) |
+| Files | Backblaze B2 in production since 2026-12-11, through the S3 API (AWS SDK v3, presigned URLs); Neon Object Storage before that |
 | Queue | Postgres `jobs` table, `FOR UPDATE SKIP LOCKED`, wake-on-enqueue |
 | ML (Python 3.11, uv workspace) | diffusers 0.43, PyTorch, SDXL + InstantID, InsightFace (ArcFace), OpenCV SFace, CLIP, onnxruntime, peft (LoRA), psycopg 3, structlog |
 | Video | ffmpeg (libx264, zoompan); LTX-Video 0.9.8 2B distilled |
 | Speech + talking head | Kokoro-82M, Ditto; test-tone and Windows SAPI placeholders |
 | GPU | Modal: L4 (images, LTX-Video, Ditto), A10 (LoRA training), CPU pools for photo checks and ffmpeg |
-| Hosting | Vercel (web), Neon (Postgres + files), Modal (workers) |
+| Hosting | Vercel (web), Neon (Postgres), Backblaze B2 (files), Modal (workers) |
 | Tests + CI | pytest, Playwright, Vitest, Storybook play tests, node:test, GitHub Actions |
 
 ---

@@ -61,7 +61,7 @@ KOKORO_FILES = {
 }
 KOKORO_DIR = f"{MOUNT}/kokoro-v1.0"
 KOKORO_VOICES = {"en_us_female": "af_heart", "en_us_male": "am_michael"}  # V4 slots -> Kokoro voices
-SCRIPT_MAX = 500
+SCRIPT_MAX = 2500  # == clipcart_core.talking.api.SCRIPT_MAX
 
 DITTO_GIT = "https://github.com/antgroup/ditto-talkinghead"
 DITTO_COMMIT = "c3e47eee2e626500017a0556b470d6d4182f85e8"
@@ -84,6 +84,7 @@ DITTO_FILES = {  # the PyTorch backend only (no TensorRT), sha256 from the HF LF
 }
 DITTO_DIR = f"{MOUNT}/ditto-v0.4"
 DITTO_FPS = 25
+MAX_TALK_FRAMES = 4500  # 180 s of speech (clipcart_core.realtalk.ditto_modal.MAX_TALK_FRAMES)
 MAX_WAV_BYTES = 16 * 2**20
 
 # ---------------------------------------------------------------------------------------------- limits
@@ -92,7 +93,12 @@ LTX_TIMEOUT_S = 420
 STARTUP_TIMEOUT_S = 300
 SCALEDOWN_S = 60  # a few clips in a row reuse the loaded model; then the container stops
 LTX_SOFT_S = LTX_TIMEOUT_S - 45
-DITTO_TIMEOUT_S = 300
+# Ditto measured 15.6-17.1 s for 5.0-5.5 s clips on a warm L4 (about 3.2x the audio length). 180 s of speech is
+# then about 580 s plus the mux; 900 s leaves 1.5x headroom. Kokoro: 2.9-3.1 s for 5 s of audio, so 180 s is
+# about 110 s; 300 s leaves headroom for a slow CPU.
+DITTO_TIMEOUT_S = 900
+KOKORO_TIMEOUT_S = 300
+MUX_TIMEOUT_S = 300  # ffmpeg over up to 4500 frames
 MAX_IMAGE_BYTES = 8 * 2**20
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
 
@@ -148,6 +154,16 @@ def _note(token: str | None, stage: str, p: float) -> None:
         progress_store[token] = {"stage": stage, "p": round(float(p), 3), "t": time.time()}
     except Exception:  # noqa: BLE001 - progress is best effort
         pass
+
+
+def _tick(token: str | None, stage: str, lo: float, hi: float, expected_s: float, stop: Any,
+          every_s: float = 15.0) -> None:
+    """Until `stop` is set: a progress note every `every_s` that creeps from lo toward hi (never reaching it), so a
+    long blocking call (Ditto on 3 minutes of speech) keeps moving the bar and refreshing the job's heartbeat."""
+    t0 = time.monotonic()
+    while not stop.wait(every_s):
+        t = time.monotonic() - t0
+        _note(token, stage, lo + (hi - lo) * t / (t + max(1.0, expected_s)))
 
 
 def _fail(code: str, reason: str, **extra: Any) -> dict:
@@ -395,8 +411,8 @@ def fetch_kokoro(force: bool = False) -> dict:
     return {"status": "ready", "files": got}
 
 
-@app.cls(image=kokoro_image, cpu=2, memory=2048, timeout=120, startup_timeout=120, scaledown_window=30,
-         max_containers=1, retries=0, volumes={MOUNT: weights})
+@app.cls(image=kokoro_image, cpu=2, memory=2048, timeout=KOKORO_TIMEOUT_S, startup_timeout=120,
+         scaledown_window=30, max_containers=1, retries=0, volumes={MOUNT: weights})
 class KokoroTts:
     @modal.enter()
     def load(self) -> None:
@@ -521,6 +537,7 @@ class DittoTalker:
         import math
         import subprocess
         import tempfile
+        import threading
 
         t0 = time.perf_counter()
         cold, self.cold = self.cold, False
@@ -553,8 +570,8 @@ class DittoTalker:
             except Exception:  # noqa: BLE001
                 return _fail("VALIDATION_FAILED", "bad_wav", timings=timings)
             frames = math.ceil(len(audio) / 16000 * DITTO_FPS)
-            if not 2 <= frames <= 1500:
-                return _fail("SCRIPT_TOO_LONG" if frames > 1500 else "NO_SPEECH", "bad_audio_length")
+            if not 2 <= frames <= MAX_TALK_FRAMES:
+                return _fail("SCRIPT_TOO_LONG" if frames > MAX_TALK_FRAMES else "NO_SPEECH", "bad_audio_length")
             try:
                 self.sdk.setup(str(src), str(raw))
             except Exception as exc:  # noqa: BLE001 - registration = face detection + landmarks on the source
@@ -566,7 +583,14 @@ class DittoTalker:
                 feat = self.sdk.wav2feat.wav2feat(audio)
                 self.sdk.audio2motion_queue.put(feat)
                 _note(progress_token, "rendering", 0.2)
-                self.sdk.close()
+                done = threading.Event()
+                ticker = threading.Thread(target=_tick, daemon=True,
+                                          args=(progress_token, "rendering", 0.2, 0.89, frames / 8, done))
+                ticker.start()
+                try:
+                    self.sdk.close()  # blocks until every frame is written (about 8 frames/s on an L4)
+                finally:
+                    done.set()
                 timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
                 timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
             except torch.cuda.OutOfMemoryError:
@@ -582,12 +606,13 @@ class DittoTalker:
                     "-i", str(wav_path), "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p", "-r", str(DITTO_FPS),
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-level:v", "4.0",
+                    "-maxrate", "1800k", "-bufsize", "3600k",  # 180 s stays well under MAX_VIDEO_BYTES (50 MiB)
                     "-pix_fmt", "yuv420p", "-g", str(2 * DITTO_FPS),
                     "-af", f"aresample=48000,aformat=channel_layouts=mono,apad=whole_dur={dur}",
                     "-c:a", "aac", "-b:a", "96k", "-ar", "48000", "-ac", "1", "-t", dur,
                     "-movflags", "+faststart", "-map_metadata", "-1", str(out)]
             t_enc = time.perf_counter()
-            r = subprocess.run(argv, capture_output=True, timeout=120, check=False)
+            r = subprocess.run(argv, capture_output=True, timeout=MUX_TIMEOUT_S, check=False)
             raw_path.unlink(missing_ok=True)
             if r.returncode != 0 or not out.is_file():
                 return _fail("INTERNAL", "mux_failed", timings=timings)

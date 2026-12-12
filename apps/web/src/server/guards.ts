@@ -1,10 +1,12 @@
 /** App-level cost guards (design §8). The kill switch and the global daily budget come from env. */
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
-import { generations, videos } from "@/db/schema";
+import { and, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { faceCompares, generations, jobs, videos } from "@/db/schema";
 import type { db } from "@/server/db";
 
-export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user
-export const MAX_ACTIVE_IMAGES = 8; // sum(numImages) over queued + running per user
+export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user (outside photoshoot packs)
+export const MAX_ACTIVE_IMAGES = 8; // sum(numImages) over queued + running per user (outside photoshoot packs)
+/** Photoshoot packs (POST /packs) queued or running per user. A pack's 5 generations have this slot instead of the two above. */
+export const MAX_ACTIVE_PACKS = 1;
 export const MAX_CHARACTERS_PER_USER = 5; // design §8; POST /characters answers 429 CHARACTER_LIMIT past it
 /**
  * Images per UTC day, the same for every signed-in user: sum(numImages) of today's queued, running
@@ -15,7 +17,7 @@ export const DAILY_IMAGE_LIMIT_PER_USER = 50;
 /** db itself or a transaction handle. */
 type Exec = Pick<typeof db, "select">;
 
-/** Queued + running generations of a user, and the images they will make. */
+/** Queued + running generations of a user, and the images they will make. A pack's generations are not counted (activePacks). */
 export async function activeLoad(exec: Exec, userId: string): Promise<{ generations: number; images: number }> {
   const [row] = await exec
     .select({
@@ -23,8 +25,17 @@ export async function activeLoad(exec: Exec, userId: string): Promise<{ generati
       images: sql<number>`coalesce(sum(${generations.numImages}), 0)::int`,
     })
     .from(generations)
-    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"])));
+    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"]), isNull(generations.packId)));
   return { generations: row?.generations ?? 0, images: row?.images ?? 0 };
+}
+
+/** Photoshoot packs of a user with at least one generation still queued or running. */
+export async function activePacks(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(distinct ${generations.packId})::int` })
+    .from(generations)
+    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"]), isNotNull(generations.packId)));
+  return row?.n ?? 0;
 }
 
 /**
@@ -79,3 +90,45 @@ export async function videosUsedToday(exec: Exec, userId: string): Promise<numbe
     );
   return row?.n ?? 0;
 }
+
+// ---------------------------------------------------------------- Face match game
+export const MAX_ACTIVE_FACE_COMPARES = 1; // waiting + running per user
+/** Face compares per UTC day per user: every one started today that did not fail. */
+export const DAILY_FACE_COMPARE_LIMIT_PER_USER = 20;
+
+/** Waiting + running face compares of a user, read from their jobs (the job has the compare's id). */
+export async function activeFaceCompares(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(*)::int` })
+    .from(faceCompares)
+    .innerJoin(jobs, eq(jobs.id, faceCompares.id))
+    .where(and(eq(faceCompares.userId, userId), inArray(jobs.status, ["waiting", "running"])));
+  return row?.n ?? 0;
+}
+
+/** Face compares started today (UTC) that did not fail: the same day start as imagesUsedToday. */
+export async function faceComparesToday(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(*)::int` })
+    .from(faceCompares)
+    .where(
+      and(
+        eq(faceCompares.userId, userId),
+        inArray(faceCompares.status, ["waiting", "running", "done"]),
+        gte(faceCompares.createdAt, sql`date_trunc('day', now() at time zone 'utc') at time zone 'utc'`),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+// ---------------------------------------------------------------- guests ("Try it free", server/guests.ts)
+/** Images one guest can make in total (numImages is forced to 1); a 2nd generation is 403 SIGN_UP_REQUIRED. */
+export const GUEST_IMAGES_PER_GUEST = 1;
+/** Guest images per client IP per UTC day (a keyed hash of the IP is stored on the generation, never the IP). */
+export const GUEST_IMAGES_PER_IP_PER_DAY = 1;
+/** Guest images per UTC day across the whole site; past it every guest is asked to sign up. */
+export const GUEST_IMAGES_PER_DAY = 30;
+/** Characters a guest can have: the hidden "One photo" one. */
+export const MAX_GUEST_CHARACTERS = 1;
+/** Photos a guest character can hold (One photo uploads exactly one). */
+export const MAX_GUEST_PHOTOS = 1;

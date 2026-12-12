@@ -7,6 +7,8 @@ placeholder (kenburns, needs_gpu=False) `--types generate_video` never touches C
 `generate_talking` (V4) speaks a script with the TTS engine (CLIPCART_TTS_ENGINE, default tones) and renders it
 with the talking engine (CLIPCART_TALKING_ENGINE, default audiopulse); with those CPU placeholders a talking-only
 worker never touches CUDA or the GPU lock either.
+`face_compare` (the Face match game) scores two uploaded photos against each other with the face models on the CPU
+(clipcart_local.face_compare); on Modal the analyze pool runs it. `--types face_compare` loads only the face models.
 
 Loads the models ONCE at startup, then loops: claim one job (FOR UPDATE SKIP LOCKED), run it,
 upload the WebP + 256 px thumbnail, record the result; poll every 2 s when the queue is empty.
@@ -33,7 +35,7 @@ from clipcart_core.job import run_job
 from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
-from clipcart_local import analyze, policy, talking_job, video_job
+from clipcart_local import analyze, face_compare, policy, story_job, talking_job, video_job
 from clipcart_local.db import JOB_TYPES, LostLock
 from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
@@ -52,6 +54,10 @@ EXIT_INTERRUPTED = 41
 DEFAULT_OFFLOAD = "group"
 DEFAULT_DEADLINE_S = 900.0
 DEFAULT_VIDEO_DEADLINE_S = 600.0
+# A talking video: up to 180 s of speech, then the clip (Kokoro about 110 s + Ditto about 580 s on Modal, plus cold
+# starts). The cloud media pool's MEDIA_CLIP_JOB_S (1200) is this plus source, probe, poster and upload. A story's
+# deadline grows with its scenes (clipcart_local.story_policy.story_deadline_s; MEDIA_JOB_MAX_S covers the longest).
+DEFAULT_TALKING_DEADLINE_S = 1080.0
 STALE_AFTER = timedelta(minutes=10)
 
 log = get_logger(component="clipcart-local-worker")
@@ -74,6 +80,7 @@ class Runtime:
     loras: LoraStore = field(default_factory=NoLoraStore)  # LoRA files: none on the laptop, the Volume on Modal
     video_engine: Any = None  # clipcart_core.video engine (generate_video), checked and loaded at startup
     video_deadline_s: float = DEFAULT_VIDEO_DEADLINE_S
+    talking_deadline_s: float = DEFAULT_TALKING_DEADLINE_S  # generate_talking jobs (voice + clip)
     video_repo: Callable[[Any], Any] | None = None  # tests: Runtime -> VideoRepo-like; default VideoRepo(repo.conn)
     alive: Callable[[], None] | None = None  # called after each progress write (Heartbeat.touch)
     tts_engine: Any = None  # clipcart_core.talking TTS engine (generate_talking), checked at startup
@@ -138,19 +145,22 @@ def process_job(rt: Runtime, job: dict[str, Any]) -> JobResult:
     progress.update("starting_gpu")
     jlog.info("job_claimed")
 
-    photo = rt.repo.reference_photo(gen["character_id"])
-    if photo is None:
+    # A generation with no character (plain text-to-image) has no reference photo: no face to copy or score.
+    reference: bytes | None = None
+    photo = rt.repo.reference_photo(gen["character_id"]) if gen.get("character_id") is not None else None
+    if photo is None and str(gen.get("face_method") or "") in policy.REFERENCE_METHODS:
         return _fail(rt, job, gen["id"], policy.missing_reference_failure(), jlog)
-    try:
-        reference = rt.storage.get(photo["storage_key"])
-    except StorageError as exc:
-        jlog.warning("reference_download_failed", error=str(exc))
-        return _fail(rt, job, gen["id"], policy.storage_failure("reference_download_failed"), jlog)
+    if photo is not None:
+        try:
+            reference = rt.storage.get(photo["storage_key"])
+        except StorageError as exc:
+            jlog.warning("reference_download_failed", error=str(exc))
+            return _fail(rt, job, gen["id"], policy.storage_failure("reference_download_failed"), jlog)
 
     return _generate_images(rt, job, gen, reference, progress, jlog)
 
 
-def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], reference: bytes,
+def _generate_images(rt: Runtime, job: dict[str, Any], gen: dict[str, Any], reference: bytes | None,
                      progress: ProgressWriter, jlog: Any) -> JobResult:
     """Make the generation's missing images, one run_job call each (seed + position), in order.
 
@@ -358,12 +368,17 @@ HANDLERS: dict[str, Callable[[Runtime, dict[str, Any]], JobResult]] = {
     "analyze_photos": analyze.process_analyze,
     "generate_video": video_job.process_video,
     "generate_talking": talking_job.process_talking,
+    # Story mode: run by the cloud media pool only (it passes its own types); the laptop's --types never offers it.
+    "generate_story": story_job.process_story,
+    "face_compare": face_compare.process_face_compare,
 }
 
 # Job types whose subject row is not a generation register their crash handler here (fail_job).
 FAILERS: dict[str, Callable[[Runtime, dict[str, Any], Failure, Any], JobResult]] = {
     "generate_video": video_job.fail,
     "generate_talking": video_job.fail,  # kind-agnostic: fails or retries the job AND its videos row
+    "generate_story": video_job.fail,
+    "face_compare": face_compare.fail,  # fails or retries the job AND its face_compares row
 }
 
 
@@ -950,7 +965,7 @@ def _serve(args: Any, settings: Any, stop: StopFlag, hb: Heartbeat, stop_file: A
     try:
         if "generate" in types:
             engine, faces, load_ms = load_models(args.offload)
-        elif "analyze_photos" in types:
+        elif "analyze_photos" in types or "face_compare" in types:
             engine, faces, load_ms = load_face_models()
         else:
             engine, faces, load_ms = None, None, 0

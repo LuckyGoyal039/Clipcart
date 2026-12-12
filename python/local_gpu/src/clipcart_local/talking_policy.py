@@ -20,7 +20,7 @@ TALKING_STAGE_START: Final[dict[str, int]] = {
     "done": 100,
 }
 _SPANS: Final[dict[str, int]] = {"speaking": 10, "rendering": 74}
-MAX_DURATION_S: Final[int] = 60  # == the talking branch of the videos duration_s CHECK
+MAX_DURATION_S: Final[int] = 180  # == the talking branch of the videos duration_s CHECK
 
 
 def talking_progress(stage: str, stage_progress: int = 0) -> int:
@@ -32,5 +32,5 @@ def talking_progress(stage: str, stage_progress: int = 0) -> int:
 
 
 def duration_s(audio_ms: int) -> int:
-    """videos.duration_s of a finished talking video: the audio length rounded up, 1..60."""
+    """videos.duration_s of a finished talking video: the audio length rounded up, 1..180."""
     return max(1, min(MAX_DURATION_S, math.ceil(int(audio_ms) / 1000)))

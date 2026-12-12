@@ -8,11 +8,13 @@ import { log } from "./log";
 import {
   ANALYZE_OVERDUE_PRECHECK_SQL,
   EXPIRE_OVERDUE_ANALYZE_SQL,
+  EXPIRE_OVERDUE_FACE_COMPARES_SQL,
   EXPIRE_OVERDUE_SQL,
   EXPIRE_OVERDUE_VIDEOS_SQL,
   OVERDUE_PRECHECK_SQL,
   VIDEO_OVERDUE_PRECHECK_SQL,
   expireAnalyzeParams,
+  expireFaceCompareParams,
   expireParams,
   expireVideoParams,
 } from "./overdue-sql";
@@ -63,6 +65,19 @@ export async function expireOverdueAnalysis(characterId: string, requestId?: str
     return rows.length;
   } catch (e) {
     log.warn("overdue_photo_check_expiry_failed", { requestId, characterId, err: String(e) });
+    return 0;
+  }
+}
+
+/** A face compare whose job waited 30 minutes for a worker fails (TIMEOUT). Runs on face compare reads and creates. */
+export async function expireOverdueFaceCompares(userId: string, requestId?: string): Promise<number> {
+  try {
+    const client = (getDb() as unknown as { $client: Client }).$client;
+    const rows = await client.unsafe(EXPIRE_OVERDUE_FACE_COMPARES_SQL, expireFaceCompareParams(userId));
+    if (rows.length) log.info("overdue_face_compares_expired", { requestId, userId, compares: rows.length });
+    return rows.length;
+  } catch (e) {
+    log.warn("overdue_face_compare_expiry_failed", { requestId, userId, err: String(e) });
     return 0;
   }
 }

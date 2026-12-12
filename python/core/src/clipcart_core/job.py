@@ -26,7 +26,7 @@ from clipcart_core.log import get_logger, prompt_fingerprint
 from clipcart_core.lora.spec import LoraSpec, apply_trigger, is_lora_method, validate_lora_request
 from clipcart_core.pricing import cost_usd
 from clipcart_core.request import GenerationRequest, resolve_seed, validate_request
-from clipcart_core.scoring import score_image
+from clipcart_core.scoring import ScoreResult, primary_face, score_image
 from clipcart_core.timing import Deadline, SoftDeadline, StageTimer
 
 MIN_REF_DET_SCORE: Final[float] = 0.5
@@ -144,7 +144,7 @@ def _outcome(
 
 def run_job(
     raw_camel: Mapping[str, Any],
-    reference: bytes,
+    reference: bytes | None,
     *,
     engine: Engine,
     faces: FaceAnalyzer,
@@ -169,6 +169,10 @@ def run_job(
     base method (prompt_only / instantid), the engine gets the prompt with the trigger word and the spec, and
     the result keeps the user's prompt and faceMethod plus loraId and triggerWord. Without a spec a LoRA method
     fails validation exactly as today ("Available now: ...").
+
+    `reference` None: a generation with no character (plain text-to-image). Only a method that runs as
+    prompt_only can do that (else VALIDATION_FAILED/invalid_reference); the output face is still detected
+    (faceDetected) but there is nothing to score it against (scores.arcface and referenceFace are null).
     """
     log = get_logger(requestId=request_id)
     started = time.perf_counter()
@@ -196,9 +200,14 @@ def run_job(
         log.info("job_started", stage="validate", **prompt_fingerprint(req.prompt), seed=seed)
 
         stage = "referenceFace"
+        prepared: PreparedReference | None = None
         with timer.stage("referenceFace"):
-            prepared = prepare_reference(reference, faces)
-        warns: list[str] = list(prepared.warnings)
+            if reference is not None:
+                prepared = prepare_reference(reference, faces)
+            elif req.face_method != "prompt_only":  # the base method (instantid for lora_instantid)
+                raise JobError(ErrorCode.VALIDATION_FAILED, "invalid_reference",
+                               "This face method needs a reference photo of a character.", stage="referenceFace")
+        warns: list[str] = list(prepared.warnings) if prepared is not None else []
         warns.extend(w for w in engine.prompt_warnings(req) if w not in warns)
 
         stage = "generate"
@@ -210,13 +219,16 @@ def run_job(
 
         with timer.stage("generate"):
             deadline.check()
-            kps_canvas = map_kps_to_canvas(prepared.face.kps, prepared.image.size, (width, height))  # C4
+            # C4. No reference (prompt_only only): no identity inputs at all.
+            kps_canvas = (map_kps_to_canvas(prepared.face.kps, prepared.image.size, (width, height))
+                          if prepared is not None else None)
+            cond = prepared.cond_emb_raw if prepared is not None else None
             if use_lora:
                 assert lora is not None
                 ereq = req.model_copy(update={"prompt": apply_trigger(req.prompt, lora.trigger_word)})
-                img01 = engine.generate(ereq, seed, prepared.cond_emb_raw, kps_canvas, deadline, on_step, lora=lora)
+                img01 = engine.generate(ereq, seed, cond, kps_canvas, deadline, on_step, lora=lora)
             else:
-                img01 = engine.generate(req, seed, prepared.cond_emb_raw, kps_canvas, deadline, on_step)
+                img01 = engine.generate(req, seed, cond, kps_canvas, deadline, on_step)
 
         stage = "encode"
         with timer.stage("encode"):
@@ -233,7 +245,8 @@ def run_job(
 
         stage = "score"
         with timer.stage("score"):
-            score = score_image(decoded, [prepared.score_emb_norm], faces, detected=out_faces)
+            score = (score_image(decoded, [prepared.score_emb_norm], faces, detected=out_faces)
+                     if prepared is not None else _unscored(out_faces))
         if score.face_count > 1:
             warns.append("multiple_faces_in_output")
 
@@ -250,7 +263,7 @@ def run_job(
             "settings": req.settings.model_dump(by_alias=True, mode="json"),
             "faceDetected": score.face_detected,
             "scores": {"arcface": score.arcface},
-            "referenceFace": prepared.face_info(),
+            "referenceFace": prepared.face_info() if prepared is not None else None,
             "outputFace": score.face_info(),
             "image": {
                 "width": int(decoded.shape[1]),
@@ -286,6 +299,15 @@ def run_job(
             exceptionType=type(exc).__name__,
         )
         return _outcome("failed", request_id, result=None, error=err, image=None, timings=t)
+
+
+def _unscored(found: list[Face]) -> ScoreResult:
+    """The output face without a reference to compare it with: found or not, but never an arcface score."""
+    face = primary_face(found)
+    if face is None:
+        return ScoreResult(face_detected=False, arcface=None, face_count=0, det_score=None, bbox=None)
+    return ScoreResult(face_detected=True, arcface=None, face_count=len(found),
+                       det_score=round(float(face.det_score), 6), bbox=bbox_to_list(face.bbox))
 
 
 def _check_image_index(image_index: Any, req: GenerationRequest) -> None:

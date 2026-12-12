@@ -3,6 +3,7 @@ import { characters, generationImages, generations, jobs } from "@/db/schema";
 import { IDENTITY_THRESHOLD, type Generation, type GenerationStage } from "@/lib/api-types";
 import { db } from "./db";
 import { notFound } from "./http";
+import { shareUrlOf } from "./share-url";
 import { presignGet } from "./storage";
 
 type GenRow = typeof generations.$inferSelect;
@@ -68,7 +69,7 @@ export async function serializeGenerations(
       .where(
         inArray(
           characters.id,
-          [...new Set(rows.map((r) => r.characterId))],
+          [...new Set(rows.flatMap((r) => (r.characterId ? [r.characterId] : [])))],
         ),
       ),
   ]);
@@ -82,7 +83,7 @@ export async function serializeGenerations(
       return {
         id: g.id,
         characterId: g.characterId,
-        characterName: nameById.get(g.characterId),
+        characterName: g.characterId ? nameById.get(g.characterId) : undefined,
         loraId: g.loraId,
         baseModel: "sdxl",
         faceMethod: g.faceMethod,
@@ -95,6 +96,7 @@ export async function serializeGenerations(
         stage,
         progress: g.progress,
         queuePosition: opts.withQueuePosition ? await queuePosition(g) : null,
+        pack: g.packId ? { id: g.packId, name: g.packName ?? "Pack" } : null,
         images,
         timings: {
           queueMs: g.queueMs ?? (g.startedAt ? g.startedAt.getTime() - g.createdAt.getTime() : null),
@@ -116,6 +118,7 @@ export async function serializeGenerations(
         createdAt: g.createdAt.toISOString(),
         startedAt: g.startedAt?.toISOString() ?? null,
         completedAt: g.completedAt?.toISOString() ?? null,
+        shareUrl: shareUrlOf(g.shareToken),
       } satisfies Generation;
     }),
   );

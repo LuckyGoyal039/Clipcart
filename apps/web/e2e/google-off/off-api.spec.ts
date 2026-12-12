@@ -375,11 +375,11 @@ test.describe("pages with Google off: no button, mapped text only, no link-after
 
   test("signed-in pages have no sidebar/mobile link to /connect-google", async ({ playwright }) => {
     const u = await signUp(playwright, "shell");
-    for (const p of ["/create", "/gallery"]) {
+    for (const p of ["/create", "/gallery", "/profile"]) {
       const res = await u.ctx.get(p);
       expect(res.status(), p).toBe(200);
       const html = await res.text();
-      expect(html, p).not.toContain('data-testid="nav-connect-google"');
+      expect(html, p).not.toContain('data-testid="profile-connect-google"');
       expect(html, p).not.toContain('href="/connect-google"');
       expect(html, p).not.toContain('aria-label="Google sign-in"');
     }

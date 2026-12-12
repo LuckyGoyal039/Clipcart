@@ -6,6 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { deleteTestUsers } from "../support/cleanup";
 import { seedGeneration } from "../support/seed";
+import { toggleThemeFromMenu } from "../support/shell";
 import { PAGE_LOAD, YESTERDAY, card, css, newUser, openCharacter, themedContext } from "./ui-support";
 
 test.describe.configure({ mode: "default" });
@@ -103,15 +104,16 @@ test("switching theme mid-flow keeps the selections and recolours the chips", as
   const ctx = await themedContext(browser, baseURL!, U.state, "light");
   const page = await ctx.newPage();
   await openCharacter(page, charId, "light");
+  await page.getByTestId("advanced-toggle").click();
   await page.getByTestId("method-prompt_only").click();
-  await page.getByTestId("num-images-3").click();
+  await page.getByTestId("num-images-4").click();
   const chip = page.getByTestId("num-images-2");
   const before = await css(chip, "color");
-  await page.getByTestId("theme-toggle").click();
+  await toggleThemeFromMenu(page);
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   await expect(page.getByTestId("method-prompt_only")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("num-images-3")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("generate-button")).toContainText("Generate 3");
+  await expect(page.getByTestId("num-images-4")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("generate-button")).toContainText("Generate 4");
   await expect.poll(() => css(chip, "color")).not.toBe(before);
   await ctx.close();
 });
@@ -121,9 +123,12 @@ test("phone width (390px): both pickers are usable and the page does not scroll 
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 390, height: 844 });
   await openCharacter(page, charId, "dark");
-  for (const id of ["method-instantid", "method-prompt_only", "num-images-1", "num-images-2", "num-images-3", "num-images-4"]) {
+  for (const id of ["num-images-1", "num-images-2", "num-images-4"]) {
     await expect(page.getByTestId(id)).toBeInViewport();
   }
+  await expect(page.getByLabel("Layout", { exact: true })).toBeInViewport();
+  await page.getByTestId("advanced-toggle").click();
+  for (const id of ["method-auto", "method-instantid", "method-prompt_only"]) await expect(page.getByTestId(id)).toBeVisible();
   await page.getByTestId("method-prompt_only").click();
   await page.getByTestId("num-images-4").click();
   await expect(page.getByTestId("generate-button")).toContainText("Generate 4");
@@ -145,6 +150,7 @@ test("card → detail → browser back returns to the feed with the grid intact"
   await page.goBack();
   await page.waitForURL(`**/characters/${charId}`);
   await expect(card(page, g.grid4.id).getByTestId("result-image")).toHaveCount(4, { timeout: PAGE_LOAD });
+  await card(page, g.grid4.id).getByTestId("details-toggle").click();
   await expect(card(page, g.grid4.id).getByTestId("best-match")).toContainText("0.62");
   await page.goForward();
   await expect(page.getByTestId("detail-thumb")).toHaveCount(4, { timeout: PAGE_LOAD });

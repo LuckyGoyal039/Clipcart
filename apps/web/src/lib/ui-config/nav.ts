@@ -1,4 +1,4 @@
-import { Images, Sparkles, Trophy, UserRound, Users, type LucideIcon } from "lucide-react";
+import { CircleHelp, House, Images, Sparkles, Trophy, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   id: string;
@@ -12,11 +12,21 @@ export type NavItem = {
 
 export type NavConfig = { primary: NavItem[]; secondary?: NavItem[] };
 
-/** The signed-in app navigation (same items as app-shell.tsx today). AppShell renders it. */
+/** Where people land after signing in (the auth form, the (auth) layout and Google sign-in all use it). */
+export const HOME_HREF = "/home";
+/** The signed-in person's own page (name, photo, Google sign-in, delete account). Opened from the avatar menu. */
+export const PROFILE_HREF = "/profile";
+
+/**
+ * The signed-in app navigation. AppShell renders it: the four places people work in, then "How it works".
+ * Account lives in the avatar menu (Profile); the public leaderboard is linked from the landing page.
+ */
 export const APP_NAV: NavConfig = {
   primary: [
-    { id: "characters", label: "Characters", href: "/characters", icon: Users },
-    { id: "create", label: "Create", href: "/create", icon: Sparkles },
+    { id: "home", label: "Home", href: HOME_HREF, icon: House, testId: "nav-home" },
+    // The ad maker (/ad) is a kind of creating.
+    { id: "create", label: "Create", href: "/create", icon: Sparkles, match: (p) => isUnder(p, "/ad"), testId: "nav-create" },
+    { id: "characters", label: "Characters", href: "/characters", icon: Users, testId: "nav-characters" },
     {
       id: "gallery",
       label: "Gallery",
@@ -24,11 +34,10 @@ export const APP_NAV: NavConfig = {
       icon: Images,
       // A generation's detail page and the video pages belong to the gallery.
       match: (p) => isUnder(p, "/generations") || isUnder(p, "/videos"),
+      testId: "nav-gallery",
     },
-    { id: "account", label: "Account", href: "/account", icon: UserRound },
   ],
-  // Public pages that signed-in people also use.
-  secondary: [{ id: "leaderboard", label: "Leaderboard", href: "/leaderboard", icon: Trophy, testId: "nav-leaderboard" }],
+  secondary: [{ id: "how-it-works", label: "How it works", href: "/how-it-works", icon: CircleHelp, testId: "nav-how-it-works" }],
 };
 
 /** Links in the public header (landing page, leaderboard); no login needed. */

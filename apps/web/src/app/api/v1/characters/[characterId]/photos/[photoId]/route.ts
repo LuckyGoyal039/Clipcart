@@ -43,4 +43,4 @@ export const DELETE = authed(async ({ user, params, requestId }) => {
     }
   }
   return noContent();
-});
+}, { guests: true });

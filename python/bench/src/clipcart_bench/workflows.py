@@ -46,7 +46,7 @@ RECIPES: Final[tuple[str, ...]] = ("siblings", "sheet")
 DEFAULT_RECIPE: Final[str] = "siblings"
 CAL_SCALE: Final[float] = sj.PILOT_SCALE
 # A seed face that is not one clear face cannot condition 4 siblings of one person: skip their renders.
-SEED_FACE_FATAL: Final[frozenset[str]] = frozenset({"unreadable", "no_face", "multiple_faces"})
+SEED_FACE_FATAL: Final[frozenset[str]] = frozenset({"unreadable", "too_small", "no_face", "multiple_faces"})
 
 
 class PoolMismatch(ValueError):

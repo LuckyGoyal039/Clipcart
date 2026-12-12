@@ -105,12 +105,12 @@ const SCRIPT_CASES: [string, unknown, number][] = [
   ["Latin accents", "Café crème brûlée, señor Łukasz", 202],
   ["NFD accents", "Cafe\u0301", 202],
   ["Vietnamese (Latin ext additional)", "Tiếng Việt", 202],
-  ["500 a", "a".repeat(500), 202],
-  ["501 a", "a".repeat(501), 422],
-  ["499 emoji + a", "\u{1F600}".repeat(499) + "a", 202],
-  ["500 emoji + a", "\u{1F600}".repeat(500) + "a", 422],
-  ["9 x250 (500 cp)", "9 ".repeat(250), 202],
-  ["9 x251 (502 cp)", "9 ".repeat(251), 422],
+  ["2500 a", "a".repeat(2500), 202],
+  ["2501 a", "a".repeat(2501), 422],
+  ["2499 emoji + a", "\u{1F600}".repeat(2499) + "a", 202],
+  ["2500 emoji + a", "\u{1F600}".repeat(2500) + "a", 422],
+  ["9 x1250 (2500 cp)", "9 ".repeat(1250), 202],
+  ["9 x1251 (2502 cp)", "9 ".repeat(1251), 422],
   ["SAPI silence", '<silence msec="3600000"/>hi', 202],
   ["SAPI volume", '<volume level="0">Hello there</volume>', 202],
   ["SSML audio", '<speak><audio src="http://127.0.0.1/x"/><break time="60s"/></speak> hi', 202],
@@ -340,7 +340,7 @@ test("a talking job's waiting state is not cancellable once the worker holds its
   await cancel(u, id);
 });
 
-test("DB CHECKs from 0008 hold (rolled back)", async ({ playwright, baseURL }) => {
+test("DB CHECKs from 0008 and 0012 hold (rolled back)", async ({ playwright, baseURL }) => {
   const sql = vdb();
   const hu = await newHv4User(playwright, baseURL!, "checks");
   const user = { id: hu.userId };
@@ -357,14 +357,19 @@ test("DB CHECKs from 0008 hold (rolled back)", async ({ playwright, baseURL }) =
     }
     return "committed?";
   };
-  expect(await tryInsert({ kind: "talking", voice: "en_us_female", duration_s: 60 })).toBe("ROLLBACK_OK");
-  expect(await tryInsert({ kind: "talking", voice: "en_us_female", duration_s: 61 })).toMatch(/duration_s/);
+  expect(await tryInsert({ kind: "talking", voice: "en_us_female", duration_s: 180 })).toBe("ROLLBACK_OK");
+  expect(await tryInsert({ kind: "talking", voice: "en_us_female", duration_s: 181 })).toMatch(/duration_s/);
+  expect(await tryInsert({ kind: "talking", voice: "en_us_female", prompt: "a".repeat(2500) })).toBe("ROLLBACK_OK");
+  expect(await tryInsert({ kind: "talking", voice: "en_us_female", prompt: "a".repeat(2501) })).toMatch(/prompt/);
+  expect(await tryInsert({ kind: "animate", prompt: "a".repeat(500) })).toBe("ROLLBACK_OK");
+  expect(await tryInsert({ kind: "animate", prompt: "a".repeat(501) })).toMatch(/prompt/);
   expect(await tryInsert({ kind: "animate", duration_s: 11 })).toMatch(/duration_s/);
   expect(await tryInsert({ kind: "talking", voice: null })).toMatch(/kind_fields/);
   expect(await tryInsert({ kind: "animate", voice: "en_us_female" })).toMatch(/kind_fields/);
   expect(await tryInsert({ kind: "talking", voice: "EN_US" })).toMatch(/voice/);
   expect(await tryInsert({ kind: "talking", voice: "a".repeat(41) })).toMatch(/voice/);
-  expect(await tryInsert({ kind: "talking", voice: "en_us_female", audio_duration_ms: 60001 })).toMatch(/audio_duration/);
+  expect(await tryInsert({ kind: "talking", voice: "en_us_female", audio_duration_ms: 180000 })).toBe("ROLLBACK_OK");
+  expect(await tryInsert({ kind: "talking", voice: "en_us_female", audio_duration_ms: 180001 })).toMatch(/audio_duration/);
   expect(await tryInsert({ kind: "talking", voice: "en_us_female", audio_duration_ms: 0 })).toMatch(/audio_duration/);
   expect(await tryInsert({ kind: "speaking", voice: "en_us_female" })).toMatch(/check constraint/);
   try {

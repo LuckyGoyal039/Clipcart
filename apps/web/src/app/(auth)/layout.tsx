@@ -6,11 +6,14 @@ import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { ScoreBadge } from "@/components/ds/score/score";
 import { ThemeToggle } from "@/components/ds/theme-toggle/theme-toggle";
 import { Logo } from "@/components/logo";
+import { HOME_HREF } from "@/lib/ui-config/nav";
 import { getSession } from "@/server/auth";
 
 /** Sign-in / sign-up frame: the form on the right, a quiet product panel on the left from lg. */
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {
-  if (await getSession()) redirect("/create");
+  // A guest ("Try it free") may sign up or in: that keeps their image (server/guests.ts).
+  const session = await getSession();
+  if (session && !session.user.isAnonymous) redirect(HOME_HREF);
   return (
     <div className="grid min-h-dvh bg-bg lg:grid-cols-2">
       <aside className="relative hidden overflow-hidden border-r border-line bg-bg-elev lg:flex lg:flex-col lg:justify-between lg:p-12">

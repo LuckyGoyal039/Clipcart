@@ -45,11 +45,12 @@ def test_a_file_path_is_spoken_not_opened(tmp_path, engine):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_three_hundred_separate_digits_are_too_long(tmp_path, engine):
-    # Measured with SAPI (Zira): "9 " x 150 = 43 s, "9 " x 300 = 86 s. A run of 300 digits with no spaces is
-    # read in groups and takes only 22 s, so it is NOT a too-long case.
+def test_a_thousand_separate_digits_are_too_long(tmp_path, engine):
+    # Measured with SAPI (Zira): "9 " x 150 = 43 s, "9 " x 300 = 86 s, so "9 " x 1000 (1999 chars, under the
+    # 2500 cap) is about 4.8 min, past the 3-minute limit. A run of digits with no spaces is read in groups
+    # and is much shorter, so it is NOT a too-long case.
     with pytest.raises(ScriptTooLong):
-        check_wav(_speak(engine, " ".join(["9"] * 300), tmp_path))
+        check_wav(_speak(engine, " ".join(["9"] * 1000), tmp_path))
 
 
 def test_registry_defaults_and_overrides():

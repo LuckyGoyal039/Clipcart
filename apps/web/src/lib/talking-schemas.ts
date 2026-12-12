@@ -4,7 +4,7 @@
  * `scriptProblem` is a line-for-line twin of Python clipcart_core.talking.script.script_problem (the worker
  * re-checks every script). Both run over one corpus, src/lib/__fixtures__/script-cases.json, in vitest and
  * pytest, so the two cannot drift. Checks in order; the first that fails is the problem:
- *   length      1..500 code points (JS [...s].length == Python len == Postgres char_length)
+ *   length      1..2500 code points (JS [...s].length == Python len == Postgres char_length)
  *   control     a C0 control other than \n and \t, or a lone surrogate (the V2 text() rule)
  *   blank       whitespace only
  *   control     DEL or a C1 control
@@ -18,8 +18,9 @@ import { MAX_SEED, int } from "@/lib/schemas";
 import { VIDEO_ASPECTS, videoSourceSchema } from "@/lib/video-schemas";
 import { VOICE_IDS } from "@/lib/voices";
 
-export const SCRIPT_MAX = 500; // == VIDEO_PROMPT_MAX and the videos.prompt CHECK (the script is stored in prompt)
-export const MAX_AUDIO_S = 60;
+// The script is stored in videos.prompt: its CHECK allows 2500 for a talking row (an animate prompt stays VIDEO_PROMPT_MAX).
+export const SCRIPT_MAX = 2500; // about 3 minutes of speech at CHARS_PER_SECOND
+export const MAX_AUDIO_S = 180;
 export const CHARS_PER_SECOND = 14;
 
 /** videos.stage values of a talking video, in order (Python clipcart_core.talking.api.STAGES). */
@@ -78,6 +79,6 @@ export const createTalkingSchema = z.strictObject({
 export type CreateTalkingInput = z.input<typeof createTalkingSchema>;
 export type CreateTalkingBody = z.output<typeof createTalkingSchema>;
 
-/** Seconds of speech a script will roughly take (code points / 14, 1..60). Digits take much longer. */
+/** Seconds of speech a script will roughly take (code points / 14, 1..180). Digits take much longer. */
 export const estimateSpeechSeconds = (script: string) =>
   Math.min(MAX_AUDIO_S, Math.max(1, Math.ceil(scriptLength(script) / CHARS_PER_SECOND)));

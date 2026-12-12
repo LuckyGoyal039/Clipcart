@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { auth, getSession } from "./auth";
+import { signUpRequired } from "./guests";
 import { log } from "./log";
 
 export class ApiError extends Error {
@@ -90,7 +91,8 @@ export type Ctx = {
 };
 
 export type AuthedCtx = Ctx & {
-  user: { id: string; email: string; name: string; image?: string | null };
+  /** isAnonymous: a guest ("Try it free", server/guests.ts). */
+  user: { id: string; email: string; name: string; image?: string | null; isAnonymous?: boolean | null };
   /** The session row (read from the database on writes). createdAt is when this sign-in happened. */
   session: { id: string; createdAt: Date };
 };
@@ -151,13 +153,16 @@ async function assertSameOriginWrite(req: Request): Promise<void> {
 /**
  * Like route(), but 401 UNAUTHENTICATED unless signed in. Writes (anything but GET/HEAD) skip the session cookie
  * cache, so a replayed cookie of a deleted session or account gets 401 at once (one extra DB read per write).
+ * Guests (anonymous users, server/guests.ts) may read, but a write is 403 SIGN_UP_REQUIRED unless the route passes
+ * `{ guests: true }` (only the free image and its "One photo" character do).
  */
-export function authed(handler: (ctx: AuthedCtx) => Promise<Response>) {
+export function authed(handler: (ctx: AuthedCtx) => Promise<Response>, opts: { guests?: boolean } = {}) {
   return route(async (ctx) => {
     await assertSameOriginWrite(ctx.req);
     const fresh = ctx.req.method !== "GET" && ctx.req.method !== "HEAD";
     const session = await getSession(ctx.req.headers, { fresh });
     if (!session) throw new ApiError(401, "UNAUTHENTICATED", "Sign in required", "You need to sign in.");
+    if (fresh && session.user.isAnonymous && !opts.guests) throw signUpRequired();
     return handler({ ...ctx, user: session.user, session: { id: session.session.id, createdAt: new Date(session.session.createdAt) } });
   });
 }

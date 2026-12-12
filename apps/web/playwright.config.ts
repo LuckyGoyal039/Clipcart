@@ -41,7 +41,7 @@ export default defineConfig({
     },
     // Fast gate (run before the slow suites): the roles and native controls the e2e suites rely on. No worker needed.
     { name: "contract", testMatch: /e2e[\/]ui-contract\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "e2e", testMatch: /e2e[\/](quick-flow|theme|options-ui|photo-analysis)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "e2e", testMatch: /e2e[\/](quick-flow|theme|options-ui|photo-analysis|how-it-works)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the CPU analyzer running for test users:
     //   clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local" (python/local_gpu/README.md)
     {
