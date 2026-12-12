@@ -40,10 +40,18 @@ def test_reject_reasons_identical_in_core_db_schema_api_types_openapi_and_migrat
     m = re.search(r"export type RejectReason\s*=(.*?);", api_types, re.S)
     union = re.findall(r'"([a-z_]+)"', m.group(1))
     oa = [v for v in OPENAPI["components"]["schemas"]["Photo"]["properties"]["rejectReason"]["enum"] if v is not None]
-    mig = next((WEB / "src" / "db" / "migrations").glob("0003_*.sql")).read_text(encoding="utf-8")
+    # The newest migration that (re)defines the CHECK is the one the DB runs (0003, widened by 0012 for too_small).
+    migs = sorted(p for p in (WEB / "src" / "db" / "migrations").glob("*.sql")
+                  if "character_photos_reject_reason_check" in p.read_text(encoding="utf-8"))
+    mig = migs[-1].read_text(encoding="utf-8")
     check = re.search(r"reject_reason\"? IN\s*\((.*?)\)", mig, re.S | re.I)
     in_db = re.findall(r"'([a-z_]+)'", check.group(1))
+    # Every reason has a label and a fix in the UI (lib/ui-config/photo-status.ts REJECT_TEXT).
+    status_ts = (WEB / "src" / "lib" / "ui-config" / "photo-status.ts").read_text(encoding="utf-8")
+    block = re.search(r"REJECT_TEXT[^=]*=\s*\{(.*?)\n\};", status_ts, re.S)
+    labelled = re.findall(r"^\s+([a-z_]+): \{", block.group(1), re.M)
     want = sorted(REJECT_REASONS)
+    assert sorted(labelled) == want
     assert sorted(_ts_tuple(schema_ts, "REJECT_REASONS")) == want
     assert sorted(union) == want
     assert sorted(oa) == want
