@@ -34,8 +34,9 @@ def test_pools_are_disjoint_and_prefixes_never_match_each_other():
     from clipcart_worker.cloud.queue_sql import like_prefix
 
     types = [t for p in c.POOLS for t in p.types]
-    assert len(types) == len(set(types)) and set(types) == {"generate", "analyze_photos", "generate_video", "generate_talking",
-                                                       "generate_story"}
+    assert len(types) == len(set(types))
+    assert set(types) == {"generate", "analyze_photos", "generate_video", "generate_talking", "face_compare",
+                          "generate_story"}
     assert [p.function for p in c.POOLS] == ["run_gpu", "run_analyze", "run_media"]
     for a in c.POOLS:
         for b in c.POOLS:

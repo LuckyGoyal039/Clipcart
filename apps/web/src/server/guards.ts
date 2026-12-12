@@ -1,6 +1,6 @@
 /** App-level cost guards (design §8). The kill switch and the global daily budget come from env. */
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
-import { generations, videos } from "@/db/schema";
+import { faceCompares, generations, jobs, videos } from "@/db/schema";
 import type { db } from "@/server/db";
 
 export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user
@@ -75,6 +75,36 @@ export async function videosUsedToday(exec: Exec, userId: string): Promise<numbe
         eq(videos.userId, userId),
         inArray(videos.status, ["queued", "running", "succeeded"]),
         gte(videos.createdAt, sql`date_trunc('day', now() at time zone 'utc') at time zone 'utc'`),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+// ---------------------------------------------------------------- Face match game
+export const MAX_ACTIVE_FACE_COMPARES = 1; // waiting + running per user
+/** Face compares per UTC day per user: every one started today that did not fail. */
+export const DAILY_FACE_COMPARE_LIMIT_PER_USER = 20;
+
+/** Waiting + running face compares of a user, read from their jobs (the job has the compare's id). */
+export async function activeFaceCompares(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(*)::int` })
+    .from(faceCompares)
+    .innerJoin(jobs, eq(jobs.id, faceCompares.id))
+    .where(and(eq(faceCompares.userId, userId), inArray(jobs.status, ["waiting", "running"])));
+  return row?.n ?? 0;
+}
+
+/** Face compares started today (UTC) that did not fail: the same day start as imagesUsedToday. */
+export async function faceComparesToday(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(*)::int` })
+    .from(faceCompares)
+    .where(
+      and(
+        eq(faceCompares.userId, userId),
+        inArray(faceCompares.status, ["waiting", "running", "done"]),
+        gte(faceCompares.createdAt, sql`date_trunc('day', now() at time zone 'utc') at time zone 'utc'`),
       ),
     );
   return row?.n ?? 0;

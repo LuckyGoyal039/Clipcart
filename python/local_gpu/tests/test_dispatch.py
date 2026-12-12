@@ -194,7 +194,8 @@ def test_claim_and_reset_pass_the_types():
     r.reset_stale("host:")
     sql, params = conn.sql[-1]
     assert "type = ANY(%(types)s)" in ws(sql) and params["types"] == ["analyze_photos"]
-    assert PgRepo(_Conn(), "w").types == ["generate", "analyze_photos", "generate_video", "generate_talking"]
+    assert PgRepo(_Conn(), "w").types == ["generate", "analyze_photos", "generate_video", "generate_talking",
+                                          "face_compare"]
 
 
 def test_reference_photo_follows_rule_a7():

@@ -44,6 +44,11 @@ tags:
     description: |
       V2: turn one of your generated images or accepted photos into a short clip. A local worker plug-in makes
       the mp4 (today the Ken Burns placeholder; a real model later, same API). Switched on by VIDEO_ENABLED.
+  - name: face-match
+    description: |
+      The Face match game: how alike are the faces in two photos? Scored by the cloud analyze worker with the
+      same face model as the photo check; both photos are deleted right after scoring (and after 1 h at most).
+      Switched off with image making by GENERATION_ENABLED.
   - name: benchmarks
     description: Read-only results from the offline test bench. Public.
 
@@ -983,6 +988,83 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ---------------------------------------------------------------- face match
+  /api/v1/face-compares/uploads:
+    post:
+      tags: [face-match]
+      summary: Step 1 - get one-time upload URLs for photo A and photo B
+      description: |
+        Returns a new compare id and a presigned PUT (10 minutes) for each photo under
+        `u/{userId}/fm/{compareId}/{a|b}.{ext}`. The browser resizes each photo and PUTs the bytes straight
+        to object storage. No row is made yet. Refused early with 429 when a compare could not start anyway.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFaceCompareUploadsRequest' }
+      responses:
+        '201':
+          description: Upload URLs created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompareUploads' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/face-compares:
+    post:
+      tags: [face-match]
+      summary: Step 2 - start the compare
+      description: |
+        Both keys must be this user's photo A and photo B of one compare from step 1, and `consent` must be
+        true. The server HEADs both files (size and type), then queues one `face_compare` job whose id is the
+        compare id. A repeat of the same compare returns it with 200 and adds no job. One compare at a time
+        (`USER_QUEUE_LIMIT`, Retry-After 10) and 20 per UTC day (`USER_DAILY_LIMIT`; failed compares do not
+        count).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFaceCompareRequest' }
+      responses:
+        '202':
+          description: Compare queued. Poll `GET /api/v1/face-compares/{compareId}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompare' }
+        '200':
+          description: The same compare was already started; returned as it is now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompare' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: |
+            Body invalid or the keys are not this user's photo A and B of one compare (`VALIDATION_FAILED`),
+            or a file is missing in storage or does not match (`UPLOAD_NOT_FOUND`, `UPLOAD_MISMATCH`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/face-compares/{compareId}:
+    parameters:
+      - { name: compareId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [face-match]
+      summary: Get one compare - the UI polls this every 2 s until it is done or failed
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceCompare' }
+
   /api/v1/photos/{photoId}/avatar:
     parameters:
       - name: photoId
@@ -1865,6 +1947,73 @@ components:
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }
+
+    CreateFaceCompareUploadsRequest:
+      type: object
+      required: [a, b]
+      properties:
+        a: { $ref: '#/components/schemas/FaceMatchFile' }
+        b: { $ref: '#/components/schemas/FaceMatchFile' }
+
+    FaceMatchFile:
+      type: object
+      required: [contentType, sizeBytes]
+      properties:
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        sizeBytes: { type: integer, minimum: 1, maximum: 5242880 }
+
+    FaceMatchUploadTicket:
+      type: object
+      required: [key, uploadUrl, method, headers, expiresAt]
+      properties:
+        key: { type: string, example: u/abc12345/fm/0b0e1c9a-7f0e-4c49-9b1e-2f8a0c7d1e55/a.jpg }
+        uploadUrl: { type: string, format: uri }
+        method: { type: string, const: PUT }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+          example: { Content-Type: image/jpeg }
+        expiresAt: { type: string, format: date-time }
+
+    FaceCompareUploads:
+      type: object
+      required: [compareId, a, b]
+      properties:
+        compareId: { type: string, format: uuid }
+        a: { $ref: '#/components/schemas/FaceMatchUploadTicket' }
+        b: { $ref: '#/components/schemas/FaceMatchUploadTicket' }
+
+    CreateFaceCompareRequest:
+      type: object
+      required: [keyA, keyB, consent]
+      properties:
+        keyA: { type: string, maxLength: 200, description: The `a.key` from step 1. }
+        keyB: { type: string, maxLength: 200, description: The `b.key` from step 1. }
+        consent:
+          type: boolean
+          const: true
+          description: The user has permission to use both photos.
+
+    FaceCompare:
+      type: object
+      required: [id, status, score, faceA, faceB, error, createdAt, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [waiting, running, done, failed] }
+        score:
+          type: [number, 'null']
+          minimum: -1
+          maximum: 1
+          description: |
+            Cosine similarity of the two faces (ArcFace, -1..1). The UI shows round(score * 100) %.
+            Null until done, and when either photo has no usable face.
+        faceA: { type: [boolean, 'null'], description: A usable face was found in photo A (null until done). }
+        faceB: { type: [boolean, 'null'], description: A usable face was found in photo B (null until done). }
+        error:
+          type: [string, 'null']
+          description: Error code when failed, e.g. TIMEOUT, WORKER_CRASHED, VALIDATION_FAILED, INTERNAL.
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
 
     JobError:
       type: [object, 'null']

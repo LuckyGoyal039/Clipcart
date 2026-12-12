@@ -53,7 +53,7 @@ def test_duration_rule_matches():
 def test_schema_and_migration_match():
     assert re.findall(r'"([a-z_]+)"', re.search(r"export const VIDEO_KINDS = \[(.*?)\]", SCHEMA_TS).group(1))[-1] == "story"
     assert "'animate','talking','story'" in MIGRATION
-    assert "'generate_video','generate_talking','generate_story'" in MIGRATION
+    assert ",'generate_story'));" in MIGRATION  # appended to every type the earlier migrations allow
     assert f"\"videos\".\"duration_s\" BETWEEN {story.MIN_DURATION_S} AND {story.MAX_DURATION_S}" in MIGRATION
     assert f"char_length(\"videos\".\"prompt\") BETWEEN 0 AND {story.VOICEOVER_MAX}" in MIGRATION
     assert 'ADD COLUMN IF NOT EXISTS "scenes" jsonb' in MIGRATION

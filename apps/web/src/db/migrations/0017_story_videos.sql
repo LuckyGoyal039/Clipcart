@@ -18,7 +18,7 @@ ALTER TABLE "videos" DROP CONSTRAINT IF EXISTS "videos_kind_check";--> statement
 ALTER TABLE "videos" DROP CONSTRAINT IF EXISTS "videos_kind_fields_check";--> statement-breakpoint
 ALTER TABLE "videos" DROP CONSTRAINT IF EXISTS "videos_scenes_check";--> statement-breakpoint
 ALTER TABLE "videos" ADD COLUMN IF NOT EXISTS "scenes" jsonb;--> statement-breakpoint
-ALTER TABLE "jobs" ADD CONSTRAINT "jobs_type_check" CHECK ("jobs"."type" IN ('analyze_photos','train_lora','generate','generate_video','generate_talking','generate_story'));--> statement-breakpoint
+ALTER TABLE "jobs" ADD CONSTRAINT "jobs_type_check" CHECK ("jobs"."type" IN ('analyze_photos','train_lora','generate','generate_video','generate_talking','face_compare','generate_story'));--> statement-breakpoint
 ALTER TABLE "videos" ADD CONSTRAINT "videos_prompt_check" CHECK (("videos"."kind" = 'animate' AND char_length("videos"."prompt") BETWEEN 1 AND 500) OR ("videos"."kind" = 'talking' AND char_length("videos"."prompt") BETWEEN 1 AND 2500) OR ("videos"."kind" = 'story' AND char_length("videos"."prompt") BETWEEN 0 AND 500));--> statement-breakpoint
 ALTER TABLE "videos" ADD CONSTRAINT "videos_duration_s_check" CHECK (("videos"."kind" = 'animate' AND "videos"."duration_s" BETWEEN 1 AND 10) OR ("videos"."kind" = 'talking' AND "videos"."duration_s" BETWEEN 1 AND 180) OR ("videos"."kind" = 'story' AND "videos"."duration_s" BETWEEN 2 AND 40));--> statement-breakpoint
 ALTER TABLE "videos" ADD CONSTRAINT "videos_kind_check" CHECK ("videos"."kind" IN ('animate','talking','story'));--> statement-breakpoint

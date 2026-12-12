@@ -15,7 +15,7 @@ from clipcart_local.policy import Failure
 
 TABLES = ("jobs", "generations", "generation_images", "characters", "character_photos")
 
-JOB_TYPES = ("generate", "analyze_photos", "generate_video", "generate_talking")
+JOB_TYPES = ("generate", "analyze_photos", "generate_video", "generate_talking", "face_compare")
 # Job types whose subject is a `videos` row (payload {videoId, characterId}): reset and release treat them alike.
 # generate_story (story mode) is claimed by the cloud media pool only, so it is not in JOB_TYPES (the laptop's --types).
 VIDEO_JOB_TYPES = ("generate_video", "generate_talking", "generate_story")
@@ -30,6 +30,13 @@ FAIL_VIDEO_SQL = (
     "UPDATE videos SET status='failed', error_code='WORKER_CRASHED', "
     "error_message='The worker stopped while running this job.', completed_at=now(), updated_at=now() "
     "WHERE id=%s AND status IN ('queued','running')"
+)
+# face_compare (the Face match game): its subject is the face_compares row named by payload.faceCompareId (the web
+# gives the job the same id). Reset, release and the cloud gates move that row with the job.
+REQUEUE_FACE_COMPARE_SQL = "UPDATE face_compares SET status = 'waiting' WHERE id = %s AND status IN ('waiting','running')"
+FAIL_FACE_COMPARE_SQL = (
+    "UPDATE face_compares SET status = 'failed', error = %s, finished_at = now() "
+    "WHERE id = %s AND status IN ('waiting','running')"
 )
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -57,7 +64,9 @@ UPDATE jobs SET status = 'running', locked_at = now(), locked_by = %(worker)s,
                                          UNION ALL
                                          SELECT g.user_id FROM generations g WHERE g.id::text = j.payload->>'generationId'
                                          UNION ALL
-                                         SELECT v.user_id FROM videos v WHERE v.id::text = j.payload->>'videoId')))
+                                         SELECT v.user_id FROM videos v WHERE v.id::text = j.payload->>'videoId'
+                                         UNION ALL
+                                         SELECT f.user_id FROM face_compares f WHERE f.id::text = j.payload->>'faceCompareId')))
               ORDER BY (j.type = 'analyze_photos') DESC, j.created_at
               FOR UPDATE SKIP LOCKED
               LIMIT 1)
@@ -204,6 +213,13 @@ class PgRepo:
             vid = payload_uuid(payload, "videoId")
             if vid:
                 self.conn.execute(REQUEUE_VIDEO_SQL if r["status"] == "waiting" else FAIL_VIDEO_SQL, (vid,))
+        elif r["type"] == "face_compare":
+            fid = payload_uuid(payload, "faceCompareId")
+            if fid:
+                if r["status"] == "waiting":
+                    self.conn.execute(REQUEUE_FACE_COMPARE_SQL, (fid,))
+                else:
+                    self.conn.execute(FAIL_FACE_COMPARE_SQL, ("WORKER_CRASHED", fid))
         elif r["type"] == "generate":
             gid = payload_uuid(payload, "generationId")
             if not gid:
@@ -412,6 +428,11 @@ class PgRepo:
                         "WHERE id = %s AND status = 'running'",
                         (vid,),
                     )
+                return
+            if job.get("type") == "face_compare":
+                fid = payload_uuid(payload, "faceCompareId")
+                if fid:
+                    self.conn.execute(REQUEUE_FACE_COMPARE_SQL, (fid,))
                 return
             if generation_id is not None:
                 gid = generation_id if is_uuid(generation_id) else None  # a malformed id must not abort the release
