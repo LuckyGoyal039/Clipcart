@@ -6,7 +6,6 @@ import { Suspense, type ReactNode } from "react";
 import { Avatar } from "@/components/ds/avatar/avatar";
 import { buttonVariants } from "@/components/ds/button/button";
 import { cn } from "@/components/ds/_internal/cn";
-import { PageHeader } from "@/components/ds/page-header/page-header";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { Tabs } from "@/components/ds/tabs/tabs";
@@ -137,7 +136,8 @@ function CreateTabs() {
 export default function CreatePage() {
   return (
     <div>
-      <PageHeader title="Create" subtitle="Describe a scene, pick who is in it, and watch it render." />
+      {/* The tabs are the header: a visible title row left a tall empty band above the results on wide screens. */}
+      <h1 className="sr-only">Create</h1>
       <Suspense fallback={<Skeleton className="h-64 w-full rounded-panel" />}>
         <CreateTabs />
       </Suspense>

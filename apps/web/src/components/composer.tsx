@@ -31,11 +31,12 @@ import {
   type Subject,
 } from "@/lib/ui-config/composer-fields";
 
+/** Short chip label → the full prompt it fills in. */
 const IDEAS = [
-  "studio portrait, soft window light, 85mm photo",
-  "walking down a rainy Tokyo street at night, neon reflections",
-  "hiking in the Swiss Alps at golden hour, wide shot",
-  "as a 1940s film noir detective, black and white",
+  { label: "Studio portrait", prompt: "studio portrait, soft window light, 85mm photo" },
+  { label: "Rainy Tokyo night", prompt: "walking down a rainy Tokyo street at night, neon reflections" },
+  { label: "Swiss Alps hike", prompt: "hiking in the Swiss Alps at golden hour, wide shot" },
+  { label: "Film noir", prompt: "as a 1940s film noir detective, black and white" },
 ];
 
 const methodOption = (m: (typeof METHOD_CHOICES)[number]): Option<MethodChoice> => ({
@@ -253,7 +254,7 @@ export function Composer({
   const busyText = subject === "photo" && quick.phase !== "idle" ? QUICK_PHASE_TEXT[quick.phase] : null;
 
   return (
-    <div className="@container rounded-panel border border-line bg-surface shadow-raised" data-testid="composer" data-subject={subject}>
+    <div className="@container rounded-panel border border-line bg-surface shadow-raised transition-colors duration-fast focus-within:border-accent" data-testid="composer" data-subject={subject}>
       {subject === "photo" && (
         <div className="space-y-3 border-b border-line px-4 py-4 @xl:px-5" data-testid="quick-photo">
           {quick.item ? (
@@ -270,7 +271,7 @@ export function Composer({
         </div>
       )}
 
-      <div className="focus-ring-within relative rounded-t-panel px-4 pt-4 @xl:px-5 @xl:pt-5">
+      <div className="relative px-4 pt-4 @xl:px-5 @xl:pt-5">
         <Textarea
           rows={3}
           value={draft.prompt}
@@ -289,13 +290,14 @@ export function Composer({
       {draft.prompt.length === 0 && (
         <ul aria-label="Prompt ideas" className="flex flex-wrap gap-1.5 px-4 pb-1 pt-2 @xl:px-5">
           {IDEAS.map((i) => (
-            <li key={i} className="min-w-0 max-w-full">
+            <li key={i.label} className="min-w-0 max-w-full">
               <button
                 type="button"
-                onClick={() => set({ prompt: i })}
-                className="max-w-full truncate rounded-pill border border-line bg-bg-elev px-3 py-1 text-caption text-muted transition-colors duration-fast hover:border-line-control hover:text-fg focus-ring"
+                onClick={() => set({ prompt: i.prompt })}
+                title={i.prompt}
+                className="max-w-full truncate rounded-pill border border-line px-2.5 py-0.5 text-caption text-muted transition-colors duration-fast hover:border-line-control hover:text-fg focus-ring"
               >
-                {i}
+                {i.label}
               </button>
             </li>
           ))}
@@ -333,7 +335,7 @@ export function Composer({
       </div>
 
       {advanced && (
-        <div id={panelId} className="animate-fade-up space-y-4 border-t border-line bg-bg-elev px-4 py-4 @xl:px-5">
+        <div id={panelId} className="animate-fade-up space-y-4 border-t border-line px-4 py-4 @xl:px-5">
           {subject !== "nobody" && (
             <div className="space-y-2">
               <p aria-hidden className="text-label uppercase text-muted">
@@ -352,7 +354,7 @@ export function Composer({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-b-panel border-t border-line bg-surface-sunken px-4 py-3 @xl:px-5">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 @xl:px-5">
         <Button
           variant="ghost"
           size="sm"
@@ -380,7 +382,7 @@ export function Composer({
               </span>
             )
           )}
-          <Kbd keys={["Ctrl", "Enter"]} className="hidden @sm:inline-flex" aria-label="Shortcut: Control plus Enter" />
+          <Kbd keys={["Ctrl", "Enter"]} className="hidden @2xl:inline-flex" aria-label="Shortcut: Control plus Enter" />
           <Button onClick={submit} disabled={!canSubmit} loading={submitting} testId="generate-button" leadingIcon={Sparkles}>
             {n > 1 ? `Generate ${n}` : "Generate"}
           </Button>

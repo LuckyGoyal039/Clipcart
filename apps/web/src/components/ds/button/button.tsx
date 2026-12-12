@@ -12,7 +12,8 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: "bg-cta text-cta-fg shadow-accent hover:bg-cta-hover",
+        // Disabled: a plain neutral button (half-transparent lime read as muddy olive on the dark theme).
+        primary: "bg-cta text-cta-fg shadow-accent hover:bg-cta-hover disabled:bg-surface-2 disabled:text-muted disabled:shadow-none disabled:opacity-100",
         secondary: "border border-line-control bg-surface-2 text-fg hover:bg-surface-hover",
         outline: "border border-line-control bg-transparent text-fg hover:bg-surface-2",
         ghost: "text-muted hover:bg-surface-2 hover:text-fg",
