@@ -1,7 +1,7 @@
 """Talking contract: Python clipcart_core.talking == the web's TS lists and messages == the worker's job types.
 
-The DB side (the migration's CHECKs for kind, voice, duration and audio_duration_ms) joins this test with the
-talking migration in V4 phase B (find it by glob `*_talking_videos.sql`, not by number).
+The DB side: the talking migration's CHECKs for kind and voice (`*_talking_videos.sql`) and the 3-minute widening of
+prompt, duration_s and audio_duration_ms (`*_talking_3min.sql`); found by glob, not by number.
 """
 
 from __future__ import annotations
@@ -65,8 +65,19 @@ def test_openapi_matches():
 
 
 def test_the_migration_checks_match():
-    mig = next((REPO / "apps" / "web" / "src" / "db" / "migrations").glob("*_talking_videos.sql")).read_text("utf-8")
+    migrations = REPO / "apps" / "web" / "src" / "db" / "migrations"
+    mig = next(migrations.glob("*_talking_videos.sql")).read_text("utf-8")
     assert "'animate','talking'" in mig
     assert "'generate_video','generate_talking'" in mig
-    assert f"BETWEEN 1 AND {api.MAX_AUDIO_MS}" in mig
-    assert f"\"duration_s\" BETWEEN 1 AND {api.MAX_AUDIO_MS // 1000}" in mig
+    widen = next(migrations.glob("*_talking_3min.sql")).read_text("utf-8")
+    assert f"\"audio_duration_ms\" BETWEEN 1 AND {api.MAX_AUDIO_MS})" in widen
+    assert f"'talking' AND \"videos\".\"duration_s\" BETWEEN 1 AND {api.MAX_AUDIO_MS // 1000})" in widen
+    assert f"'talking' AND char_length(\"videos\".\"prompt\") BETWEEN 1 AND {api.SCRIPT_MAX})" in widen
+    assert "'animate' AND char_length(\"videos\".\"prompt\") BETWEEN 1 AND 500)" in widen  # VIDEO_PROMPT_MAX
+
+
+def test_the_drizzle_schema_matches():
+    assert f"export const MAX_TALKING_S = {api.MAX_AUDIO_MS // 1000};" in SCHEMA_TS
+    assert f"BETWEEN 1 AND {api.MAX_AUDIO_MS}`" in SCHEMA_TS
+    assert f"${{t.durationS}} BETWEEN 1 AND {api.MAX_AUDIO_MS // 1000})`" in SCHEMA_TS
+    assert f"char_length(${{t.prompt}}) BETWEEN 1 AND {api.SCRIPT_MAX})`" in SCHEMA_TS

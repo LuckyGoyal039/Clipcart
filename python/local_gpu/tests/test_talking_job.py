@@ -275,8 +275,8 @@ def test_a_silent_wav_is_no_speech(trt, fake_av):
     _final(trt, talking_job.process_talking(trt, add_talking(trt)), "NO_SPEECH", "silent_audio")
 
 
-def test_speech_over_a_minute_is_too_long(trt, fake_av):
-    script = " ".join(["9"] * 250)  # 499 code points, about 92 s with the tones voice
+def test_speech_over_three_minutes_is_too_long(trt, fake_av):
+    script = " ".join(["9"] * 600)  # 1199 code points, about 222 s with the tones voice
     _final(trt, talking_job.process_talking(trt, add_talking(trt, video={"prompt": script})), "SCRIPT_TOO_LONG")
 
 
@@ -362,7 +362,8 @@ def test_talking_progress_mapping():
     assert tuple(talking_policy.TALKING_STAGE_START) == tapi.STAGES
 
 
-@pytest.mark.parametrize(("ms", "s"), [(1, 1), (300, 1), (1000, 1), (1001, 2), (59_999, 60), (60_000, 60), (90_000, 60)])
+@pytest.mark.parametrize(("ms", "s"), [(1, 1), (300, 1), (1000, 1), (1001, 2), (59_999, 60), (60_000, 60), (90_000, 90),
+                                       (179_001, 180), (180_000, 180), (240_000, 180)])
 def test_final_duration(ms, s):
     assert talking_policy.duration_s(ms) == s
 

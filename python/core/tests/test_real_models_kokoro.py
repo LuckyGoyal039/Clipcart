@@ -69,7 +69,7 @@ def test_no_opt_in(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("text", "voice", "cls"), [
     ("", "en_us_female", ti.NoSpeech),
     ("   ", "en_us_female", ti.NoSpeech),
-    ("a" * 501, "en_us_female", ti.ScriptTooLong),
+    ("a" * 2501, "en_us_female", ti.ScriptTooLong),
     ("hi", "en_gb_robot", ti.VoiceUnavailable),
 ])
 def test_local_checks_never_spend(tmp_path: Path, text: str, voice: str, cls: type) -> None:

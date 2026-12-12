@@ -76,7 +76,7 @@ test("keyboard only: type, pick Male with arrows, pick Square, submit with Enter
   const ta = page.getByTestId("talk-script");
   await ta.focus();
   await page.keyboard.type("Hi \u{1F600} there");
-  await expect(page.getByTestId("talk-count")).toHaveText("10 / 500");
+  await expect(page.getByTestId("talk-count")).toHaveText("10 / 2500");
   await page.keyboard.press("Tab");
   // Focus is on the voice radio group (one Tab stop). Arrow to Male.
   const focused = () => page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value ?? document.activeElement?.tagName);
@@ -112,7 +112,7 @@ test("keyboard only: type, pick Male with arrows, pick Square, submit with Enter
   await page.request.post(`/api/v1/videos/${id}/cancel`);
 });
 
-test("form refuses what the API refuses: 501, Hindi, whitespace, emoji-only, RTL; 500 ok; no request is sent", async ({ page }) => {
+test("form refuses what the API refuses: 2501, Hindi, whitespace, emoji-only, RTL; 2500 ok; no request is sent", async ({ page }) => {
   const u = await login(page, "refuse");
   await page.goto(`/videos/talk?characterId=${u.charId}&photoId=${u.photoId}`);
   let posts = 0;
@@ -122,7 +122,7 @@ test("form refuses what the API refuses: 501, Hindi, whitespace, emoji-only, RTL
   const ta = page.getByTestId("talk-script");
   const btn = page.getByTestId("talk-submit");
   for (const [s, msg] of [
-    ["a".repeat(501), /1-500/],
+    ["a".repeat(2501), /1-2500/],
     ["नमस्ते", /English only/],
     ["   ", /empty|whitespace/i],
     ["\u{1F600}\u{1F600}", /at least one word/],
@@ -135,8 +135,8 @@ test("form refuses what the API refuses: 501, Hindi, whitespace, emoji-only, RTL
     await btn.click({ force: true }).catch(() => {});
     await ta.press("Control+Enter").catch(() => {});
   }
-  await ta.fill("a".repeat(500));
-  await expect(page.getByTestId("talk-count")).toHaveText("500 / 500");
+  await ta.fill("a".repeat(2500));
+  await expect(page.getByTestId("talk-count")).toHaveText("2500 / 2500");
   await expect(btn).toBeEnabled();
   await page.waitForTimeout(500);
   expect(posts).toBe(0);
@@ -196,13 +196,13 @@ test("Make it talk entry points: photo icon button (name, keyboard) and the gene
 });
 
 for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-  test(`layout ${vp.width}px: form, a 500-char unbroken script on detail and in the list, an emoji at the breadcrumb cut, failed state`, async ({ page }) => {
+  test(`layout ${vp.width}px: form, a 2500-char unbroken script on detail and in the list, an emoji at the breadcrumb cut, failed state`, async ({ page }) => {
     await page.setViewportSize(vp);
     const u = await login(page, `lay${vp.width}`);
     await page.goto(`/videos/talk?characterId=${u.charId}&photoId=${u.photoId}`);
     await expect(page.getByTestId("talk-form")).toBeVisible();
     await noHScroll(page, "form");
-    const long = "A" + "a".repeat(499);
+    const long = "A" + "a".repeat(2499);
     const r = await page.request.post("/api/v1/videos/talking", { data: { source: { kind: "character_photo", photoId: u.photoId }, script: long, voice: "en_us_female" } });
     expect(r.status()).toBe(202);
     const id = (await r.json()).id as string;

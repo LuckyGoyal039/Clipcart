@@ -59,7 +59,7 @@ describe("talkingReserveUsd", () => {
   it("defaults to one worst-case Ditto clip for ditto_modal and 0.10 otherwise; an explicit value wins", () => {
     expect(talkingReserveUsd({})).toBe(0.1);
     expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "audiopulse" })).toBe(0.1);
-    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal" })).toBe(0.15);
+    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal" })).toBe(0.45);
     expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal", TALKING_RESERVE_USD: 0 })).toBe(0);
   });
 });

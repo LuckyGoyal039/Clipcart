@@ -50,7 +50,7 @@ test("422: the script rules, the voice and strictness", async ({ playwright, bas
   const bad: [string, Record<string, unknown>][] = [
     ["empty", { script: "" }],
     ["whitespace", { script: "   \n " }],
-    ["501 code points", { script: "a".repeat(501) }],
+    ["2501 code points", { script: "a".repeat(2501) }],
     ["emoji only", { script: "\u{1F600}\u{1F600}" }],
     ["punctuation only", { script: "?!..." }],
     ["C0", { script: "hi\u0001there" }],
@@ -76,13 +76,13 @@ test("422: the script rules, the voice and strictness", async ({ playwright, bas
   expect(n).toBe(0);
 });
 
-test("accepted as plain data: markup, NFD, a ZWJ family with words, 499 emoji + a; stored byte for byte", async ({ playwright, baseURL }) => {
+test("accepted as plain data: markup, NFD, a ZWJ family with words, 2499 emoji + a; stored byte for byte", async ({ playwright, baseURL }) => {
   const u = await newTalkUser(playwright, baseURL!, "data");
   const cases = [
     '<speak><audio src="http://127.0.0.1/x"/></speak> hi',
     "Café au lait",
     "Meet the family \u{1F468}‍\u{1F469}‍\u{1F467} today",
-    "\u{1F600}".repeat(499) + "a",
+    "\u{1F600}".repeat(2499) + "a",
   ];
   for (const script of cases) {
     const res = await createTalking(u, { script });

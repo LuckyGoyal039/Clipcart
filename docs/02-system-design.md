@@ -797,11 +797,11 @@ order.
 **Kind, not a new table.** A talking video is a `videos` row with `kind = 'talking'`; V2 rows are `animate`. So the
 list, detail, player, delete, download, cancel, caps, sweeper and account erasure cover talking videos with no new
 path; the type checks became `IN ('generate_video','generate_talking')` (web: cancel, lazy expiry, queue position,
-character delete; worker: `_reset_subject`, `release`, `stuck_videos`). The script is stored in `prompt` (the same
-1-500 code point CHECK), motion is `'auto'`, and the new columns are `voice` (a format check only; the catalogue is
-`src/lib/voices.ts` = `clipcart_core.talking.voices`), `audio_duration_ms` (1-60 000) and `tts_engine` (`engine`
-keeps the animator). `duration_s` is per kind: animate 1-10 s, talking 1-60 s (an estimate, code points / 14, until
-the worker records the audio length rounded up). `videos_kind_fields_check` keeps animate rows free of talking fields.
+character delete; worker: `_reset_subject`, `release`, `stuck_videos`). The script is stored in `prompt` (the CHECK
+is per kind since 0012: animate 1-500 code points, talking 1-2500), motion is `'auto'`, and the new columns are
+`voice` (a format check only; the catalogue is `src/lib/voices.ts` = `clipcart_core.talking.voices`),
+`audio_duration_ms` (1-180 000) and `tts_engine` (`engine` keeps the animator). `duration_s` is per kind: animate
+1-10 s, talking 1-180 s (an estimate, code points / 14, until the worker records the audio length rounded up). `videos_kind_fields_check` keeps animate rows free of talking fields.
 No new storage key: the wav is not stored (the mp4 carries the audio and the script can be spoken again), so the
 three V2 keys and the sweeper are unchanged.
 
@@ -809,7 +809,8 @@ three V2 keys and the sweeper are unchanged.
 `TALKING_ENABLED` (unset = off, 503 `TALKING_DISABLED`). The create steps are shared with animate in
 `server/queue-video.ts`: one Idempotency-Key space (a replay returns the original video of either kind) and shared
 caps (2 active, 10 per UTC day across both kinds). Script rules, the same in the form, the API and the worker (one
-corpus, `src/lib/__fixtures__/script-cases.json`, read by vitest and pytest): 1-500 code points, no C0 (except
+corpus, `src/lib/__fixtures__/script-cases.json`, read by vitest and pytest): 1-2500 code points (about 3 minutes
+of speech), no C0 (except
 newline and tab), DEL, C1, lone surrogates or bidi controls, not whitespace only, at least one letter or digit, and
 English only for now ("English only for now with this voice": a letter or digit outside U+0000-024F and
 U+1E00-1EFF is refused). Markup is data and is never interpreted.
@@ -825,7 +826,7 @@ U+1E00-1EFF is refused). Markup is data and is never interpreted.
 
 The engine contract: `text` is plain text (every markup, phoneme and filename mode is off); argv holds only numbers,
 enum strings and tmp paths; the script never reaches argv or logs. The worker checks every wav (`check_wav`: size
-before parsing, a 0-frame wav is NO_SPEECH, over 60 s is SCRIPT_TOO_LONG), every mp4 (the V2 rules plus an AAC mono
+before parsing, a 0-frame wav is NO_SPEECH, over 180 s is SCRIPT_TOO_LONG), every mp4 (the V2 rules plus an AAC mono
 48 kHz track within 0.1 s of the video), and re-checks the script. NO_SPEECH, SCRIPT_TOO_LONG, VOICE_UNAVAILABLE and
 an invalid script are final; a TTS timeout or an unavailable engine is retried.
 
@@ -839,3 +840,12 @@ reserved slot; V3 added no migration, so this is 0008 with `prevId` = 0007's sna
 web build or V4 worker uses the DB: V4 reads `kind`/`voice` on every video, and a V4 video worker refuses to start
 without them (`schema_too_old`, exit 3). A branch that adds a migration before it needs a `when` above 1796810000000,
 otherwise a DB that ran this one skips it silently. The next free number is 0009.
+
+**Up to 3 minutes (0012).** `0012_talking_3min` widens three CHECKs (talking prompt 1-2500, talking `duration_s`
+1-180, `audio_duration_ms` 1-180 000); animate rows keep 1-500 and 1-10. Its `when` (1796870000000) sorts after
+0011's. The time limits that follow from 180 s of speech: a talking job's deadline is 1080 s (a video's stays 600 s)
+and the media pool's `MEDIA_JOB_MAX_S` is 1200 s; on `clipcart-real-models` Kokoro's timeout is 300 s and Ditto's
+900 s (measured about 3.2x the audio length on a warm L4, so 180 s is about 580 s), with `REMOTE_CAP_S` 450 s and
+1260 s (startup + timeout + slack). Ditto writes a progress note every 15 s while it renders, so the job's heartbeat
+never waits on one long call. Both encoders cap the bitrate (audiopulse 2 Mb/s, Ditto 1.8 Mb/s), so a 180 s clip
+stays under the 50 MiB mp4 limit. The web's default Ditto reserve is $0.45.

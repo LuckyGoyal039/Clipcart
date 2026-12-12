@@ -339,7 +339,36 @@ def test_media_claim_reserve_covers_the_larger_of_a_video_and_a_talking_clip():
     assert costs.media_reserve_usd("kenburns", "tones", "audiopulse") == base
     assert costs.media_reserve_usd("kenburns", "kokoro_modal", "ditto_modal") == base + kok + dit
     assert costs.media_reserve_usd("ltx_modal", "kokoro_modal", "audiopulse") == base + max(ltx, kok)
-    assert Decimal("0.15") < base + kok + dit < Decimal("0.30")  # one worst-case Ditto clip
+    # One worst-case Ditto clip (180 s of speech); the web's DITTO_TALKING_RESERVE_USD (0.45) covers it.
+    assert Decimal("0.40") < base + kok + dit <= Decimal("0.45")
+
+
+def test_media_job_max_covers_a_three_minute_talking_job():
+    from clipcart_core.realtalk import ditto_modal
+    from clipcart_core.talking import api as tapi
+    from clipcart_local.worker import DEFAULT_TALKING_DEADLINE_S, DEFAULT_VIDEO_DEADLINE_S
+
+    # the deadline plus source download, probe, poster and upload (120 s), for either kind of media job
+    assert c.MEDIA_JOB_MAX_S >= max(DEFAULT_TALKING_DEADLINE_S, DEFAULT_VIDEO_DEADLINE_S) + 120
+    assert c.MEDIA_TIMEOUT_S == c.MEDIA_DRAIN_STOP_S + c.MEDIA_JOB_MAX_S + 60
+    assert ditto_modal.MAX_TALK_FRAMES == tapi.MAX_AUDIO_MS * ditto_modal.FPS // 1000
+
+
+def test_real_models_app_limits_match_the_engine_modules():
+    from clipcart_core.realtalk import ditto_modal, kokoro_modal
+    from clipcart_core.talking import api as tapi
+
+    src = (c.PYTHON_DIR / "real_models" / "rm_app.py").read_text(encoding="utf-8")
+
+    def const(name: str) -> int:
+        return int(re.search(rf"^{name} = ([0-9_]+)", src, re.M).group(1))
+
+    assert const("SCRIPT_MAX") == tapi.SCRIPT_MAX and const("MAX_TALK_FRAMES") == ditto_modal.MAX_TALK_FRAMES
+    startup = const("STARTUP_TIMEOUT_S")
+    assert ditto_modal.REMOTE_CAP_S == startup + const("DITTO_TIMEOUT_S") + 60
+    assert "timeout=DITTO_TIMEOUT_S," in _rm_cls_args("DittoTalker")
+    assert "timeout=KOKORO_TIMEOUT_S, startup_timeout=120," in _rm_cls_args("KokoroTts")
+    assert kokoro_modal.REMOTE_CAP_S == 120 + const("KOKORO_TIMEOUT_S") + 30
 
 
 def test_remote_caps_match_the_engine_modules():

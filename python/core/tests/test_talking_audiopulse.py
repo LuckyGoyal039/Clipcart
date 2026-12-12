@@ -70,9 +70,9 @@ def test_plan_sizes_are_multiples_of_16(aspect, src, size):
 def test_plan_frame_limits():
     eng = AudioPulseEngine()
     assert eng.plan(800, 800, "square", 1, 0).frames == 2
-    assert eng.plan(800, 800, "square", 60_000, 0).frames == MAX_TALK_FRAMES == 1500
+    assert eng.plan(800, 800, "square", 180_000, 0).frames == MAX_TALK_FRAMES == 4500
     with pytest.raises(ValueError):
-        eng.plan(800, 800, "square", 60_001, 0)
+        eng.plan(800, 800, "square", 180_041, 0)
     with pytest.raises(ValueError):
         eng.plan(800, 800, "wide", 1000, 0)
 
