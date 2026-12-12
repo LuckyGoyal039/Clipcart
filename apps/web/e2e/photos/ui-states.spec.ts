@@ -28,6 +28,7 @@ const REASONS = {
   duplicate: { label: "Duplicate", fix: /same picture/ },
   different_person: { label: "Looks like a different person", fix: /someone else/ },
   unreadable: { label: "Can't read file", fix: /JPEG, PNG or WebP/ },
+  too_small: { label: "Photo too small (at least 256 × 256 px)", fix: /bigger photo: at least 256 px/ },
 } as const;
 
 for (const theme of ["light", "dark"] as const) {
@@ -95,7 +96,7 @@ for (const theme of ["light", "dark"] as const) {
       }
       await expect(photoLi(page, c.ids[0]).getByTestId("photo-recheck")).toHaveCount(0);
       await expect(page.getByTestId("photo-ref")).toHaveCount(1);
-      await expect(page.getByTestId("readiness-counts")).toHaveText("1 accepted · 7 rejected · 0 checking · 0 holdout");
+      await expect(page.getByTestId("readiness-counts")).toHaveText("1 accepted · 8 rejected · 0 checking · 0 holdout");
       await expectReadable(page.getByTestId("photo-status"));
     });
 

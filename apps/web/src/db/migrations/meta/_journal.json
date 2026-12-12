@@ -85,6 +85,13 @@
       "when": 1796870000000,
       "tag": "0012_talking_3min",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796880000000,
+      "tag": "0013_photo_too_small",
+      "breakpoints": true
     }
   ]
 }

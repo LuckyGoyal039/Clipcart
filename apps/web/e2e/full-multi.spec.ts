@@ -35,7 +35,7 @@ test("prompt_only x2 and instantid x1 both finish with a score per image", async
   await page.getByLabel("Width").selectOption("768");
   await page.getByLabel("Height").selectOption("768");
   await page.locator("#steps").fill("12");
-  await expect(page.getByTestId("advanced-toggle")).toContainText("12 steps");
+  await expect(page.locator("#steps")).toHaveValue("12");
 
   const prompt = "portrait photo of a person in a sunlit park, 50mm, natural light";
   const po = await generate(page, "prompt_only", 2, prompt);

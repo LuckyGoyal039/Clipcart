@@ -432,16 +432,25 @@ def _animated_webp() -> bytes:
     lambda: png(textured())[:4000],  # truncated
     _gif,
     _animated_webp,
-    lambda: png(textured(255, 600)),  # short side under MIN_SIDE
     lambda: b"\xff" * (5 * 1024 * 1024 + 1),  # oversize
     lambda: imgutil.huge_png_header_only(9000, 9000),  # bomb header
-], ids=["empty", "png-magic-junk", "truncated", "gif", "animated-webp", "too-small", "oversize", "bomb"])
+], ids=["empty", "png-magic-junk", "truncated", "gif", "animated-webp", "oversize", "bomb"])
 def test_hostile_files_are_unreadable_and_never_raise(make):
     """Plan §1.1 + §5 (garbage, empty, truncated, oversize, GIF): unreadable, never an exception, no faces looked for."""
     an = fakes.FakeFaceAnalyzer()
     f = pa.analyze_photo(make(), an)
     assert f.quality_reject == "unreadable" and f.embedding is None and an.detect_calls == 0
     assert f.analysis_json()["qualityReject"] == "unreadable" and f.analysis_json()["v"] == pa.ANALYZER_VERSION
+
+
+def test_short_side_under_min_side_is_too_small_and_never_raises():
+    """A readable image under MIN_SIDE on its short side: `too_small` (its own reason, shown as "Photo too small"),
+    no faces looked for. Oversize dimensions stay `unreadable`."""
+    an = fakes.FakeFaceAnalyzer()
+    f = pa.analyze_photo(png(textured(255, 600)), an)
+    assert f.quality_reject == "too_small" and f.embedding is None and an.detect_calls == 0
+    assert f.analysis_json()["qualityReject"] == "too_small"
+    assert pa.analyze_photo(imgutil.huge_png_header_only(9000, 100), an).quality_reject == "unreadable"
 
 
 def test_bytearray_input_is_analysed_like_bytes():

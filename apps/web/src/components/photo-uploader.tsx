@@ -9,12 +9,27 @@ export const PHOTO_ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 const fmtKb = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`);
 
 /** The design-system Dropzone wired for photos: native `photo-input`, rejected files are shown as a toast too. */
-export function PhotoDropzone({ onFiles, disabled }: { onFiles: (files: File[]) => void; disabled?: boolean }) {
+export function PhotoDropzone({
+  onFiles,
+  disabled,
+  multiple = true,
+  label = multiple ? "Drop photos here or browse" : "Drop a photo here or browse",
+  className,
+}: {
+  onFiles: (files: File[]) => void;
+  disabled?: boolean;
+  /** false: one photo (the "One photo" choice on Create). */
+  multiple?: boolean;
+  label?: string;
+  className?: string;
+}) {
   return (
     <Dropzone
-      label="Drop photos here or browse"
-      hint="JPEG, PNG or WebP · resized in your browser to 1536 px · max 5 MB each"
+      label={label}
+      hint={`JPEG, PNG or WebP · at least 256 × 256 px · max 5 MB${multiple ? " each" : ""}`}
       accept={PHOTO_ACCEPT}
+      multiple={multiple}
+      className={className}
       disabled={disabled}
       inputTestId="photo-input"
       testId="photo-dropzone"
