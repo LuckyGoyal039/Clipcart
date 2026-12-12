@@ -7,6 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse } from "@playwright/test";
+import { PACK_USER_NEGATIVE_MAX } from "../../src/lib/pack-schemas";
 import { PACK_NEGATIVE_PROMPT, PHOTO_PACKS } from "../../src/lib/ui-config/photo-packs";
 import { cancel, cleanupUsers, db, expect422, expectProblem, gen, me, newUser, seedRows, usage, type User } from "../support/options-api";
 
@@ -37,7 +38,7 @@ test("validation: unknown pack, bad layout, missing or bad characterId, extra fi
   await expect422(await u.ctx.post("/api/v1/packs", { data: { packId: "travel" } }), "characterId");
   await expect422(await postPack(u, { characterId: "not-a-uuid" }), "characterId");
   await expect422(await postPack(u, { numImages: 4 }), "");
-  await expect422(await postPack(u, { negativePrompt: "x".repeat(433) }), "negativePrompt");
+  await expect422(await postPack(u, { negativePrompt: "x".repeat(PACK_USER_NEGATIVE_MAX + 1) }), "negativePrompt");
   const bad = await u.ctx.post("/api/v1/packs", { headers: { "content-type": "application/json" }, data: "{nope" });
   await expectProblem(bad, 422, "VALIDATION_FAILED");
   // Nothing was queued.

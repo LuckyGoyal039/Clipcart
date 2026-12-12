@@ -1699,8 +1699,8 @@ components:
           description: Square 1024x1024, Portrait 896x1152, Landscape 1152x896, Tall 768x1216, Wide 1216x768.
         negativePrompt:
           type: [string, 'null']
-          maxLength: 432
-          description: Added after the shared pack negative prompt.
+          maxLength: 433
+          description: Added after the shared pack negative prompt (the sum stays within 500).
 
     PackCreated:
       type: object
