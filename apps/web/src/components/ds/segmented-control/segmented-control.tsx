@@ -1,6 +1,6 @@
 "use client";
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { cn } from "../_internal/cn";
 import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import type { Option, SlotProps } from "../_internal/types";
@@ -12,7 +12,7 @@ export const segmentedVariants = cva("", {
       /** Separate rounded chips (the composer pickers, gallery filters). */
       chips: "flex flex-wrap items-center gap-1",
       /** One joined track (view switches). */
-      track: "inline-flex items-center gap-0.5 rounded-xl border border-line-control bg-surface-2 p-0.5",
+      track: "relative isolate inline-flex items-center gap-0.5 rounded-xl border border-line-control bg-surface-2 p-0.5",
     },
   },
   defaultVariants: { variant: "chips" },
@@ -25,9 +25,9 @@ export const segmentedItemVariants = cva(
       size: { sm: "px-2.5 py-1.5 text-xs", md: "px-3 py-2 text-sm" },
       shape: { chip: "rounded-lg", pill: "rounded-full" },
       on: {
-        // Solid accent edge (3:1+ on bg and surface); in forced colours the selected item gets the
-        // system Highlight edge so "selected" never depends on a tint that is flattened away.
-        true: "border-accent bg-accent-subtle text-fg forced-colors:border-[Highlight] forced-colors:outline forced-colors:outline-1 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]",
+        // A solid fill (the CTA lime, dark text) that pops in with a little overshoot. In forced colours the
+        // selected item gets the system Highlight edge so "selected" never depends on a fill that is flattened away.
+        true: "animate-spring-pop border-transparent bg-cta text-cta-fg forced-colors:border-[Highlight] forced-colors:outline forced-colors:outline-1 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]",
         false: "border-line-control text-muted hover:bg-surface-2 hover:text-fg",
       },
     },
@@ -79,6 +79,27 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
   const isOff = (i: number) => !!disabled || !!options[i]?.disabled;
   const radio = useRovingRadio(values, value, onValueChange, isOff);
   const itemShape = shape ?? (variant === "track" ? "chip" : undefined);
+  const track = variant === "track";
+  const active = options.findIndex((o) => o.value === value);
+  // Track: one lime "thumb" slides under the selected option with a springy ease. Until it is measured (and
+  // without JS) the selected button paints its own fill, so nothing flashes.
+  const ref = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!track || !el || active < 0) {
+      setThumb(null);
+      return;
+    }
+    const measure = () => {
+      const btn = el.querySelectorAll<HTMLElement>(":scope > button")[active];
+      setThumb(btn ? { x: btn.offsetLeft, w: btn.offsetWidth } : null);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [track, active, options.length]);
 
   return (
     <div
@@ -88,8 +109,17 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
       aria-disabled={disabled || undefined}
       {...testIdAttr(testId)}
       {...rest}
+      ref={ref}
       className={cn(segmentedVariants({ variant }), className)}
     >
+      {track && thumb && (
+        <span
+          aria-hidden
+          data-testid="segmented-thumb"
+          className="pointer-events-none absolute inset-y-0.5 left-0 -z-10 rounded-lg bg-cta transition-[transform,width] duration-500 ease-spring motion-reduce:transition-none forced-colors:hidden"
+          style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
+        />
+      )}
       {options.map((o, i) => {
         const on = o.value === value;
         const Icon = o.icon;
@@ -101,7 +131,10 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
           "data-testid": o.testId ?? slotProps?.item?.["data-testid"],
           className: cn(
             segmentedItemVariants({ size, shape: itemShape, on }),
-            variant === "track" && !on && "border-transparent",
+            track && "duration-300",
+            track && !on && "border-transparent",
+            // The sliding thumb paints the fill; the button stays clear (and does not pop) so the thumb shows.
+            track && on && thumb && "animate-none bg-transparent",
             slotProps?.item?.className,
           ),
         };

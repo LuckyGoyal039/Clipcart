@@ -13,8 +13,8 @@ const twMerge = extendTailwindMerge({
       radius: ["chip", "control", "card", "panel", "pill"],
       shadow: ["card", "raised", "overlay", "accent"],
       spacing: ["page-x", "section"],
-      ease: ["standard", "emphasized", "exit"],
-      animate: ["shimmer", "fade-up", "reveal", "glow", "fade-in", "pop-in", "slide-in-right", "slide-in-left", "slide-in-bottom", "indeterminate"],
+      ease: ["standard", "emphasized", "exit", "spring"],
+      animate: ["shimmer", "fade-up", "reveal", "glow", "fade-in", "pop-in", "spring-pop", "slide-in-right", "slide-in-left", "slide-in-bottom", "indeterminate"],
     },
     // z-index and durations are our own @utility classes (Tailwind v4 has no theme namespace for them).
     classGroups: {
