@@ -115,6 +115,7 @@ export async function eraseUser(
         delete from jobs
          where payload->>'generationId' in (select id::text from generations where user_id = ${user.id})
             or payload->>'characterId' in (select id::text from characters where user_id = ${user.id})
+            or (type = 'face_compare' and payload->>'userId' = ${user.id})
         returning 1)
       select count(*)::int as n from gone`);
     await tx.execute(sql`delete from verification where identifier = ${user.email} or value = ${user.id}`);
