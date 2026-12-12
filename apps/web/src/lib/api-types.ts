@@ -168,6 +168,8 @@ export type Generation = {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  /** The public link while shared (POST .../share), else null. Optional so older fixtures still type-check. */
+  shareUrl?: string | null;
 };
 
 export type FaceMethod = Generation["faceMethod"];

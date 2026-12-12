@@ -16,6 +16,7 @@ import { DeleteGenerationButton, GenerationError, GenerationStatusBadge, LivePro
 import { LoadError } from "@/components/load-error";
 import { useTalkingEnabled, useVideosEnabled } from "@/components/video/video-feature";
 import { ImageScoreBadge, ScoreExplainer } from "@/components/score";
+import { ShareButton } from "@/components/share-button";
 import { useApi } from "@/hooks/use-api";
 import { fmtDuration, isActive, useGeneration } from "@/hooks/use-generation";
 import { api, toastError } from "@/lib/api";
@@ -182,6 +183,7 @@ function Detail({ initial }: { initial: Generation }) {
                 Make it talk
               </LinkButton>
             )}
+            {gen.status === "succeeded" && gen.images.length > 0 && <ShareButton kind="generation" id={gen.id} shareUrl={gen.shareUrl} />}
             {!active && (
               <DeleteGenerationButton
                 gen={gen}

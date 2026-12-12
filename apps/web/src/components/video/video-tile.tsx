@@ -1,4 +1,4 @@
-import { Mic, Play } from "lucide-react";
+import { Link2, Mic, Play } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { cn } from "@/components/ds/_internal/cn";
@@ -58,6 +58,7 @@ export function VideoTile({ video: v, href = `/videos/${v.id}`, className, style
               </span>
             ) : undefined
           }
+          bottomLeft={v.shareUrl ? <Badge className={glass} icon={Link2} testId="shared-chip">Shared</Badge> : undefined}
           bottomRight={
             <Badge className={`${glass} font-mono tabular-nums`} testId="video-duration">
               {length}

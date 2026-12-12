@@ -242,9 +242,13 @@ export const generations = pgTable(
     startedAt: tz("started_at"),
     completedAt: tz("completed_at"),
     updatedAt: updatedAt(),
+    // Public share link (0014): a random URL-safe token while shared, null otherwise (src/server/share.ts).
+    shareToken: text("share_token"),
+    sharedAt: tz("shared_at"),
   },
   (t) => [
     unique("generations_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
+    uniqueIndex("generations_share_token_idx").on(t.shareToken).where(sql`share_token IS NOT NULL`),
     index("generations_user_idx").on(t.userId, t.createdAt.desc()),
     index("generations_char_idx").on(t.characterId, t.createdAt.desc()),
     index("generations_lora_idx").on(t.loraId),
@@ -418,9 +422,13 @@ export const videos = pgTable(
     voice: text("voice"),
     audioDurationMs: integer("audio_duration_ms"),
     ttsEngine: text("tts_engine"),
+    // Public share link (0014), as on generations.
+    shareToken: text("share_token"),
+    sharedAt: tz("shared_at"),
   },
   (t) => [
     unique("videos_user_id_idempotency_key_key").on(t.userId, t.idempotencyKey),
+    uniqueIndex("videos_share_token_idx").on(t.shareToken).where(sql`share_token IS NOT NULL`),
     index("videos_user_idx").on(t.userId, t.createdAt.desc()),
     index("videos_char_idx").on(t.characterId, t.createdAt.desc()),
     index("videos_source_generation_idx").on(t.sourceGenerationId),

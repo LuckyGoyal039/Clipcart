@@ -60,6 +60,12 @@ describe("migrations journal", () => {
     expect(snap("0008").prevId).toBe(snap("0007").id);
   });
 
+  it("keeps the share-links migration's reserved slot (0014, after 0010-0013)", () => {
+    const share = journal.entries.find((e) => e.tag === "0014_share_links");
+    expect(share).toEqual(expect.objectContaining({ idx: 14, when: 1796890000000 }));
+    expect(share!.when).toBeGreaterThan(CLOUD_FIRST_0010);
+  });
+
   it("has a .sql file and a snapshot for every tag", () => {
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);

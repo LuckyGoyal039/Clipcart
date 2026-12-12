@@ -1,4 +1,5 @@
 "use client";
+import { Link2 } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ds/badge/badge";
 import { ImageFrame } from "@/components/ds/image-frame/image-frame";
@@ -32,6 +33,7 @@ export function GalleryTile({ g }: { g: Generation }) {
         imgProps={{ loading: "lazy" }}
         // No character (plain text-to-image): nothing to compare a face with, so no score badge.
         topLeft={badgeImg ? (g.characterId ? <ImageScoreBadge image={badgeImg} size="sm" /> : undefined) : <GenerationStatusBadge gen={g} />}
+        topRight={g.shareUrl ? <Badge className={glass} icon={Link2} testId="shared-chip">Shared</Badge> : undefined}
         bottomLeft={img && isActive(g) ? <GenerationStatusBadge gen={g} /> : undefined}
         bottomRight={
           g.images.length > 1 || g.faceMethod === "prompt_only" ? (
