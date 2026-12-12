@@ -1,6 +1,6 @@
 {
   "id": "bf6cd6c0-bab8-44ea-ba7d-32827561c5f7",
-  "prevId": "603f6ae9-9306-4fa8-bbef-23ff7494e4b1",
+  "prevId": "fe99e5b1-dd29-4ac5-82bb-7d566e17f7bc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1195,6 +1195,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "share_token": {
+          "name": "share_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shared_at": {
+          "name": "shared_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1251,6 +1263,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "generations_share_token_idx": {
+          "name": "generations_share_token_idx",
+          "columns": [
+            {
+              "expression": "share_token",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "share_token IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2367,6 +2395,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "share_token": {
+          "name": "share_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shared_at": {
+          "name": "shared_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2453,6 +2493,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "videos_share_token_idx": {
+          "name": "videos_share_token_idx",
+          "columns": [
+            {
+              "expression": "share_token",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "share_token IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

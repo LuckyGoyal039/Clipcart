@@ -127,6 +127,19 @@ export async function headObject(key: string): Promise<{ size: number; contentTy
   }
 }
 
+/** The object's bytes as a web stream (for a same-origin proxy such as a share card image); null when it is gone. */
+export async function getObjectStream(key: string): Promise<{ body: ReadableStream; contentType?: string; size?: number } | null> {
+  try {
+    const r = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+    if (!r.Body) return null;
+    return { body: r.Body.transformToWebStream(), contentType: r.ContentType, size: r.ContentLength };
+  } catch (e) {
+    const status = (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    if (status === 404 || (e as Error).name === "NoSuchKey" || (e as Error).name === "NotFound") return null;
+    throw e;
+  }
+}
+
 export async function deleteObject(key: string): Promise<void> {
   await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
 }

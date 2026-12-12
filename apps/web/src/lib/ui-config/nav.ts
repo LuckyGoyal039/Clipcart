@@ -24,7 +24,8 @@ export const PROFILE_HREF = "/profile";
 export const APP_NAV: NavConfig = {
   primary: [
     { id: "home", label: "Home", href: HOME_HREF, icon: House, testId: "nav-home" },
-    { id: "create", label: "Create", href: "/create", icon: Sparkles, testId: "nav-create" },
+    // The ad maker (/ad) is a kind of creating.
+    { id: "create", label: "Create", href: "/create", icon: Sparkles, match: (p) => isUnder(p, "/ad"), testId: "nav-create" },
     { id: "characters", label: "Characters", href: "/characters", icon: Users, testId: "nav-characters" },
     {
       id: "gallery",

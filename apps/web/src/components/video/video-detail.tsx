@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ds/dialog/confirm-dialog";
 import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
+import { ShareButton } from "@/components/share-button";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video } from "@/lib/video-types";
 import { VideoPlayer } from "./video-player";
@@ -192,6 +193,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
               Download
             </a>
           )}
+          {v.status === "succeeded" && file && <ShareButton kind="video" id={v.id} shareUrl={v.shareUrl} />}
           {src && (
             <LinkButton href={src} variant="secondary" size="sm" leadingIcon={ArrowLeft} testId="video-source">
               Source

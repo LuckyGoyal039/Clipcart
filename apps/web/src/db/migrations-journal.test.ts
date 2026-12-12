@@ -60,6 +60,12 @@ describe("migrations journal", () => {
     expect(snap("0008").prevId).toBe(snap("0007").id);
   });
 
+  it("keeps the share-links migration's reserved slot (0014, after 0010-0013)", () => {
+    const share = journal.entries.find((e) => e.tag === "0014_share_links");
+    expect(share).toEqual(expect.objectContaining({ idx: 14, when: 1796890000000 }));
+    expect(share!.when).toBeGreaterThan(CLOUD_FIRST_0010);
+  });
+
   it("keeps the face match migration's reserved `when` (0016, after cloud-first's 0010)", () => {
     const fm = journal.entries.find((e) => e.tag === "0016_face_compare");
     expect(fm).toMatchObject({ idx: 16, when: 1796910000000 });
