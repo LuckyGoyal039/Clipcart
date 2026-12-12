@@ -47,9 +47,12 @@ export function VideoPlayer({ url, poster, width, height, label, describedBy, on
   };
 
   const ratio = width && height ? `${width} / ${height}` : "16 / 9";
+  // Never taller than the screen: a portrait or square video at full column width needed scrolling to see it whole.
+  // The width shrinks with the height cap, so the box keeps the video's exact aspect ratio.
+  const fitWidth = `min(100%, calc((100dvh - 12rem) * ${ratio}))`;
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="relative overflow-hidden rounded-panel bg-black shadow-raised ring-1 ring-line" style={{ aspectRatio: ratio }}>
+      <div className="relative mx-auto overflow-hidden rounded-panel bg-black shadow-raised ring-1 ring-line" style={{ aspectRatio: ratio, width: fitWidth }}>
         {!failed && (
           <video
             ref={ref}
