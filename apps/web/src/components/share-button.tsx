@@ -1,6 +1,6 @@
 "use client";
 import { Copy, ExternalLink, Link2, Share2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ds/button/button";
 import { Dialog } from "@/components/ds/dialog/dialog";
 import { Field } from "@/components/ds/field/field";
@@ -26,6 +26,9 @@ export function ShareButton({ kind, id, shareUrl, onChange, className }: ShareBu
   const [url, setUrl] = useState<string | null>(shareUrl ?? null);
   const [busy, setBusy] = useState<"create" | "stop" | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
+  /** Set by create / stop: the control that had focus is gone after the change, so focus moves to its successor. */
+  const moveFocus = useRef(false);
   const path = `/api/v1/${kind === "video" ? "videos" : "generations"}/${id}/share`;
   const what = kind === "video" ? "video" : "image";
 
@@ -37,9 +40,9 @@ export function ShareButton({ kind, id, shareUrl, onChange, className }: ShareBu
   async function create() {
     setBusy("create");
     try {
-      set((await api<{ shareUrl: string }>(path, { method: "POST" })).shareUrl);
-      // The Create button is gone now: put focus on the new link (selected, ready to copy).
-      requestAnimationFrame(() => input.current?.focus());
+      const next = (await api<{ shareUrl: string }>(path, { method: "POST" })).shareUrl;
+      moveFocus.current = true;
+      set(next);
     } catch (e) {
       toastError(e);
     } finally {
@@ -47,10 +50,18 @@ export function ShareButton({ kind, id, shareUrl, onChange, className }: ShareBu
     }
   }
 
+  // Create -> the link (selected, ready to copy); Stop sharing -> Create again.
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (url ? input.current : createButton.current)?.focus();
+  }, [url]);
+
   async function stop() {
     setBusy("stop");
     try {
       await api(path, { method: "DELETE" });
+      moveFocus.current = true;
       set(null);
       notify.success("Sharing stopped", { description: "The link no longer works." });
     } catch (e) {
@@ -106,7 +117,7 @@ export function ShareButton({ kind, id, shareUrl, onChange, className }: ShareBu
       ) : (
         <div className="space-y-3">
           <p className="text-body text-muted">Nobody else can see it yet. Make a link to send it to anyone, for example a recruiter.</p>
-          <Button leadingIcon={Link2} loading={busy === "create"} onClick={create} testId="share-create">
+          <Button ref={createButton} leadingIcon={Link2} loading={busy === "create"} onClick={create} testId="share-create">
             Create public link
           </Button>
         </div>
