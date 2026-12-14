@@ -197,7 +197,9 @@ test("chip colours change between light and dark (tokens, not fixed colours)", a
     await ctx.close();
   }
   expect(colours.light[0]).not.toBe(colours.dark[0]);
-  expect(colours.light[1]).not.toBe(colours.dark[1]);
+  // The selected chip is the lime call-to-action fill with ink text in BOTH themes (by design, --cta / --cta-fg),
+  // so its text colour is the same; the unselected chip's text and border follow the theme.
+  expect(colours.light[1]).toBe(colours.dark[1]);
   expect(colours.light[2]).not.toBe(colours.dark[2]);
 });
 
