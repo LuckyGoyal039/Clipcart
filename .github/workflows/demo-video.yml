@@ -1,0 +1,45 @@
+name: Demo video
+
+# Records the product demo on the live site with the demo account (browse-only: no GPU job, no cost) and
+# uploads the MP4 as an artifact. Start it by pushing a tag `demo-video-<anything>`, or from the Actions tab.
+# Needs the repo secrets DEMO_EMAIL and DEMO_PASSWORD.
+
+on:
+  push:
+    tags: ["demo-video-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: pnpm }
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Record
+        env:
+          DEMO_EMAIL: ${{ secrets.DEMO_EMAIL }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          DEMO_VIDEO_DIR: ${{ github.workspace }}/demo-video
+        run: pnpm --filter web exec playwright test -c playwright.demo.config.ts
+      - name: Convert to MP4 (H.264, 30 fps, web-friendly)
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          raw="$(ls demo-video/*.webm | head -n 1)"
+          ffmpeg -y -loglevel error -i "$raw" -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -r 30 -movflags +faststart -an demo-video/clipcart-demo.mp4
+          ls -la demo-video
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clipcart-demo
+          path: demo-video/clipcart-demo.mp4
+          retention-days: 30
