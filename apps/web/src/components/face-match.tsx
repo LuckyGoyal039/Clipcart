@@ -16,6 +16,7 @@ import { ScoreBadge, type ScoreTone } from "@/components/ds/score/score";
 import { Spinner } from "@/components/ds/spinner/spinner";
 import { PHOTO_ACCEPT } from "@/components/photo-uploader";
 import { scoreBand } from "@/components/score";
+import { useLiveQuery } from "@/hooks/use-live-query";
 import { ApiProblem, api } from "@/lib/api";
 import type { FaceCompare, FaceCompareUploads } from "@/lib/api-types";
 import { preparePhoto } from "@/lib/resize";
@@ -25,7 +26,7 @@ type Side = "a" | "b";
 type Picked = { file: File; url: string };
 type Phase = "pick" | "uploading" | "comparing" | "done" | "failed";
 
-const POLL_MS = 2000;
+const isComparing = (c: FaceCompare) => c.status === "waiting" || c.status === "running";
 
 /** One plain sentence for the result. */
 export function explainFaceCompare(r: Pick<FaceCompare, "score" | "faceA" | "faceB">): string {
@@ -100,7 +101,8 @@ export function FaceMatch() {
   const [photos, setPhotos] = useState<Record<Side, Picked | null>>({ a: null, b: null });
   const [consent, setConsent] = useState(false);
   const [phase, setPhase] = useState<Phase>("pick");
-  const [result, setResult] = useState<FaceCompare | null>(null);
+  /** The compare as the create call answered; useLiveQuery follows it from there. */
+  const [started, setStarted] = useState<FaceCompare | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urls = useRef<string[]>([]);
   const guest = useGuest();
@@ -110,28 +112,11 @@ export function FaceMatch() {
     return () => list.forEach((u) => URL.revokeObjectURL(u));
   }, []);
 
-  // Poll the compare until it is done or failed.
-  const compareId = result?.id;
-  const live = result?.status === "waiting" || result?.status === "running";
-  useEffect(() => {
-    if (!compareId || !live) return;
-    let stop = false;
-    const t = setTimeout(async () => {
-      try {
-        const next = await api<FaceCompare>(`/api/v1/face-compares/${compareId}`);
-        if (stop) return;
-        setResult(next);
-        if (next.status === "done") setPhase("done");
-        if (next.status === "failed") setPhase("failed");
-      } catch {
-        if (!stop) setResult((r) => (r ? { ...r } : r)); // a network blip: poll again
-      }
-    }, POLL_MS);
-    return () => {
-      stop = true;
-      clearTimeout(t);
-    };
-  }, [compareId, live, result]);
+  // Poll the compare until it is done or failed (React Query, paused while the tab is hidden).
+  const { data: result } = useLiveQuery(started ? `/api/v1/face-compares/${started.id}` : null, started, isComparing, {
+    since: (c) => c.createdAt,
+    onFinish: (c) => setPhase(c.status === "done" ? "done" : "failed"),
+  });
 
   const pick = (side: Side, file: File) => {
     const url = URL.createObjectURL(file);
@@ -162,12 +147,12 @@ export function FaceMatch() {
           if (!res.ok) throw new Error(`Upload failed (storage returned ${res.status}).`);
         }),
       );
-      const started = await api<FaceCompare>("/api/v1/face-compares", {
+      const created = await api<FaceCompare>("/api/v1/face-compares", {
         method: "POST",
         json: { keyA: tickets.a.key, keyB: tickets.b.key, consent: true },
       });
-      setResult(started);
-      setPhase(started.status === "done" ? "done" : started.status === "failed" ? "failed" : "comparing");
+      setStarted(created);
+      setPhase(created.status === "done" ? "done" : created.status === "failed" ? "failed" : "comparing");
     } catch (e) {
       setPhase("pick");
       setError(problemText(e));
@@ -179,7 +164,7 @@ export function FaceMatch() {
     urls.current.length = 0;
     setPhotos({ a: null, b: null });
     setConsent(false);
-    setResult(null);
+    setStarted(null);
     setError(null);
     setPhase("pick");
   };

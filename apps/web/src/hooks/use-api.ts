@@ -1,50 +1,46 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiProblem } from "@/lib/api";
+import { keepPreviousData, useQuery, useQueryClient, type Query } from "@tanstack/react-query";
+import { useCallback, type SetStateAction } from "react";
+import { api, type ApiProblem } from "@/lib/api";
+import { apiKey } from "@/lib/query";
 
-/** Tiny GET hook: { data, error, loading, reload, setData }. */
-export function useApi<T>(path: string | null) {
-  const [data, setData] = useState<T | undefined>(undefined);
-  const [error, setError] = useState<ApiProblem | Error | null>(null);
-  const [loading, setLoading] = useState(Boolean(path));
-  // A new path means "loading again": adjust state during render (React's documented pattern for
-  // resetting state when a prop changes), so the effect below never sets state synchronously.
-  const [loadingFor, setLoadingFor] = useState(path);
-  if (loadingFor !== path) {
-    setLoadingFor(path);
-    setLoading(Boolean(path));
-  }
-  const seqRef = useRef(0);
+export type UseApiOptions<T> = {
+  /** Poll while this returns a number of ms (React Query pauses it while the tab is hidden); false stops. */
+  refetchInterval?: number | false | ((query: Query<T, Error, T, ReturnType<typeof apiKey>>) => number | false | undefined);
+  /** Keep showing the last path's data while a new path loads (default). Off where old data would mislead. */
+  keepPrevious?: boolean;
+};
 
-  /** Fetches `path`; state is set only when the request settles. A response that is no longer
-   *  the latest request is dropped. */
-  const load = useCallback((): Promise<void> => {
-    const seq = ++seqRef.current; // bump first so a switch to `null` also drops an in-flight response
-    if (!path) return Promise.resolve();
-    return api<T>(path).then(
-      (d) => {
-        if (seq !== seqRef.current) return;
-        setData(d);
-        setError(null);
-        setLoading(false);
-      },
-      (e: unknown) => {
-        if (seq !== seqRef.current) return;
-        setError(e as Error);
-        setLoading(false);
-      },
-    );
-  }, [path]);
+/**
+ * One GET of `path` through React Query: { data, error, loading, reload, setData }. Components asking for the same
+ * path share one cache entry and one request; a new path keeps showing the last data while it loads; null = no
+ * request. `setData` edits the shared cache (every component showing this path sees the change).
+ */
+export function useApi<T>(path: string | null, options: UseApiOptions<T> = {}) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: apiKey(path),
+    queryFn: () => api<T>(path!),
+    enabled: path !== null,
+    placeholderData: options.keepPrevious === false ? undefined : keepPreviousData,
+    refetchInterval: options.refetchInterval,
+  });
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+  const { refetch } = q;
+  /** Loads again; resolves once the answer is in (errors land in `error`, never thrown). */
   const reload = useCallback(async () => {
-    if (!path) return;
-    setLoading(true);
-    await load();
-  }, [path, load]);
+    if (path) await refetch();
+  }, [path, refetch]);
 
-  return { data, error, loading, reload, setData };
+  const setData = useCallback(
+    (next: SetStateAction<T | undefined>) =>
+      qc.setQueryData<T>(apiKey(path), (old) =>
+        typeof next === "function" ? (next as (p: T | undefined) => T | undefined)(old) : (next as T | undefined),
+      ),
+    [qc, path],
+  );
+
+  // "loading" as before: the first load, a new path still showing the old data, or a Retry after an error.
+  const loading = q.isLoading || (q.isFetching && (q.isPlaceholderData || q.isError));
+  return { data: q.data, error: q.error as ApiProblem | Error | null, loading, reload, setData };
 }

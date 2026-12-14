@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { Toaster } from "@/components/ds/toast/toast";
+import { QueryProvider } from "@/components/query-provider";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, shareMetadata, siteUrl } from "@/lib/site";
 import { DEFAULT_THEME, THEME_KEY, parseTheme, themeInitScript } from "@/lib/theme-config";
 import "./globals.css";
@@ -32,7 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-full bg-bg text-fg">
-        {children}
+        <QueryProvider>{children}</QueryProvider>
         <Toaster />
       </body>
     </html>

@@ -1,6 +1,6 @@
 "use client";
 import { Clapperboard } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { EmptyState } from "@/components/ds/empty-state/empty-state";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { MediaGrid } from "@/components/ds/media-grid/media-grid";
@@ -8,52 +8,25 @@ import { LoadMore } from "@/components/ds/pagination/pagination";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
 import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { LoadError } from "@/components/load-error";
-import { useApi } from "@/hooks/use-api";
-import { api, toastError } from "@/lib/api";
+import { useApiPages } from "@/hooks/use-api-pages";
 import { VIDEO_FILTERS, type VideoFilter } from "@/lib/ui-config/video-options";
-import { isActiveVideo, type Video, type VideoList as VideoPage } from "@/lib/video-types";
+import { isActiveVideo, type Video } from "@/lib/video-types";
 import { VideoTile } from "./video-tile";
 
 const PAGE = 24;
-const listUrl = (filter: VideoFilter, after: string | null) =>
-  `/api/v1/videos?limit=${PAGE}${filter !== "all" ? `&status=${filter}` : ""}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`;
+const listUrl = (filter: VideoFilter) => `/api/v1/videos?limit=${PAGE}${filter !== "all" ? `&status=${filter}` : ""}`;
+const REFRESH_MS = 4000;
 
 /**
- * Every video of the user: a pressed status filter, poster tiles, Load more. Refreshes the first page every 4 s while
- * any tile is queued or running. Used by /videos and by the gallery's Videos view.
+ * Every video of the user: a pressed status filter, poster tiles, Load more. Refreshes the list every 4 s while
+ * any tile is queued or running (React Query, paused while the tab is hidden). Used by /videos and by the gallery's
+ * Videos view.
  */
 export function VideoList() {
   const [filter, setFilter] = useState<VideoFilter>("all");
-  const { data: first, error, loading, reload } = useApi<VideoPage>(listUrl(filter, null));
-  // Pages after the first one (Load more), reset when the filter changes (adjusted during render, no effect).
-  const [more, setMore] = useState<{ filter: VideoFilter; items: Video[]; cursor: string | null } | null>(null);
-  const extra = more?.filter === filter ? more : null;
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  const items = first ? [...first.data, ...(extra?.items ?? []).filter((v) => !first.data.some((f) => f.id === v.id))] : null;
-  const cursor = extra ? extra.cursor : (first?.nextCursor ?? null);
-
-  const anyActive = !!items?.some(isActiveVideo);
-  useEffect(() => {
-    if (!anyActive) return;
-    const t = setInterval(() => {
-      if (!document.hidden) void reload();
-    }, 4000);
-    return () => clearInterval(t);
-  }, [anyActive, reload]);
-
-  async function loadMore() {
-    if (!cursor) return;
-    setLoadingMore(true);
-    try {
-      const page = await api<VideoPage>(listUrl(filter, cursor));
-      setMore({ filter, items: [...(extra?.items ?? []), ...page.data], cursor: page.nextCursor });
-    } catch (e) {
-      toastError(e);
-    } finally {
-      setLoadingMore(false);
-    }
-  }
+  const { items, error, loading, reload, loadMore, hasMore, loadingMore } = useApiPages<Video>(listUrl(filter), {
+    refetchInterval: (list) => (list.some(isActiveVideo) ? REFRESH_MS : false),
+  });
 
   return (
     <div>
@@ -69,7 +42,7 @@ export function VideoList() {
       />
       {error ? (
         <LoadError error={error} onRetry={reload} />
-      ) : loading && !first ? (
+      ) : loading && !items ? (
         <MediaGrid columns={4} aria-busy>
           {Array.from({ length: 8 }, (_, i) => (
             <li key={i}>
@@ -95,7 +68,7 @@ export function VideoList() {
           <LoadMore
             className="mt-8"
             shown={items.length}
-            hasMore={!!cursor}
+            hasMore={hasMore}
             loading={loadingMore}
             onLoadMore={() => void loadMore()}
             noun={items.length === 1 ? "video" : "videos"}

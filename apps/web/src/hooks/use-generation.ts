@@ -1,72 +1,20 @@
 "use client";
-import { useEffect, useEffectEvent, useState } from "react";
-import { api } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { useLiveQuery } from "@/hooks/use-live-query";
 import { TERMINAL_STATUSES, type Generation } from "@/lib/api-types";
 
 export const isActive = (g: Pick<Generation, "status">) => !TERMINAL_STATUSES.includes(g.status);
 
 /**
- * Live status of one generation (design §6 / D4): poll GET every 2 s, every 4 s once it is
- * older than 30 s, pause while the tab is hidden, stop at a terminal status.
+ * Live status of one generation (design §6 / D4), through React Query (useLiveQuery): poll GET every 2 s, every 4 s
+ * once it is older than 30 s, pause while the tab is hidden, stop at a terminal status (then `onFinish`).
  */
 export function useGeneration(initial: Generation, onFinish?: (g: Generation) => void) {
-  const [gen, setGen] = useState(initial);
-  // A different generation is shown: reset during render (no effect, no extra commit).
-  const [shownId, setShownId] = useState(initial.id);
-  if (shownId !== initial.id) {
-    setShownId(initial.id);
-    setGen(initial);
-  }
-  // Latest values for the polling loop, read without restarting it.
-  const latestGen = useEffectEvent(() => gen);
-  const finished = useEffectEvent((g: Generation) => onFinish?.(g));
-
-  const id = gen.id;
-  useEffect(() => {
-    if (!isActive(latestGen())) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-    let inFlight = false;
-
-    const delay = () => (Date.now() - Date.parse(latestGen().createdAt) < 30_000 ? 2000 : 4000);
-
-    const tick = async () => {
-      if (stopped || inFlight) return;
-      if (document.hidden) return; // resumes on visibilitychange
-      inFlight = true;
-      try {
-        const next = await api<Generation>(`/api/v1/generations/${id}`);
-        if (stopped) return;
-        setGen(next);
-        if (!isActive(next)) {
-          stopped = true;
-          finished(next);
-          return;
-        }
-      } catch {
-        // transient error: keep polling at the normal pace
-      } finally {
-        inFlight = false;
-      }
-      if (!stopped) timer = setTimeout(tick, delay());
-    };
-
-    const onVisible = () => {
-      if (!document.hidden && !stopped) {
-        clearTimeout(timer);
-        void tick();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    timer = setTimeout(tick, delay());
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [id]);
-
-  return [gen, setGen] as const;
+  const { data, setData } = useLiveQuery(`/api/v1/generations/${initial.id}`, initial, isActive, {
+    since: (g) => g.createdAt,
+    onFinish,
+  });
+  return [data ?? initial, setData] as const;
 }
 
 /** Seconds since `from` (ticks every second while `running`). */

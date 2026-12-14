@@ -1,82 +1,69 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useApi } from "@/hooks/use-api";
+import type { Photo } from "@/lib/api-types";
+import { apiKey, pollDelay } from "@/lib/query";
+import { isChecking } from "@/lib/ui-config/photo-status";
 
-const FAST_MS = 2000;
-const SLOW_MS = 4000;
-const SLOW_AFTER_MS = 30_000;
 /** An open tab must not keep the database awake forever (Neon compute hours). */
 export const GIVE_UP_AFTER_MS = 10 * 60_000;
 
+/** When the current round of checks started, per cached photo list (set and read only by the poll timer). */
+const roundStart = new WeakMap<object, number>();
+
 /**
- * Polls the photo list while any photo is waiting for or in the face check (mirrors
- * use-generation.ts): every 2 s, every 4 s after 30 s, paused while the tab is hidden, stopped
- * when nothing is pending. After 10 minutes it gives up (`stalled`) until `retry()`.
+ * A character's photo list (React Query, shared with every other view of the same list), polled while any photo is
+ * waiting for or in the face check: every 2 s, every 4 s after 30 s, paused while the tab is hidden, stopped when
+ * nothing is pending. After 10 minutes it gives up (`stalled`) until `retry()`.
  * `onSettled` runs when the last pending photo is done, so the character readiness refreshes.
  */
-export function usePhotoPolling(pending: number, reload: () => Promise<void>, onSettled?: () => void) {
+export function usePhotoList(characterId: string, onSettled?: () => void) {
   const [stalled, setStalled] = useState(false);
   const [epoch, setEpoch] = useState(0);
-  const reloadRef = useRef(reload);
-  const settledRef = useRef(onSettled);
-  const prevPending = useRef(pending);
-  const active = pending > 0 && !stalled;
+  const qc = useQueryClient();
+  const path = `/api/v1/characters/${characterId}/photos`;
 
-  useEffect(() => {
-    reloadRef.current = reload;
-    settledRef.current = onSettled;
+  const list = useApi<{ data: Photo[] }>(path, {
+    refetchInterval: (query) => {
+      const pending = (query.state.data?.data ?? []).some(isChecking);
+      if (!pending || stalled) {
+        roundStart.delete(query);
+        return false;
+      }
+      if (!roundStart.has(query)) roundStart.set(query, Date.now());
+      return pollDelay(roundStart.get(query)!);
+    },
   });
+  const checking = (list.data?.data ?? []).filter(isChecking).length;
+  const active = checking > 0 && !stalled;
 
-  useEffect(() => {
-    if (prevPending.current > 0 && pending === 0) settledRef.current?.();
-    prevPending.current = pending;
-  }, [pending]);
-
+  // A round of checks gives up after 10 minutes.
   useEffect(() => {
     if (!active) return;
-    const started = Date.now();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-    let inFlight = false;
-    const delay = () => (Date.now() - started < SLOW_AFTER_MS ? FAST_MS : SLOW_MS);
-
-    const tick = async () => {
-      if (stopped || inFlight) return;
-      if (document.hidden) return; // resumes on visibilitychange
-      if (Date.now() - started > GIVE_UP_AFTER_MS) {
-        stopped = true;
-        setStalled(true);
-        return;
-      }
-      inFlight = true;
-      try {
-        await reloadRef.current();
-      } catch {
-        // transient error: keep polling at the normal pace
-      } finally {
-        inFlight = false;
-      }
-      if (!stopped) timer = setTimeout(tick, delay());
-    };
-    const onVisible = () => {
-      if (!document.hidden && !stopped) {
-        clearTimeout(timer);
-        void tick();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    timer = setTimeout(tick, delay());
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    const t = setTimeout(() => setStalled(true), GIVE_UP_AFTER_MS);
+    return () => clearTimeout(t);
   }, [active, epoch]);
 
+  const settled = useRef(onSettled);
+  const prevChecking = useRef(checking);
+  useEffect(() => {
+    settled.current = onSettled;
+  });
+  useEffect(() => {
+    if (prevChecking.current > 0 && checking === 0) settled.current?.();
+    prevChecking.current = checking;
+  }, [checking]);
+
+  const { reload } = list;
   const retry = useCallback(() => {
+    // Retry starts a new round: fast polling again, and a new 10 minute limit.
+    const q = qc.getQueryCache().find({ queryKey: apiKey(path), exact: true });
+    if (q) roundStart.delete(q);
     setStalled(false);
     setEpoch((e) => e + 1);
-    void reloadRef.current();
-  }, []);
+    void reload();
+  }, [qc, path, reload]);
 
-  return { polling: active, stalled: stalled && pending > 0, retry };
+  return { ...list, checking, polling: active, stalled: stalled && checking > 0, retry };
 }

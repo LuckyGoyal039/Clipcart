@@ -16,13 +16,12 @@ import { notify } from "@/components/ds/toast/toast";
 import { LoadError } from "@/components/load-error";
 import { PhotoDropzone, PhotoUploadGrid } from "@/components/photo-uploader";
 import { useTalkingEnabled, useVideosEnabled } from "@/components/video/video-feature";
-import { useApi } from "@/hooks/use-api";
-import { usePhotoPolling } from "@/hooks/use-photo-polling";
+import { usePhotoList } from "@/hooks/use-photo-polling";
 import { usePhotoUploads } from "@/hooks/use-photo-uploads";
 import { api, toastError } from "@/lib/api";
 import type { Character, Photo } from "@/lib/api-types";
 import { MAX_PHOTOS_PER_CHARACTER } from "@/lib/schemas";
-import { PHOTO_STATUS, isChecking, photoBadgeKey, photoBadgeTitle } from "@/lib/ui-config/photo-status";
+import { PHOTO_STATUS, photoBadgeKey, photoBadgeTitle } from "@/lib/ui-config/photo-status";
 
 /** Status of one photo's face check. data-* attributes are the stable test hooks. */
 function PhotoStatusBadge({ photo }: { photo: Photo }) {
@@ -57,7 +56,7 @@ export function CharacterPhotos({
   /** Bump to reload the list (e.g. after "Re-analyze all" in the header). */
   refreshKey?: number;
 }) {
-  const { data, error, reload } = useApi<{ data: Photo[] }>(`/api/v1/characters/${character.id}/photos`);
+  const { data, error, reload, checking, stalled, retry } = usePhotoList(character.id, onChanged);
   const videosOn = useVideosEnabled();
   const talkingOn = useTalkingEnabled();
   const uploads = usePhotoUploads();
@@ -65,8 +64,6 @@ export function CharacterPhotos({
   const [rechecking, setRechecking] = useState<string | null>(null);
   const photos = data?.data ?? [];
   const pendingReady = uploads.items.filter((i) => i.status === "ready").length;
-  const checking = photos.filter(isChecking).length;
-  const { stalled, retry } = usePhotoPolling(checking, reload, onChanged);
 
   // Reconcile the header with the list: when the verdict lands between the character load and the
   // photo-list load, the list is already settled (no pending -> settled transition ever fires) while

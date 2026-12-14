@@ -12,9 +12,8 @@ import { Skeleton } from "@/components/ds/skeleton/skeleton";
 import { GalleryTile } from "@/components/gallery-tile";
 import { LoadError } from "@/components/load-error";
 import { VideoList } from "@/components/video/video-list";
-import { useApi } from "@/hooks/use-api";
-import { api, toastError } from "@/lib/api";
-import type { Generation, GenerationStatus, Page } from "@/lib/api-types";
+import { useApiPages } from "@/hooks/use-api-pages";
+import type { Generation, GenerationStatus } from "@/lib/api-types";
 
 type Filter = GenerationStatus | "all";
 type Kind = "images" | "videos";
@@ -46,22 +45,9 @@ export default function GalleryPage() {
   // ?pack=<id> (Create's "See the pack in Gallery"): only that photoshoot pack's images.
   const pack = /^[0-9a-f-]{36}$/i.test(params.get("pack") ?? "") ? params.get("pack") : null;
   const path = `/api/v1/generations?limit=24${filter === "all" ? "" : `&status=${filter}`}${pack ? `&packId=${pack}` : ""}`;
-  const { data, error, loading, reload, setData } = useApi<Page<Generation>>(kind === "images" ? path : null);
-  const [more, setMore] = useState(false);
-  const items = data?.data ?? [];
-
-  async function loadMore() {
-    if (!data?.nextCursor) return;
-    setMore(true);
-    try {
-      const next = await api<Page<Generation>>(`${path}&cursor=${encodeURIComponent(data.nextCursor)}`);
-      setData({ data: [...data.data, ...next.data], nextCursor: next.nextCursor });
-    } catch (e) {
-      toastError(e);
-    } finally {
-      setMore(false);
-    }
-  }
+  const list = useApiPages<Generation>(kind === "images" ? path : null);
+  const { error, loading, reload } = list;
+  const items = list.items ?? [];
 
   return (
     <div>
@@ -98,7 +84,7 @@ export default function GalleryPage() {
           )}
           {error ? (
             <LoadError error={error} onRetry={reload} />
-          ) : loading && !data ? (
+          ) : loading && !list.items ? (
             <div className={GRID} aria-busy>
               {Array.from({ length: 10 }).map((_, i) => (
                 <Skeleton key={i} shape="image" />
@@ -120,7 +106,7 @@ export default function GalleryPage() {
                   </li>
                 ))}
               </ul>
-              <LoadMore className="mt-8" shown={items.length} hasMore={!!data?.nextCursor} loading={more} onLoadMore={loadMore} noun={items.length === 1 ? "generation" : "generations"} />
+              <LoadMore className="mt-8" shown={items.length} hasMore={list.hasMore} loading={list.loadingMore} onLoadMore={() => void list.loadMore()} noun={items.length === 1 ? "generation" : "generations"} />
             </>
           )}
         </>
