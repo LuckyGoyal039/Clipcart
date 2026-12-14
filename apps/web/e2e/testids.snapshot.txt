@@ -147,6 +147,10 @@ home-recent-grid
 home-use-cases
 how-*
 how-author
+how-bar-*-*
+how-chart-cost
+how-chart-face
+how-chart-time
 how-contact
 how-diagram
 how-email-*
@@ -155,6 +159,9 @@ how-linkedin-*
 how-number-*
 how-repo-link-*
 how-results-link
+how-steps
+how-total-cost
+how-try-link
 image-count
 image-count-picker
 landing-demo

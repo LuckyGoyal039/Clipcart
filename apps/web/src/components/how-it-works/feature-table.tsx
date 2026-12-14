@@ -1,14 +1,20 @@
 "use client";
+import { Badge } from "@/components/ds/badge/badge";
 import { Table, type Column } from "@/components/ds/table/table";
-import type { FeatureRow } from "@/lib/how-it-works";
+import type { IoRow } from "@/lib/how-it-works";
 
-const COLUMNS: Column<FeatureRow>[] = [
-  { id: "feature", header: "Feature", cell: (r) => <span className="font-medium text-fg">{r.feature}</span>, className: "w-48" },
-  { id: "models", header: "Models", cell: (r) => r.models },
-  { id: "runs-on", header: "Runs on", cell: (r) => <span className="text-muted">{r.runsOn}</span> },
+const COLUMNS: Column<IoRow>[] = [
+  { id: "io", header: "Input → output", cell: (r) => <span className={r.built ? "font-medium text-fg" : "font-medium text-muted"}>{r.io}</span>, className: "w-72" },
+  {
+    id: "status",
+    header: "Status",
+    cell: (r) => (r.built ? <Badge tone="ok">Built</Badge> : <Badge>Not built</Badge>),
+    className: "w-28",
+  },
+  { id: "result", header: "What you get", cell: (r) => <span className="text-muted">{r.result}</span> },
 ];
 
-/** "What each feature uses": a table on wide screens, one card per feature on phones. */
-export function FeatureTable({ rows, caption }: { rows: FeatureRow[]; caption: string }) {
+/** "Inputs in, media out": a table on wide screens, one card per row on phones. */
+export function FeatureTable({ rows, caption }: { rows: IoRow[]; caption: string }) {
   return <Table rows={rows} columns={COLUMNS} rowKey={(r) => r.id} caption={caption} hideCaption mobile="cards" testId="how-feature-table" />;
 }

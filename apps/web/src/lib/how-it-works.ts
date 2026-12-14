@@ -1,268 +1,215 @@
 /**
- * Everything the public /how-it-works page says, in one place. Every number here is copied from the
- * repo's own measurements; the `source` notes say where. Change a number only when that source changes.
+ * Everything the public /how-it-works (system design) page says, in one place. Every number is copied
+ * from the repo's own measurements (README.md "Measurements"). Change a number only when that source changes.
  */
-import { Cloud, Cpu, Database, HardDrive, Monitor } from "lucide-react";
-import type { FlowStep } from "@/components/ds/flow-diagram/flow-diagram";
 
 export const HOW_IT_WORKS_PATH = "/how-it-works";
 export const HOW_IT_WORKS_LABEL = "System design";
 
-/** The page is written for engineers and hiring managers, not for people using the app. */
+/** Written for engineers and hiring managers, not for people using the app. */
 export const PITCH = {
-  eyebrow: "System design",
-  title: "How ClipCart is built",
-  body: "ClipCart is an AI image and video app that keeps one person's face in every scene. I built it end to end on my own: web app, API, job queue, GPU workers, evaluation, CI and releases. This page covers the architecture, how jobs stay reliable and cheap, and how it ships.",
+  eyebrow: "Welcome to ClipCart's internal system design",
+  title: "How to build your own ClipCart",
+  body: "ClipCart turns one photo of a person into new images, short videos and talking videos that keep their face. This page shows how it works under the hood, built end to end by one engineer.",
 };
 
-export type HeadlineNumber = { id: string; label: string; value: string; hint: string; source: string };
+/** In-page links under the hero (the ids are the section ids below). */
+export const SECTION_LINKS = [
+  { id: "stack", label: "Stack" },
+  { id: "what", label: "What it does" },
+  { id: "architecture", label: "Architecture" },
+  { id: "components", label: "Components" },
+  { id: "numbers", label: "Numbers" },
+  { id: "contact", label: "Contact" },
+];
 
-/** The 3-number strip. */
+export type HeadlineNumber = { id: string; label: string; value: string; hint: string };
+
+/** The 4 stats in the hero. */
 export const HEADLINE_NUMBERS: HeadlineNumber[] = [
-  {
-    id: "face-match",
-    label: "Face kept (InstantID)",
-    value: "95.3%",
-    hint: "vs 1.6% with the prompt only, on 128 test images",
-    source: "README.md, Measurements → Test bench (quick run quick-2026-12-09, Modal L4)",
-  },
-  {
-    id: "image",
-    label: "One image",
-    value: "82 s",
-    hint: "$0.038 for a 1024 px image, cold start included",
-    source: "README.md, Measurements → Cloud jobs (Modal dev deployment, 2026-12-09)",
-  },
-  {
-    id: "video",
-    label: "One video clip",
-    value: "90 s",
-    hint: "$0.041 of L4 GPU + $0.0024 of CPU per LTX-Video clip",
-    source: "README.md, Measurements → Cloud jobs (Modal dev deployment, 2026-12-09)",
-  },
+  { id: "face-match", label: "Face kept", value: "95.3%", hint: "InstantID, vs 1.6% without a face lock" },
+  { id: "image", label: "One image", value: "82 s", hint: "click to result, GPU cold start included" },
+  { id: "video", label: "One AI video clip", value: "90 s", hint: "LTX-Video on an L4 GPU" },
+  { id: "total", label: "Whole cloud test", value: "$0.16", hint: "every real run, on Modal billing" },
 ];
 
-export const NUMBERS_NOTE =
-  "Measured end to end on the cloud deployment on 2026-12-09. The face test used 4 synthetic people, so its interval (84.3–100%) is wide.";
+export type StackLayer = { id: string; layer: string; items: string[] };
 
+export const STACK: StackLayer[] = [
+  { id: "frontend", layer: "Frontend", items: ["TypeScript", "Next.js 16", "React 19", "Tailwind CSS v4", "React Query"] },
+  { id: "backend", layer: "Backend", items: ["Next.js API routes", "Better Auth", "Zod", "OpenAPI"] },
+  { id: "worker", layer: "AI worker", items: ["Python 3.11", "PyTorch", "Diffusers", "InsightFace", "ffmpeg", "Modal GPUs"] },
+  { id: "database", layer: "Database", items: ["PostgreSQL (Neon)", "Drizzle ORM", "Expand-only migrations"] },
+  { id: "storage", layer: "File storage", items: ["S3-compatible bucket", "Backblaze B2", "Signed URLs"] },
+  { id: "shipping", layer: "Shipping", items: ["GitHub Actions", "Playwright", "Vitest", "pytest", "Vercel"] },
+];
+
+export type IoRow = { id: string; io: string; built: boolean; result: string };
+
+/** "Inputs in, media out": what is built, and what is not (listed on purpose, so the scope is clear). */
+export const IO_ROWS: IoRow[] = [
+  { id: "text-image", io: "Text → image", built: true, result: "Type a prompt, get an image (no person needed)" },
+  { id: "face-image", io: "Text + face photo → image", built: true, result: "The same person in any scene you describe; the face stays theirs" },
+  { id: "photoshoot", io: "One photo → photoshoot", built: true, result: "One click, 5 scenes: travel, headshots, cinematic, festive, lifestyle" },
+  { id: "image-video", io: "Image → video", built: true, result: "Animates one of your images into a short clip" },
+  { id: "story", io: "Several images → story video", built: true, result: "2–6 scenes joined into one video, optional voiceover" },
+  { id: "talking", io: "Photo + script → talking video", built: true, result: "The person says your script, up to 3 minutes" },
+  { id: "ad", io: "Product details → video ad", built: true, result: "Product name + selling points → a talking ad with captions" },
+  { id: "face-match", io: "Photo + photo → match score", built: true, result: "Face match game: how alike two faces are, as a %" },
+  { id: "not-built", io: "Video → video · video → text · image → text", built: false, result: "Out of scope for now" },
+];
+
+export type Note = { id: string; title: string; body: string };
+
+export const USE_CASES: Note[] = [
+  { id: "creators", title: "Creators", body: "Put yourself into any scene without a photoshoot." },
+  { id: "brands", title: "Small brands", body: "A talking product ad from one photo and three selling points." },
+  { id: "stories", title: "Storytelling", body: "Turn a few images into one narrated short video." },
+];
+
+/** The numbered steps of the architecture diagram, in order (the numbers on its arrows). */
 export const ARCHITECTURE = {
-  title: "Where a request goes",
-  body: "Nothing runs, and nothing is billed, while nobody is using it. A request wakes only the worker pool it needs.",
-  label: "How a request flows through ClipCart",
+  label: "How one request flows through ClipCart",
   steps: [
-    {
-      id: "browser",
-      title: "Browser",
-      detail: "Uploads photos straight to storage with signed links, then polls the job's status.",
-      icon: Monitor,
-    },
-    {
-      id: "web",
-      title: "Next.js on Vercel",
-      detail: "Pages and the API. Checks limits and budgets, writes the job, wakes Modal.",
-      icon: Cloud,
-    },
-    {
-      id: "queue",
-      title: "Postgres jobs queue (Neon)",
-      detail: "The jobs table is the queue. A worker claims the oldest job with FOR UPDATE SKIP LOCKED.",
-      icon: Database,
-    },
-    {
-      id: "modal",
-      title: "Modal workers",
-      detail: "Each pool wakes on demand, empties the queue, then scales to zero.",
-      icon: Cpu,
-      tags: ["L4 GPU", "A10 GPU", "CPU"],
-    },
-    {
-      id: "storage",
-      title: "Object storage (Backblaze B2, S3-compatible)",
-      detail: "Photos, images and videos in a private bucket.",
-      icon: HardDrive,
-    },
-  ] satisfies FlowStep[],
-  returnNote: "Back to the browser: the finished image or video is shown through a signed link to the private bucket.",
+    { id: "upload", title: "Upload", body: "the photo goes straight to storage with a signed link." },
+    { id: "request", title: "Request", body: "the browser asks the web app for a generation." },
+    { id: "insert", title: "Insert job", body: "after checking limits and budget, the web app writes a job row." },
+    { id: "wake", title: "Wake", body: "the web app wakes the worker; no GPU runs while the queue is empty." },
+    { id: "claim", title: "Claim", body: "one worker locks the job (FOR UPDATE SKIP LOCKED), so it never runs twice." },
+    { id: "save", title: "Save", body: "the model's output goes to storage." },
+    { id: "status", title: "Status", body: "the worker writes progress and “done” back to the job." },
+    { id: "poll", title: "Poll", body: "the browser checks every 2 s (4 s after 30 s) and shows the result." },
+  ] satisfies Note[],
+  why: [
+    { id: "idle", title: "No idle GPU bill.", body: "The worker starts when a job waits and stops when the queue is empty." },
+    { id: "files", title: "Files skip the server.", body: "Signed links keep big files off Vercel." },
+    { id: "queue", title: "The database is the queue.", body: "One less service to run; jobs survive restarts." },
+  ] satisfies Note[],
+  models: [
+    { id: "sdxl", title: "SDXL + InstantID", body: "SDXL draws the image; InstantID locks the face" },
+    { id: "lora", title: "LoRA", body: "learns one character (optional)" },
+    { id: "ltx", title: "LTX-Video", body: "animates an image" },
+    { id: "talk", title: "Ditto + Kokoro", body: "talking head + voice" },
+    { id: "arcface", title: "ArcFace", body: "scores face similarity" },
+  ] satisfies Note[],
 };
 
-export type FeatureRow = { id: string; feature: string; models: string; runsOn: string };
+export type Component = { id: string; title: string; body?: string; points?: string[] };
 
-/** Model names as in README.md (What it does, Tech stack) and THIRD_PARTY_NOTICES.md. */
-export const FEATURES: FeatureRow[] = [
+/** Each box from the diagram, in plain words. */
+export const COMPONENTS: Component[] = [
   {
-    id: "image",
-    feature: "Image",
-    models: "SDXL base 1.0 + InstantID (face lock); ArcFace scores every image",
-    runsOn: "Modal L4 GPU",
+    id: "web",
+    title: "Web app (Vercel)",
+    body: "Serves the pages and the API. Checks every request (a valid prompt, 1/2/4 images, a character you own) and enforces the daily limit and GPU budget before any job exists.",
   },
   {
-    id: "animate",
-    feature: "Animate (image → video)",
-    models: "LTX-Video 0.9.8 2B distilled",
-    runsOn: "Modal CPU pool + L4 GPU",
+    id: "auth",
+    title: "Auth (Better Auth)",
+    body: "Email login and guest sessions: try it free with 1 image and no sign-up. Signing up later keeps the guest's work.",
   },
-  {
-    id: "talking",
-    feature: "Talking clip",
-    models: "Kokoro-82M (voice) + Ditto (talking head)",
-    runsOn: "Modal CPU (voice) + L4 GPU (face)",
-  },
-  {
-    id: "photo-check",
-    feature: "Character photo checks",
-    models: "InsightFace (face detection + ArcFace): no face, several faces, too small, blurry, duplicate, different person",
-    runsOn: "Modal CPU pool",
-  },
-  {
-    id: "lora",
-    feature: "LoRA training",
-    models: "SDXL LoRA (diffusers DreamBooth LoRA recipe, peft)",
-    runsOn: "Modal A10 GPU",
-  },
-];
-
-export type ProofStep = { id: string; title: string; body: string };
-
-/** Plain-language version of docs/architecture.md, section 7 "Measuring face consistency". */
-export const FACE_PROOF = {
-  title: "How we prove the face stays the same",
-  steps: [
-    {
-      id: "people",
-      title: "Made-up people only",
-      body: "The test uses 7 synthetic people with 14 photos each. No real person's face is used.",
-    },
-    {
-      id: "holdout",
-      title: "Keep some photos back",
-      body: "A few photos of each person are never shown to the generator. They are the answer key.",
-    },
-    {
-      id: "threshold",
-      title: "Set a fair pass mark",
-      body: "The pass mark is the ArcFace score at which only 1% of pairs of different people would pass, set on 42 other synthetic people.",
-    },
-    {
-      id: "same-test",
-      title: "Same test for every method",
-      body: "Every method gets the same people, prompts and seeds: 24 prompts in 8 categories.",
-    },
-    {
-      id: "intervals",
-      title: "Show the uncertainty",
-      body: "Every number comes with a 95% interval, so a lucky run cannot pass for a real difference.",
-    },
-  ] satisfies ProofStep[],
-  linkLabel: "See the full face-lock test results",
-  linkHref: "/leaderboard",
-};
-
-export type Decision = { id: string; title: string; body: string };
-
-/** From README.md "Key engineering decisions" and docs/runbooks/release.md (expand/contract rule). */
-export const DECISIONS: Decision[] = [
+  { id: "postgres", title: "Postgres (Neon)", body: "Users, characters, photos and generations. The jobs table doubles as the work queue." },
   {
     id: "queue",
-    title: "The queue is a Postgres table",
-    body: "Workers claim jobs with FOR UPDATE SKIP LOCKED. No Redis or SQS to run, and a job is written in the same transaction as the request, so it never points at a missing row.",
+    title: "Job queue",
+    points: ["One worker claims each job", "An idempotency key turns a double-clicked Generate into one job", "A sweeper retries or expires stuck jobs"],
   },
   {
-    id: "scale-to-zero",
-    title: "GPUs scale to zero",
-    body: "A worker pool starts only when there is work, empties the queue and stops. Idle costs $0; the price is about 30 s of model loading on a cold start.",
-  },
-  {
-    id: "cost-guards",
-    title: "Cost guards at every layer",
-    body: "A hard $29/month cap on Modal, daily and monthly budgets checked by the web app, the wake call and every worker before each job, a kill switch and per-user limits.",
-  },
-  {
-    id: "plugins",
-    title: "Models are plug-ins",
-    body: "Video engines sit behind one fixed interface. Swapping the placeholder for LTX-Video changed no worker, database, API or UI code.",
-  },
-  {
-    id: "migrations",
-    title: "Expand-only migrations",
-    body: "A release may only add to the database schema, never drop or rename. CI checks every migration, so the code that is live keeps working while a release rolls out.",
-  },
-  {
-    id: "contracts",
-    title: "Contract tests between TypeScript and Python",
-    body: "Lists shared by the web app and the Python workers, like the camera presets, must match each other and the OpenAPI spec. Tests fail if they drift.",
-  },
-];
-
-/** What keeps a job correct when clicks repeat, workers crash or storage fails (all in the code: queue, sweeper, budgets). */
-export const RELIABILITY: Decision[] = [
-  {
-    id: "idempotency",
-    title: "Idempotent create calls",
-    body: "Create requests carry an Idempotency-Key. A double click or a network retry returns the same job instead of making and billing a second one.",
-  },
-  {
-    id: "claim",
-    title: "Claim, lock, retry",
-    body: "A worker claims a job with FOR UPDATE SKIP LOCKED and records itself as the owner. Short failures (a storage hiccup, a cold GPU) are retried; a final failure shows the user a clear error code.",
-  },
-  {
-    id: "sweeper",
-    title: "A sweeper cleans up",
-    body: "A Modal cron runs every 30 minutes: it fails jobs whose worker died, removes guest accounts not signed up within 24 hours, and a daily pass deletes files whose database row is gone.",
-  },
-  {
-    id: "budget",
-    title: "Reserve the cost before queueing",
-    body: "A job's worst-case cost is reserved against the daily and monthly budget before it is queued. A usage ledger records the real GPU seconds and dollars of every job.",
+    id: "worker",
+    title: "AI worker (Modal)",
+    points: ["Photo check: finds the face, rejects blurry or tiny photos", "Image: SDXL + InstantID", "Video: LTX-Video · Talking: Kokoro + Ditto · Story: ffmpeg"],
   },
   {
     id: "storage",
-    title: "Private by default",
-    body: "The browser uploads straight to a private bucket with short-lived signed links, and every image or video is served the same way. Public share links are opt-in tokens that can be revoked.",
+    title: "Object storage (B2)",
+    body: "Every photo, image and video. Uploads go straight from the browser with signed links, so files never pass through the web server.",
   },
   {
-    id: "abuse",
-    title: "Limits for strangers",
-    body: "Guests get one free image, capped per IP per day and site-wide per day. Signed-in users have per-user queue and daily limits; every write route is closed to guests unless it opts in.",
+    id: "cost",
+    title: "Cost guards",
+    points: ["Daily and monthly spend caps, plus an owner kill switch", "Each job reserves its cost before it runs, so the budget can't be overspent"],
   },
-];
-
-/** How a change reaches production (.github/workflows/ci.yml, e2e.yml, release.yml). */
-export const SHIPPING: Decision[] = [
   {
     id: "ci",
-    title: "Every pull request",
-    body: "Lint, typecheck and a production build; a Storybook build; 2,300+ Python tests; a migration guard; and Playwright end-to-end tests in 4 shards against a throwaway Postgres and MinIO.",
-  },
-  {
-    id: "release",
-    title: "Release pipeline",
-    body: "Merging to main builds a staged deployment, runs the database migrations on production, then promotes the build and smoke-tests the live site. The old code keeps serving until the new one is ready.",
-  },
-  {
-    id: "rollback",
-    title: "Rolling back",
-    body: "The site rolls back in one click on Vercel; migrations only add, so old code still works on the new schema. One command pauses every GPU worker (a kill switch checked before each job).",
+    title: "CI/CD",
+    points: ["Every change: lint, type checks, Python tests, ~400 browser tests", "Release: build → migrate the database (expand-only) → go live → smoke test"],
   },
 ];
 
-export const STACK = [
-  "Next.js 16 + TypeScript",
-  "Better Auth",
-  "Drizzle ORM",
-  "Postgres (Neon)",
-  "Python 3.11 workers",
-  "Modal (L4, A10 GPUs, CPU)",
-  "Backblaze B2 (S3 API)",
-  "Vercel",
-  "GitHub Actions",
-  "Playwright",
-  "Storybook",
-];
+export type Bar = {
+  id: string;
+  label: string;
+  /** Small grey text after the label ("1024 px"). */
+  note?: string;
+  value: number;
+  /** The value as shown at the bar's end ("82 s"). */
+  display: string;
+  /** Hover / focus text: the breakdown. */
+  tip: string;
+  /** A comparison bar, drawn in grey. */
+  rest?: boolean;
+};
+
+export type BarChartData = { id: string; title: string; description: string; max: number; ticks: string[]; columns: [string, string, string]; bars: Bar[] };
+
+/** Time per job: seconds from the click to the finished result, cold start included (README "Cloud jobs"). */
+export const TIME_CHART: BarChartData = {
+  id: "time",
+  title: "Time per job",
+  description: "Seconds from clicking the button to the finished result, cold start included.",
+  max: 450,
+  ticks: ["0", "112 s", "225 s", "337 s", "450 s"],
+  columns: ["Job", "Time", "Breakdown"],
+  bars: [
+    { id: "photo", label: "Photo check", value: 18, display: "18 s", tip: "18 s from upload to “accepted” (CPU pool)" },
+    { id: "ken-burns", label: "Ken Burns video", value: 20, display: "20 s", tip: "20 s on the media pool" },
+    { id: "image", label: "One image", note: "1024 px", value: 82, display: "82 s", tip: "29 s model load + 26 s generating + 27 s GPU start and queue" },
+    { id: "video", label: "AI video clip", note: "LTX-Video", value: 90, display: "90 s", tip: "64 s generating on an L4 + 26 s start and hand-off" },
+    { id: "talking", label: "Talking video", note: "114 s long", value: 445, display: "445 s", tip: "445 s to make a 114 s video from a 1,999-character script" },
+  ],
+};
+
+/** Cost per job in US dollars on Modal billing, cold start included. */
+export const COST_CHART: BarChartData = {
+  id: "cost",
+  title: "Cost per job",
+  description: "US dollars on Modal billing, cold start included.",
+  max: 0.16,
+  ticks: ["$0", "$0.04", "$0.08", "$0.12", "$0.16"],
+  columns: ["Job", "Cost", "Breakdown"],
+  bars: [
+    { id: "photo", label: "Photo check", value: 0.0002, display: "$0.0002", tip: "$0.00017 of CPU" },
+    { id: "image", label: "One image", value: 0.038, display: "$0.038", tip: "$0.0158 for the run; $0.038 with the container's boot and idle tail" },
+    { id: "video", label: "AI video clip", value: 0.043, display: "$0.043", tip: "$0.041 of L4 GPU + $0.0024 of CPU" },
+    { id: "talking", label: "Talking video", note: "114 s", value: 0.148, display: "$0.148", tip: "$0.148 for a 114 s video" },
+  ],
+};
+
+/** Face kept: share of 128 test images where ArcFace says it's the same person (README "Test bench"). */
+export const FACE_CHART: BarChartData = {
+  id: "face",
+  title: "Does the face stay the same person?",
+  description: "Share of 128 test images where ArcFace says it's the same person as the reference.",
+  max: 100,
+  ticks: ["0%", "25%", "50%", "75%", "100%"],
+  columns: ["Method", "Face kept", "Details"],
+  bars: [
+    { id: "instantid", label: "InstantID", note: "ClipCart", value: 95.3, display: "95.3%", tip: "95.3% pass (95% CI 84.3–100) · 8.45 s per image warm" },
+    { id: "prompt-only", label: "Prompt only", note: "no face lock", value: 1.6, display: "1.6%", tip: "1.6% pass (95% CI 0–6.3) · 5.54 s per image warm", rest: true },
+  ],
+};
+
+export const TOTAL_COST = {
+  value: "$0.16",
+  body: "for the whole cloud test: weight downloads, image builds and every real run, against a $6 cap.",
+};
+
+export const RESULTS_LINK = { label: "See the full face-lock test results", href: "/leaderboard" };
 
 export const CONTACT = {
-  title: "Get in touch",
-  body: "I'm looking for a software engineering role. Happy to walk through any part of this system.",
+  eyebrow: "Get in touch",
+  title: "I'm looking for a software engineering role",
+  body: "Happy to walk through any part of this system.",
   repoLabel: "Code on GitHub",
   emailLabel: "Email me",
   linkedinLabel: "LinkedIn",

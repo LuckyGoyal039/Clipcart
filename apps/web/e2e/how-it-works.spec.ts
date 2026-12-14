@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { isDark, noHorizontalScroll } from "./leaderboard/shots";
 import { deleteTestUsers, testEmail } from "./support/cleanup";
 import { signUp } from "./support/flow";
@@ -11,48 +11,43 @@ test.afterAll(async () => {
   await deleteTestUsers([email]);
 });
 
-const SECTIONS = [
-  "The numbers",
-  "Where a request goes",
-  "What each feature uses",
-  "Engineering decisions",
-  "Keeping jobs correct and cheap",
-  "How we prove the face stays the same",
-  "How a change ships",
-  "Stack",
-  "Get in touch",
-];
-
-const STEPS = ["Browser", "Next.js on Vercel", "Postgres jobs queue (Neon)", "Modal workers", "Object storage (Backblaze B2, S3-compatible)"];
-
-const tops = (items: Locator) => items.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+const SECTIONS = ["What it's built with", "Inputs in, media out", "How one request flows", "What each part does", "Real runs, real numbers", "I'm looking for a software engineering role"];
 
 test("/how-it-works: every section renders signed out, with the repo's numbers and working links", async ({ page }) => {
   const res = await page.goto("/how-it-works");
   expect(res?.status()).toBe(200);
   await expect(page).toHaveURL(/\/how-it-works$/);
-  await expect(page.getByRole("heading", { level: 1, name: "How ClipCart is built" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "How to build your own ClipCart" })).toBeVisible();
   await expect(page.getByTestId("how-author")).toContainText("Lucky Goyal");
   for (const where of ["top", "end"]) await expect(page.getByTestId(`how-email-${where}`)).toHaveAttribute("href", "mailto:luckygoyalconnect@gmail.com");
   await expect(page.getByTestId("how-repo-link-top")).toHaveAttribute("href", "https://github.com/LuckyGoyal039/Clipcart");
-  // .first(): the features table also sits in a scroll region named by its caption.
   for (const name of SECTIONS) await expect(page.getByRole("region", { name }).first(), name).toBeVisible();
 
-  const face = page.getByTestId("how-number-face-match");
-  await expect(face).toContainText("95.3%");
-  await expect(face).toContainText("1.6%");
-  await expect(page.getByTestId("how-number-image")).toContainText("$0.038");
-  await expect(page.getByTestId("how-number-video")).toContainText("$0.041");
+  await expect(page.getByTestId("how-number-face-match")).toContainText("95.3%");
+  await expect(page.getByTestId("how-number-image")).toContainText("82 s");
+  await expect(page.getByTestId("how-number-video")).toContainText("90 s");
+  await expect(page.getByTestId("how-number-total")).toContainText("$0.16");
+  await expect(page.getByTestId("how-try-link")).toHaveAttribute("href", "/");
 
-  const table = page.getByRole("table", { name: "What each feature uses" });
+  const stack = page.getByRole("region", { name: "What it's built with" });
+  for (const tech of ["Next.js 16", "React Query", "PyTorch", "Drizzle ORM", "Backblaze B2", "Playwright"]) await expect(stack).toContainText(tech);
+
+  const table = page.getByRole("table", { name: "Inputs in, media out" });
   await expect(table).toBeVisible();
-  await expect(table.locator("tbody tr")).toHaveCount(5);
-  for (const model of ["InstantID", "ArcFace", "LTX-Video", "Kokoro-82M", "Ditto", "InsightFace", "LoRA"]) await expect(table).toContainText(model);
+  await expect(table.locator("tbody tr")).toHaveCount(9);
+  await expect(table).toContainText("Not built");
 
-  await expect(page.getByRole("region", { name: "How we prove the face stays the same" }).getByRole("listitem")).toHaveCount(5);
-  await expect(page.getByRole("region", { name: "Engineering decisions" })).toContainText("SKIP LOCKED");
+  // Bars: the breakdown shows on hover, and every number is also in a table.
+  const image = page.getByTestId("how-bar-time-image");
+  await expect(image).toHaveAccessibleName(/One image: 82 s\./);
+  await image.hover();
+  await expect(page.getByRole("tooltip").first()).toContainText("29 s model load");
+  const chart = page.getByTestId("how-chart-cost");
+  await chart.getByText("Show as a table").click();
+  await expect(chart.getByRole("table", { name: "Cost per job" }).locator("tbody tr")).toHaveCount(4);
+  await expect(page.getByTestId("how-total-cost")).toContainText("$0.16");
 
-  await expect(page.getByTestId("how-try-link")).toHaveCount(0);
+  await page.getByTestId("how-email-end").scrollIntoViewIfNeeded();
   const repo = page.getByTestId("how-repo-link-end");
   await expect(repo).toHaveAttribute("href", "https://github.com/LuckyGoyal039/Clipcart");
   await expect(repo).toHaveAttribute("target", "_blank");
@@ -64,22 +59,20 @@ test("/how-it-works: every section renders signed out, with the repo's numbers a
   await expect(page.getByRole("heading", { level: 1, name: "Face-lock test results" })).toBeVisible();
 });
 
-test("architecture diagram: named steps in order, HTML only, a row on desktop and a stack on a phone", async ({ page }) => {
+test("architecture: a numbered SVG flow diagram with the same 8 steps as text; the page never scrolls sideways on a phone", async ({ page }) => {
   await page.goto("/how-it-works");
   const diagram = page.getByTestId("how-diagram");
-  const steps = diagram.getByRole("list", { name: "How a request flows through ClipCart" }).getByRole("listitem");
-  await expect(steps).toHaveCount(STEPS.length);
-  for (const [i, name] of STEPS.entries()) await expect(steps.nth(i)).toHaveAccessibleName(name);
-  await expect(diagram).toContainText("Back to the browser");
+  await expect(diagram.getByRole("img", { name: "ClipCart architecture" })).toBeVisible();
   await expect(diagram.locator("img, canvas")).toHaveCount(0);
-  expect(new Set(await tops(steps)).size, "one row at 1440 px").toBe(1);
+  for (const label of ["insert job", "claim job", "save image / video"]) await expect(diagram).toContainText(label);
+  const steps = page.getByRole("list", { name: "How one request flows through ClipCart" }).getByRole("listitem");
+  await expect(steps).toHaveCount(8);
+  await expect(steps.nth(4)).toContainText("SKIP LOCKED");
 
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(steps.first()).toBeVisible();
-  const stacked = await tops(steps);
-  for (let i = 1; i < stacked.length; i++) expect(stacked[i], `step ${i + 1} under step ${i}`).toBeGreaterThan(stacked[i - 1]);
-  // Phones get one card per feature instead of the table.
-  await expect(page.getByRole("list", { name: "What each feature uses" }).getByRole("listitem")).toHaveCount(5);
+  // Phones get one card per row instead of the table.
+  await expect(page.getByRole("list", { name: "Inputs in, media out" }).getByRole("listitem")).toHaveCount(9);
   expect(await noHorizontalScroll(page)).toBe(true);
 });
 
@@ -88,7 +81,7 @@ test("/how-it-works: light by default, readable in dark", async ({ page }) => {
   expect(await isDark(page)).toBe(false);
   await page.getByTestId("theme-toggle").click();
   expect(await isDark(page)).toBe(true);
-  await expect(page.getByRole("region", { name: "Where a request goes" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "How one request flows" })).toBeVisible();
 });
 
 test("landing (signed out): Start creating, System design in the header and hero, no demo section while the URL is empty", async ({ page }) => {

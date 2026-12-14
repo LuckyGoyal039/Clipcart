@@ -91,6 +91,9 @@
     --chart-6: #be185d;
     --chart-7: #0e7490;
     --chart-8: #4d7c0f;
+    /* one-series bar charts (/how-it-works): the bar and the "for comparison" bar */
+    --chart-bar: #48740e;
+    --chart-rest: #8a8a84;
 
   }
 
@@ -166,6 +169,8 @@
     --chart-6: #ff7eb6;
     --chart-7: #4fd1e8;
     --chart-8: #a3e05f;
+    --chart-bar: #86a814;
+    --chart-rest: #6b6b72;
   }
 }
 
@@ -228,6 +233,8 @@
   --color-chart-6: var(--chart-6);
   --color-chart-7: var(--chart-7);
   --color-chart-8: var(--chart-8);
+  --color-chart-bar: var(--chart-bar);
+  --color-chart-rest: var(--chart-rest);
   /* status aliases point straight at the tone tokens so they follow `.dark` on any subtree */
   --color-status-queued: var(--fg-subtle);
   --color-status-running: var(--info);
