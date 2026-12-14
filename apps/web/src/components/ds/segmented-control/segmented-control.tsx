@@ -116,7 +116,7 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
         <span
           aria-hidden
           data-testid="segmented-thumb"
-          className="pointer-events-none absolute inset-y-0.5 left-0 -z-10 rounded-lg bg-cta transition-[transform,width] duration-500 ease-spring motion-reduce:transition-none forced-colors:hidden"
+          className="pointer-events-none absolute inset-y-0.5 left-0 z-0 rounded-lg bg-cta transition-[transform,width] duration-500 ease-spring motion-reduce:transition-none forced-colors:hidden"
           style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
         />
       )}
@@ -131,7 +131,8 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
           "data-testid": o.testId ?? slotProps?.item?.["data-testid"],
           className: cn(
             segmentedItemVariants({ size, shape: itemShape, on }),
-            track && "duration-300",
+            // Above the thumb by normal stacking (no negative z-index), so contrast checkers see the lime behind it.
+            track && "relative z-10 duration-300",
             track && !on && "border-transparent",
             // The sliding thumb paints the fill; the button stays clear (and does not pop) so the thumb shows.
             track && on && thumb && "animate-none bg-transparent",

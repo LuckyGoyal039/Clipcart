@@ -147,8 +147,10 @@ test("/create at 1280x800: the stuck rail fits the viewport, so Generate stays r
   const box = (await page.getByTestId("generate-button").boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(800);
-  // The Ctrl+Enter hint shows in the desktop studio's rail.
-  await expect(page.getByLabel("Shortcut: Control plus Enter")).toBeVisible();
+  // The Ctrl+Enter hint shows only when the composer is wide (@2xl); the 26rem rail keeps the footer clean,
+  // so here it exists but stays hidden (the shortcut itself still works).
+  await expect(page.getByLabel("Shortcut: Control plus Enter")).toHaveCount(1);
+  await expect(page.getByLabel("Shortcut: Control plus Enter")).toBeHidden();
   await ctx.close();
 });
 
