@@ -8,7 +8,7 @@
  *   per UTC day site-wide. All three answer 403 SIGN_UP_REQUIRED: signing up is the way past them.
  * - Signing up (or signing in) while a guest moves the guest's data to the account: moveGuestData, called from the
  *   plugin's onLinkAccount before the plugin deletes the guest user.
- * - Guests never linked are deleted after 24 h by the Modal sweep (python/worker .../cloud/sweep.py, step
+ * - Guests never linked are deleted after 24 h by the Modal sweep (ai_worker/worker .../cloud/sweep.py, step
  *   `guests`); their files go with the daily orphan pass (files of users that no longer exist).
  */
 import { createHmac } from "node:crypto";

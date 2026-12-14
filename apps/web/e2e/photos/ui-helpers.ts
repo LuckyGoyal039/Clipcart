@@ -14,8 +14,8 @@ import { postCharacter } from "../support/seed";
 import { RUN_ID } from "../support/run-id";
 
 export { expect };
-export const FIXTURE_A = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
-export const FIXTURE_B = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_b.webp");
+export const FIXTURE_A = path.resolve(__dirname, "../../../../ai_worker/core/tests/fixtures/synthetic_face_a.webp");
+export const FIXTURE_B = path.resolve(__dirname, "../../../../ai_worker/core/tests/fixtures/synthetic_face_b.webp");
 export const IMAGES = path.resolve(__dirname, "images", "ui");
 export const webpA = () => ({ data: fs.readFileSync(FIXTURE_A), type: "image/webp" });
 export const webpB = () => ({ data: fs.readFileSync(FIXTURE_B), type: "image/webp" });

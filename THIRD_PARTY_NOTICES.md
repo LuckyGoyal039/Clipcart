@@ -11,20 +11,20 @@ redistributed: they are downloaded at pinned revisions by `clipcart-m0 fetch-loc
 | SDXL base 1.0 | `stabilityai/stable-diffusion-xl-base-1.0` @ `462165984030d82259a11f4367a4eed129e94a7b` | `model_index.json`, `scheduler/*`, `tokenizer/*`, `tokenizer_2/*`, `text_encoder/{config.json,model.fp16.safetensors}`, `text_encoder_2/{config.json,model.fp16.safetensors}`, `unet/{config.json,diffusion_pytorch_model.fp16.safetensors}` | CreativeML Open RAIL++-M (use restrictions apply; outputs usable; not redistributed) |
 | VAE fp16 fix | `madebyollin/sdxl-vae-fp16-fix` @ `207b116dae70ace3637169f1ddd2434b91b3a8cd` | `config.json`, `diffusion_pytorch_model.safetensors` | MIT |
 | InstantID checkpoints | `InstantX/InstantID` @ `57b32dfee076092ad2930c71fd6d439c2c3b1820` | `ControlNetModel/config.json`, `ControlNetModel/diffusion_pytorch_model.safetensors`, `ip-adapter.bin` | The Hugging Face card is tagged apache-2.0, **but the InstantID GitHub README says the released checkpoints are "for research purposes only"**. ClipCart treats them as research-only / non-commercial. |
-| InstantID pipeline code | diffusers `v0.43.0` `examples/community/pipeline_stable_diffusion_xl_instantid.py`, vendored **unmodified** (sha256 `96d2f5aeba0f0f5ee7e9ea6612d14b0a5c99150129e68f5b4c192a96596f511a`) | 1 file, see `python/core/src/clipcart_core/vendor/NOTICE.md` | Apache-2.0 (Copyright 2025 The InstantX Team; header kept) |
+| InstantID pipeline code | diffusers `v0.43.0` `examples/community/pipeline_stable_diffusion_xl_instantid.py`, vendored **unmodified** (sha256 `96d2f5aeba0f0f5ee7e9ea6612d14b0a5c99150129e68f5b4c192a96596f511a`) | 1 file, see `ai_worker/core/src/clipcart_core/vendor/NOTICE.md` | Apache-2.0 (Copyright 2025 The InstantX Team; header kept) |
 | Face detector + conditioning embedder | insightface release `model-zoo`, `antelopev2.zip` (sha256 `8e182f14fc6e80b3bfa375b33eb6cff7ee05d8ef7633e738d1c89021dcf0c5c5`): `scrfd_10g_bnkps.onnx`, `glintr100.onnx` | 2 ONNX | **Non-commercial research purposes only** (insightface model licence). insightface code: MIT. |
 | Scoring embedder | insightface release `model-zoo`, `buffalo_l.zip` (sha256 `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`): `w600k_r50.onnx` | 1 ONNX | **Non-commercial research purposes only** (insightface model licence) |
 
 Trained LoRAs (M4) are fine-tunes of SDXL base 1.0 and so inherit its CreativeML Open RAIL++-M use restrictions.
 They are made only from photos of a consenting person, stay on the private Modal Volume `clipcart-loras`, are
 never downloadable through the app and are deleted with their character. The trainer
-(`python/core/src/clipcart_core/lora/train.py`) is adapted from diffusers' Apache-2.0 DreamBooth LoRA SDXL example
-(see `python/core/src/clipcart_core/vendor/NOTICE.md`). SimpleTuner (AGPL) is deliberately not used.
+(`ai_worker/core/src/clipcart_core/lora/train.py`) is adapted from diffusers' Apache-2.0 DreamBooth LoRA SDXL example
+(see `ai_worker/core/src/clipcart_core/vendor/NOTICE.md`). SimpleTuner (AGPL) is deliberately not used.
 
 ## Test bench models (M5)
 
 Fetched by `clipcart-bench fetch-models` into `<models>/bench` with their own `READY.json` (core's
-manifest and `READY.json` are never touched). Pinned in `python/bench/src/clipcart_bench/bench_weights.py`.
+manifest and `READY.json` are never touched). Pinned in `ai_worker/bench/src/clipcart_bench/bench_weights.py`.
 
 | Part | Source (pinned) | Files used | Licence |
 |---|---|---|---|
@@ -35,14 +35,14 @@ manifest and `READY.json` are never touched). Pinned in `python/bench/src/clipca
 
 ## Real-model plug-ins on Modal (TEST ONLY, `CLIPCART_REAL_MODELS=1`)
 
-Downloaded by `python/real_models/rm_app.py` (`fetch_ltx`, `fetch_kokoro`, `fetch_ditto`) **inside Modal**
+Downloaded by `ai_worker/real_models/rm_app.py` (`fetch_ltx`, `fetch_kokoro`, `fetch_ditto`) **inside Modal**
 into the Volume `clipcart-rm-weights`; never downloaded to the laptop and never redistributed.
 
 | Part | Source (pinned) | Files used | Licence |
 |---|---|---|---|
 | LTX-Video 0.9.8 2B distilled | `Lightricks/LTX-Video` @ `8984fa25007f376c1a299016d0957a37a2f797bb` | `ltxv-2b-0.9.8-distilled.safetensors` (sha256 `76aa8c4786af752fa6f951947129d5290c3c6c0b2fadcadea6b5e114ae2cad8f`), `text_encoder/*` (T5-XXL, converted to bf16 in Modal), `tokenizer/*` | LTX-Video Open Weights License 0.X: free use for entities under $10M revenue; use restrictions (including labelling AI output) apply. Portfolio / demo use fits. |
 | LTX-Video configs | `Lightricks/LTX-Video-0.9.5` @ `e58e28c39631af4d1468ee57a853764e11c1d37e` (`transformer/config.json`, `vae/config.json`); `Lightricks/LTX-Video-0.9.8-13B-distilled` @ `7c64400e1861cc0d7b98d570a1926d5408ec60cd` (`scheduler/*`) | config JSON only | same licence as above |
-| Ditto talking head (PyTorch backend, v0.4 HuBERT) | code `antgroup/ditto-talkinghead` @ `c3e47eee2e626500017a0556b470d6d4182f85e8`; weights `digital-avatar/ditto-talkinghead` @ `e4a2f60328ee7c32af585ac4b3cce299e4c8e254` | `ditto_cfg/v0.4_hubert_cfg_pytorch.pkl`, `ditto_pytorch/models/*.pth`, `ditto_pytorch/aux_models/*` (sha256-pinned in `python/real_models/rm_app.py`) | Ditto code and weights Apache-2.0. Its aux face detector `det_10g.onnx` and `2d106det.onnx` come from insightface: **non-commercial research purposes only**. Runs only inside the Modal container. |
+| Ditto talking head (PyTorch backend, v0.4 HuBERT) | code `antgroup/ditto-talkinghead` @ `c3e47eee2e626500017a0556b470d6d4182f85e8`; weights `digital-avatar/ditto-talkinghead` @ `e4a2f60328ee7c32af585ac4b3cce299e4c8e254` | `ditto_cfg/v0.4_hubert_cfg_pytorch.pkl`, `ditto_pytorch/models/*.pth`, `ditto_pytorch/aux_models/*` (sha256-pinned in `ai_worker/real_models/rm_app.py`) | Ditto code and weights Apache-2.0. Its aux face detector `det_10g.onnx` and `2d106det.onnx` come from insightface: **non-commercial research purposes only**. Runs only inside the Modal container. |
 | Kokoro-82M (ONNX export) | `thewh1teagle/kokoro-onnx` release `model-files-v1.1` | `kokoro-v1.0.onnx` (sha256 `beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a`), `voices-v1.0.bin` (sha256 `bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d`) | Kokoro-82M weights Apache-2.0; kokoro-onnx MIT. Its G2P (phonemizer-fork + espeak-ng via espeakng-loader) is **GPL-3.0**; it runs only inside the Modal container (not linked into or shipped with ClipCart). |
 
 ## Python libraries (runtime)
@@ -59,5 +59,5 @@ into the Volume `clipcart-rm-weights`; never downloaded to the laptop and never 
 The dev-only `sapi` voice engine speaks through the Windows SAPI desktop voices installed on the machine (an OS
 component); ClipCart does not ship or redistribute them, and they are never used in production.
 
-Exact versions are pinned in `python/uv.lock`; the Modal image installs `python/worker/requirements.modal.txt`,
+Exact versions are pinned in `ai_worker/uv.lock`; the Modal image installs `ai_worker/worker/requirements.modal.txt`,
 exported from that lock.

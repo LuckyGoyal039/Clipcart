@@ -71,7 +71,7 @@ test("rollout: a PRE-V3 worker (clipcart-v2) claiming a V3 end-frame job - the d
   const u = await newUser(playwright, baseURL!, "rollout");
   const end = await seedImage(u, { bytes: undefined });
   const id = await createOk(u, { camera: "dolly_in", intensity: 90, durationS: 3, aspect: "square", endFrame: { kind: "generation_image", imageId: end.imageId } });
-  const run = await runWorker((await jobOf(id))!.id, { venv: "venv-gpu-v2", cwd: "C:/Users/goyal/dev/clipcart-v2/python/local_gpu" });
+  const run = await runWorker((await jobOf(id))!.id, { venv: "venv-gpu-v2", cwd: "C:/Users/goyal/dev/clipcart-v2/ai_worker/local_gpu" });
   const row = await videoRow(id);
   test.info().annotations.push({ type: "rollout-v2-worker", description: `exit ${run.code}; status ${row.status}; engine ${row.engine}; motion ${row.motion}; error ${row.error_code}` });
   // By design (PLAN §4.6 / R-I5): the old worker renders the mapped legacy motion, drops the end frame, and the only

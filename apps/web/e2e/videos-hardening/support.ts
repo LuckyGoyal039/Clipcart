@@ -191,7 +191,7 @@ export async function seedVideo(u: HUser, o: SeedVideo = {}): Promise<string> {
 }
 
 // ------------------------------------------------------------------------------------------------ the real worker
-const LOCAL_GPU = path.resolve(__dirname, "../../../../python/local_gpu");
+const LOCAL_GPU = path.resolve(__dirname, "../../../../ai_worker/local_gpu");
 
 export type WorkerOpts = {
   jobId?: string;

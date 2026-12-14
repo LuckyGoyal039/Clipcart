@@ -2,7 +2,7 @@ import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { characterIdFromUrl, settleAnalysis } from "./fake-analyzer";
 
-export const FIXTURE = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
+export const FIXTURE = path.resolve(__dirname, "../../../../ai_worker/core/tests/fixtures/synthetic_face_a.webp");
 
 export async function signUp(page: Page, email: string, password = "password123") {
   await page.goto("/sign-up");

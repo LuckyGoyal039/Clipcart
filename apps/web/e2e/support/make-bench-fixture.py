@@ -5,7 +5,7 @@ The numbers are invented (random draws below), but the JSON is made by the bench
 `clipcart-bench publish --stage` writes into eval_runs.summary. Never shown in production: the page
 only renders summaries read from published eval_runs rows.
 
-    cd python
+    cd ai_worker
     uv run --frozen --offline python ../apps/web/e2e/support/make-bench-fixture.py
 """
 
@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[3] / "python" / "bench" / "tests"))
+sys.path.insert(0, str(HERE.parents[3] / "ai_worker" / "bench" / "tests"))
 
 from benchutil import make_config  # noqa: E402
 from clipcart_bench.ledger import encode_vec  # noqa: E402

@@ -1,13 +1,13 @@
-"""CI helper: run the local_gpu fast tests inside the python/ workspace venv (CPU torch).
+"""CI helper: run the local_gpu fast tests inside the ai_worker/ workspace venv (CPU torch).
 
-python/local_gpu/uv.lock is Windows + CUDA 13.0 only (torch 2.14.1+cu130, about 2.6 GB). CI needs
+ai_worker/local_gpu/uv.lock is Windows + CUDA 13.0 only (torch 2.14.1+cu130, about 2.6 GB). CI needs
 no CUDA: the fast tests use fakes and only touch torch exception classes. So CI reuses the
 workspace venv and installs, with --no-deps, only the packages local_gpu adds on top (psycopg,
 boto3 and their deps) at the exact versions in local_gpu/uv.lock.
 
 That shortcut is honest only while both locks agree on every package they share. This script fails
 (exit 1, one DRIFT line per package) when they do not, or when a constraint-dependencies pin in
-local_gpu/pyproject.toml differs from python/uv.lock. torch and the CUDA stack are the one allowed
+local_gpu/pyproject.toml differs from ai_worker/uv.lock. torch and the CUDA stack are the one allowed
 difference.
 
 Usage (any cwd):  python scripts/ci/local_gpu_extras.py OUT_REQUIREMENTS_TXT
@@ -36,23 +36,23 @@ def lock_versions(path: Path) -> dict[str, set[str]]:
 
 
 def main(out_file: str) -> int:
-    ws = lock_versions(ROOT / "python" / "uv.lock")
-    gpu = lock_versions(ROOT / "python" / "local_gpu" / "uv.lock")
-    pyproject = tomllib.loads((ROOT / "python" / "local_gpu" / "pyproject.toml").read_text(encoding="utf-8"))
+    ws = lock_versions(ROOT / "ai_worker" / "uv.lock")
+    gpu = lock_versions(ROOT / "ai_worker" / "local_gpu" / "uv.lock")
+    pyproject = tomllib.loads((ROOT / "ai_worker" / "local_gpu" / "pyproject.toml").read_text(encoding="utf-8"))
     drift = []
     for spec in pyproject["tool"]["uv"].get("constraint-dependencies", []):
         name, _, version = spec.partition("==")
         n = norm(name)
         if n in ws and version not in ws[n]:
-            drift.append(f"{n}: constraint {version} in local_gpu/pyproject.toml, python/uv.lock has {sorted(ws[n])}")
+            drift.append(f"{n}: constraint {version} in local_gpu/pyproject.toml, ai_worker/uv.lock has {sorted(ws[n])}")
     for n in sorted(set(ws) & set(gpu)):
         if ws[n] != gpu[n] and not ALLOWED_TO_DIFFER.match(n):
-            drift.append(f"{n}: local_gpu/uv.lock {sorted(gpu[n])}, python/uv.lock {sorted(ws[n])}")
+            drift.append(f"{n}: local_gpu/uv.lock {sorted(gpu[n])}, ai_worker/uv.lock {sorted(ws[n])}")
     if drift:
         for d in drift:
             print(f"DRIFT {d}", file=sys.stderr)
-        print("Fix: re-export the constraints from python/uv.lock into local_gpu/pyproject.toml (see its"
-              " comment), then `uv lock` in python/local_gpu.", file=sys.stderr)
+        print("Fix: re-export the constraints from ai_worker/uv.lock into local_gpu/pyproject.toml (see its"
+              " comment), then `uv lock` in ai_worker/local_gpu.", file=sys.stderr)
         return 1
     extras = sorted(f"{n}=={v}" for n, vs in gpu.items()
                     if n not in ws and not ALLOWED_TO_DIFFER.match(n) for v in vs)

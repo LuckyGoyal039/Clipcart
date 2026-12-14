@@ -97,8 +97,8 @@ test("expireOverdueForUser runs its real client calls without an error", async (
 });
 
 test("the rule's code, reason, message and 30 minutes are the Modal sweep's", () => {
-  const py = fs.readFileSync(path.join(ROOT, "python/worker/src/clipcart_worker/cloud/queue_sql.py"), "utf8");
-  const consts = fs.readFileSync(path.join(ROOT, "python/worker/src/clipcart_worker/cloud/constants.py"), "utf8");
+  const py = fs.readFileSync(path.join(ROOT, "ai_worker/worker/src/clipcart_worker/cloud/queue_sql.py"), "utf8");
+  const consts = fs.readFileSync(path.join(ROOT, "ai_worker/worker/src/clipcart_worker/cloud/constants.py"), "utf8");
   expect(py).toContain(`QUEUE_TIMEOUT_CODE = "${QUEUE_TIMEOUT_CODE}"`);
   expect(py).toContain(`QUEUE_TIMEOUT_REASON = "${QUEUE_TIMEOUT_REASON}"`);
   expect(py).toContain(`QUEUE_TIMEOUT_MESSAGE = "${QUEUE_TIMEOUT_MESSAGE}"`);

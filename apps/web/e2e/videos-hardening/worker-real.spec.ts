@@ -44,7 +44,7 @@ test.afterAll(async () => {
 });
 // Not serial: one failure must not skip the rest. Cross-test state goes through files in SCRATCH.
 
-const LOCAL_GPU = path.resolve(__dirname, "../../../../python/local_gpu");
+const LOCAL_GPU = path.resolve(__dirname, "../../../../ai_worker/local_gpu");
 const PY = path.join(process.env.LOCALAPPDATA!, "clipcart", process.env.CLIPCART_E2E_VENV ?? "venv-gpu-v2", "Scripts", "python.exe");
 const SOURCES = path.join(SCRATCH, "sources");
 const REAL_FFMPEG = (spawnSync("where", ["ffmpeg"], { encoding: "utf8" }).stdout || "").split(/\r?\n/)[0].trim();

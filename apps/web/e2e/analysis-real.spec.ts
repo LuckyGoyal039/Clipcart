@@ -4,7 +4,7 @@ import { FIXTURE, signUp } from "./support/flow";
 import { noFacePng } from "./support/fake-analyzer";
 
 /**
- * Real face check (project `analysis`): needs the CPU analyzer running, e.g. from python/local_gpu
+ * Real face check (project `analysis`): needs the CPU analyzer running, e.g. from ai_worker/local_gpu
  *   uv run --frozen --no-sync clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local"
  * Uploads fixture A and a flat PNG and waits (up to 3 min) for the real verdicts.
  */

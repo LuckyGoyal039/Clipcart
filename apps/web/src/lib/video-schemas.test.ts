@@ -172,7 +172,7 @@ describe("listVideosQuerySchema", () => {
 });
 
 describe("video storage keys", () => {
-  it("match the worker's layout (python/local_gpu policy.video_key)", () => {
+  it("match the worker's layout (ai_worker/local_gpu policy.video_key)", () => {
     expect(keys.videoPrefix("u1", "c1", "v1")).toBe("u/u1/c/c1/vid/v1/");
     expect(keys.videoPrefix("u1", "c1", "v1").startsWith(keys.characterPrefix("u1", "c1"))).toBe(true);
   });

@@ -52,3 +52,6 @@ storybook-static/
 *storybook.log
 # CI test reports (JUnit XML)
 test-reports/
+
+# Demo video post-processing: kept locally, not on GitHub
+scripts/demo/

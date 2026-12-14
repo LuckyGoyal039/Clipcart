@@ -1,5 +1,5 @@
 {
-  "$comment": "LoRA training presets. Must equal python/core/src/clipcart_core/lora/presets.py (python/core/tests/test_lora_presets.py checks it). quick times and costs are measured on an A10 (2026-12-10: 0.671 s/step, 359 s, peak VRAM 5455 MB, $0.121); standard is still an estimate.",
+  "$comment": "LoRA training presets. Must equal ai_worker/core/src/clipcart_core/lora/presets.py (ai_worker/core/tests/test_lora_presets.py checks it). quick times and costs are measured on an A10 (2026-12-10: 0.671 s/step, 359 s, peak VRAM 5455 MB, $0.121); standard is still an estimate.",
   "trigger": "ohwx",
   "minAccepted": 10,
   "minTrain": 8,

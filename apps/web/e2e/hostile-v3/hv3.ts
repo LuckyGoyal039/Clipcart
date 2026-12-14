@@ -207,7 +207,7 @@ export async function tamperSettings(id: string, settings: unknown) {
 }
 
 // ------------------------------------------------------------------------------------------------ the real worker
-const LOCAL_GPU = path.resolve(__dirname, "../../../../python/local_gpu");
+const LOCAL_GPU = path.resolve(__dirname, "../../../../ai_worker/local_gpu");
 
 export type WorkerOpts = { venv?: string; cwd?: string; env?: Record<string, string | undefined>; timeoutMs?: number };
 

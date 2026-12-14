@@ -4,7 +4,7 @@
  * Flow: POST /face-compares/uploads hands out two presigned PUTs under u/{userId}/fm/{compareId}/{a|b}.{ext};
  * POST /face-compares checks both keys belong to this user's compare, HEADs them, and queues ONE face_compare job
  * whose id IS the compare id (so reads join jobs by primary key). The analyze pool on Modal scores the pair and
- * deletes both photos (python/local_gpu clipcart_local/face_compare.py).
+ * deletes both photos (ai_worker/local_gpu clipcart_local/face_compare.py).
  *
  * The state a client sees comes from the row AND its job: a job failed by a gate (kill switch, budget) or the overdue
  * rule is reported failed even when its row was not updated, so nothing ever says "comparing" forever.

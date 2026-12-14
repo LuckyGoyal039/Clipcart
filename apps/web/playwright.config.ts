@@ -43,7 +43,7 @@ export default defineConfig({
     { name: "contract", testMatch: /e2e[\/]ui-contract\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "e2e", testMatch: /e2e[\/](quick-flow|theme|options-ui|photo-analysis|how-it-works)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // Needs the CPU analyzer running for test users:
-    //   clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local" (python/local_gpu/README.md)
+    //   clipcart-local-worker --types analyze_photos --user-email-like "e2e-%@test.clipcart.local" (ai_worker/local_gpu/README.md)
     {
       name: "analysis",
       testMatch: /(analysis-real|photos[\/]ui-real)\.spec\.ts$/,

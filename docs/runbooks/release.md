@@ -155,5 +155,5 @@ Never "roll back" a migration by hand on prod. Never edit a shipped migration fi
 - `build` has no GitHub DB secret, but `vercel pull` downloads the Vercel project's Production env values into the
   runner (like Vercel's own builder). The runner is thrown away after the job and nothing uploads `.vercel/`.
 - The Vercel CLI is pinned (`VERCEL_CLI_VERSION` in the workflow). Upgrade it on purpose, in a PR.
-- `python/worker/tests/test_ci_workflow.py` guards the workflow: the order, the approval environment on `migrate`
+- `ai_worker/worker/tests/test_ci_workflow.py` guards the workflow: the order, the approval environment on `migrate`
   only, the DB secret only on the migrate step, pinned actions, the concurrency group, no PR triggers.

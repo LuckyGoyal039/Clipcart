@@ -17,7 +17,7 @@ import { STAGE_LABEL, VIDEO_STAGES, stagesFor } from "./video-types";
 import { DEFAULT_VOICE, VOICES, VOICE_IDS, voiceLabel } from "./voices";
 
 type Case = { input: string; valid: boolean; reason: string; note: string };
-// The same file pytest reads (python/core/tests/test_talking_script.py), so the TS and Python rules cannot drift.
+// The same file pytest reads (ai_worker/core/tests/test_talking_script.py), so the TS and Python rules cannot drift.
 const CASES: Case[] = JSON.parse(fs.readFileSync(path.join(__dirname, "__fixtures__", "script-cases.json"), "utf8"));
 
 const IMG = "11111111-2222-4333-8444-555555555555";

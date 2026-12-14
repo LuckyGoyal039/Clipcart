@@ -2,7 +2,7 @@
  * Lazy expiry SQL (plain strings so the API tests can run the exact text). When the laptop is off no sweeper
  * runs, so the app fails a user's overdue jobs itself when that user looks at or creates generations.
  *
- * The rule, code, reason and message are the Modal sweep's (python/worker/src/clipcart_worker/cloud/queue_sql.py,
+ * The rule, code, reason and message are the Modal sweep's (ai_worker/worker/src/clipcart_worker/cloud/queue_sql.py,
  * FAIL_OVERDUE_JOBS_SQL): a `generate` job still `waiting` 30 minutes after its run_after fails with
  * TIMEOUT/queue_timeout, and its queued generation fails with the same message. Only this user's rows;
  * generations without a job are never touched.

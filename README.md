@@ -161,7 +161,7 @@ Test cases defined in the source on `dev` (parametrized tests and loops add more
 | Storybook interaction tests (light, dark, reduced motion, with axe accessibility checks) | 146 play functions in 65 story files |
 | node:test (Google sign-in and env checks) | 95 tests |
 
-**Hostile testing.** Before a feature merges, testers who did not build it try to break it: the same request sent twice in parallel, a source image deleted before the render, a worker killed mid-job, forged pagination cursors, 1,000-character prompts, phone widths. A feature merges only when real failures are under 5 % of each tester's checks (V2 video: 2.3 %, all fixed). Confirmed bugs are fixed in place, and the testers' checks stay as permanent suites (for example `python/local_gpu/tests/hostile_h1/` and `apps/web/e2e/leaderboard-hardening/`). Bugs this caught include:
+**Hostile testing.** Before a feature merges, testers who did not build it try to break it: the same request sent twice in parallel, a source image deleted before the render, a worker killed mid-job, forged pagination cursors, 1,000-character prompts, phone widths. A feature merges only when real failures are under 5 % of each tester's checks (V2 video: 2.3 %, all fixed). Confirmed bugs are fixed in place, and the testers' checks stay as permanent suites (for example `ai_worker/local_gpu/tests/hostile_h1/` and `apps/web/e2e/leaderboard-hardening/`). Bugs this caught include:
 - parallel requests with one `Idempotency-Key` returned a 500 instead of a replay;
 - `GREATEST(0, NULL)` is `0` in Postgres, so the cloud worker read an empty queue as "a job is due now" and would have kept a GPU loaded until its drain limit;
 - the heartbeat kept saying "online" while the job loop had lost the database.
@@ -217,7 +217,7 @@ These steps run the web app locally against a Neon dev branch and the Modal `dev
    ```powershell
    $env:UV_LINK_MODE = "copy"
    $env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv"
-   cd python
+   cd ai_worker
    uv sync --frozen
    uv run --frozen --offline pytest        # fast tier: no network, no weights, no GPU
    ```
@@ -226,7 +226,7 @@ These steps run the web app locally against a Neon dev branch and the Modal `dev
    $env:CLIPCART_ALLOW_PAID = "1"           # this shell only
    uv run --frozen python -m clipcart_worker.cloud.ops weights --confirm
    ```
-   The real models (LTX-Video, Kokoro, Ditto) have their own fetch functions in `python/real_models/rm_app.py`. They are only needed for the opt-in real-model engines (for example `CLIPCART_VIDEO_ENGINE=ltx_modal`).
+   The real models (LTX-Video, Kokoro, Ditto) have their own fetch functions in `ai_worker/real_models/rm_app.py`. They are only needed for the opt-in real-model engines (for example `CLIPCART_VIDEO_ENGINE=ltx_modal`).
 6. **Create the Modal Secret and deploy the dev workers.**
    ```powershell
    uv run --frozen python -m clipcart_worker.cloud.ops secret --env dev       # reads only the keys it needs; prints names only
@@ -247,7 +247,7 @@ These steps run the web app locally against a Neon dev branch and the Modal `dev
    pnpm --filter web test:unit                                           # Vitest
    ```
 
-The full deploy guide, including production, is [docs/runbooks/modal-environments.md](docs/runbooks/modal-environments.md) (PR #33). The bench has its own runbook in [python/bench/README.md](python/bench/README.md).
+The full deploy guide, including production, is [docs/runbooks/modal-environments.md](docs/runbooks/modal-environments.md) (PR #33). The bench has its own runbook in [ai_worker/bench/README.md](ai_worker/bench/README.md).
 
 ---
 
@@ -261,7 +261,7 @@ clipcart/
 │  ├─ src/server/           auth, db, storage, guards, wake, housekeeping, account erasure
 │  ├─ src/db/               Drizzle schema and SQL migrations
 │  └─ e2e/                  Playwright suites
-├─ python/                  uv workspace, Python 3.11
+├─ ai_worker/               uv workspace, Python 3.11
 │  ├─ core/                 SDXL + InstantID engine, face checks, scoring, video and talking plug-ins, remote calls
 │  ├─ worker/               Modal app: wake, sweep, the worker pools, ops commands; M0 command line
 │  ├─ bench/                clipcart-bench: subjects, calibration, runs, reports, publishing, Modal runner

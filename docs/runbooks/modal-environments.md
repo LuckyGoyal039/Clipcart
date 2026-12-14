@@ -25,10 +25,10 @@ What runs where (idle costs $0: no keep-warm anywhere, every pool scales to zero
 
 ## Commands (one per environment)
 
-All commands are PowerShell, from `python/`, with the workspace venv:
+All commands are PowerShell, from `ai_worker/`, with the workspace venv:
 
 ```powershell
-cd python
+cd ai_worker
 $env:UV_LINK_MODE = "copy"
 $env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv"
 ```

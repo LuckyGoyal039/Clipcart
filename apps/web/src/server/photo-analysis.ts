@@ -1,7 +1,7 @@
 /**
  * M2 photo analysis, web side: queue the analyze_photos job, readiness, and the reference rule.
  *
- * Shared rules with the Python worker (python/local_gpu/src/clipcart_local/{db,photos_db}.py):
+ * Shared rules with the Python worker (ai_worker/local_gpu/src/clipcart_local/{db,photos_db}.py):
  *  - A3: at most one WAITING analyze job per character, under
  *    pg_advisory_xact_lock(hashtext('analyze:' || characterId)) (the worker's finalize takes it too).
  *  - A7: the reference photo is `status = 'accepted' AND role <> 'holdout'`, ordered by

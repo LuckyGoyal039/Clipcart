@@ -1,6 +1,6 @@
 # Runbook: the laptop GPU worker in the background
 
-Everything here runs in Windows PowerShell from `python\local_gpu\` of the checkout you want the worker to run from.
+Everything here runs in Windows PowerShell from `ai_worker\local_gpu\` of the checkout you want the worker to run from.
 No admin rights are needed. None of these scripts reads `.env.local`; the worker reads it itself
 (`CLIPCART_ENV_FILE`, else `<repo root>\.env.local`).
 

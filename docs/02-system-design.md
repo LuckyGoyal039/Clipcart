@@ -364,7 +364,7 @@ VS Code "OpenAPI (Swagger) Editor" extension. Later served at `/docs` in the app
 - `run_worker`: loop `takeNextJob → process → finishJob/failJob` until queue empty, then return. Container stays warm for `scaledown_window`.
 - `sweep` every 30 min: reset `running` jobs with `locked_at` older than timeout (attempts < max → waiting, else failed); spawn worker if old waiting jobs exist; fail jobs waiting > 30 min. 30 min, not 1 min, so Neon can sleep (free plan: 100 CU-hours/month).
 - Guards: `timeout` per function, `max_containers` (generate 1, train 1), Modal workspace budget.
-- M3 as built (`python/worker/src/clipcart_worker/cloud_app.py` + `cloud/`, locked behind Gate G until the
+- M3 as built (`ai_worker/worker/src/clipcart_worker/cloud_app.py` + `cloud/`, locked behind Gate G until the
   card is added; switch-over steps in [runbooks/modal-cutover.md](runbooks/modal-cutover.md)):
   - `run_worker` reuses the laptop worker's code (`clipcart_local.worker.run_loop` / `process_job`) by import, so
     both workers run every job the same way. Models load lazily inside the call, once per container (not in
@@ -462,7 +462,7 @@ clipcart/
 │     ├─ src/server/           auth, db, queue, storage, modal, guards, logger
 │     ├─ src/db/               Drizzle schema + migrations
 │     └─ src/lib/              zod schemas shared by UI and API
-├─ python/                     uv workspace
+├─ ai_worker/                  uv workspace
 │  ├─ core/                    pipelines, face analysis, scoring (shared)
 │  ├─ worker/                  Modal app
 │  └─ bench/                   test bench CLI + prompt sets + configs
@@ -514,7 +514,7 @@ Known gap: Neon `DeleteObject` is a soft delete with undocumented retention.
 
 ## 11. Test bench
 
-Code and runbook: `python/bench` (`clipcart-bench`, see `python/bench/README.md`). Summary:
+Code and runbook: `ai_worker/bench` (`clipcart-bench`, see `ai_worker/bench/README.md`). Summary:
 - Subjects: synthetic people (`subjects-v1`), each photo its own SDXL + IP-Adapter Plus-Face render
   (own seed and prompt), so a holdout is never the reference's render. Roles come from the product's
   `photo_set.decide()` unchanged; fewer than 12 accepted photos (3 holdouts) refuses a subject.
@@ -565,7 +565,7 @@ Approach to be provided by the user before building starts.
 | files whose row is gone but the user exists | a person: `sweep.ps1 orphans --apply --delete` | dry run by default |
 | `analyze_photos` / `train_lora` jobs | their own tracks | the sweeper never touches other job types |
 
-**Laptop sweeper** (`python/local_gpu/src/clipcart_local/sweeper.py`, `sweeper_sql.py`). The worker runs the DB steps
+**Laptop sweeper** (`ai_worker/local_gpu/src/clipcart_local/sweeper.py`, `sweeper_sql.py`). The worker runs the DB steps
 at startup (before its first claim) and every 10 minutes while idle, each step in its own `try` with its own short-lived
 connection. The orphan pass lists `u/`, classifies every key (`unknown` keys are never deleted, objects under 24 h are
 skipped, then `alive` / `user_gone` / `orphan` from batched lookups), and trips a breaker (exit 2, nothing deleted) when
@@ -588,7 +588,7 @@ process's newer `starting` row beats the dead one's last `idle`): an analyzer-on
 shows "online". Rows whose `worker_id` starts with `test:` are ignored, and no test writes heartbeat rows outside a
 throwaway schema. Modal mode always shows "On demand".
 
-**Auto-start on Windows** (`python/local_gpu/service/`). A scheduled task at logon (60 s delay, Interactive / Limited,
+**Auto-start on Windows** (`ai_worker/local_gpu/service/`). A scheduled task at logon (60 s delay, Interactive / Limited,
 no stored password) runs `run-worker-service.ps1`, a single-instance supervisor (named mutex) at below-normal priority
 that restarts the worker by exit code (0 again; 3 wait 10 min; 4 wait 60 s; 5 wait 10 s; 41 stop; else backoff
 10/30/60/120/300 s). A stop file (`worker-control.ps1 pause`) makes the worker exit after its current job and frees the
@@ -637,7 +637,7 @@ on `generations`, so every image query, the image worker, the bench and the gall
 filter and account erasure (jobs by `characterId`) cover video jobs with no SQL change. Modal never claims it
 (`QueueOps(types=("generate",))`).
 
-**The plug-in interface** (`python/core/src/clipcart_core/video/`). `api.py`: a `VideoEngine` has `name`, `version`,
+**The plug-in interface** (`ai_worker/core/src/clipcart_core/video/`). `api.py`: a `VideoEngine` has `name`, `version`,
 `needs_gpu`, `capabilities` (V3, §14.1), `check()` (startup; raises `EngineUnavailable`), `load()` / `unload()`,
 `plan(src_w, src_h, request: VideoRequest) -> VideoSettings` (V3; model-specific size and frame rules stay in the plug-in) and
 `make_video(image, prompt, settings, out_path, ctx) -> VideoFile`. The plug-in only writes the mp4; the worker does
@@ -652,7 +652,7 @@ a 2x supersampled crop) + libx264 High 4.0, yuv420p, `+faststart`, 24 fps, no au
 portrait 576x1024, square 768x768, source = long side 1024 (multiples of 16). About 1 s per clip. ffmpeg progress goes
 to a file (`-progress`), polled every 250 ms with the deadline (Windows cannot poll a pipe).
 
-**Worker wiring** (`python/local_gpu`). Default types are `generate,analyze_photos,generate_video`. The engine is
+**Worker wiring** (`ai_worker/local_gpu`). Default types are `generate,analyze_photos,generate_video`. The engine is
 loaded and checked before the GPU rule (`needs_gpu = "generate" in types or ("generate_video" in types and
 engine.needs_gpu)`), which alone controls the CUDA check, the GPU lock and the heartbeat offload info. A failed check
 with the default types drops `generate_video` with a `video_disabled` warning (images keep running); with an explicit

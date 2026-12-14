@@ -96,7 +96,7 @@ What each page uses:
   out, ThemeToggle `theme-toggle`), `theme-toggle-mobile` in the phone top bar, the menu in a Drawer.
 - **Landing**: a studio preview card made of real parts (ImageFrame + ScoreBadge, Progress,
   Stepper), how-it-works Cards, a ScoreMeter legend of the bands, the ds Footer. The two faces are
-  the repo's synthetic SDXL fixtures (`public/samples`, provenance in python/core/tests/fixtures).
+  the repo's synthetic SDXL fixtures (`public/samples`, provenance in ai_worker/core/tests/fixtures).
 - **Sign in / sign up**: split layout (product panel from `lg`), Card + Field + Input + Alert + Button.
 - **Create**: a sticky rail from 1280px (character SegmentedControl + composer) beside the feed.
   The composer uses container queries, so the same component fits the rail, the character page and

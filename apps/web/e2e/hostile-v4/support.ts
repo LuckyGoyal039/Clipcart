@@ -87,7 +87,7 @@ export async function videoRow(videoId: string) {
 // API and UI specs that never start a worker run.
 const VENV = path.join(process.env.LOCALAPPDATA ?? "", "clipcart", process.env.CLIPCART_E2E_VENV ?? "venv-v4");
 export const WORKER_EXE = path.join(VENV, "Scripts", "clipcart-local-worker.exe");
-const LOCAL_GPU = path.resolve(__dirname, "../../../../python/local_gpu");
+const LOCAL_GPU = path.resolve(__dirname, "../../../../ai_worker/local_gpu");
 
 export type WorkerOpts = { types?: string; args?: string[]; env?: Record<string, string | undefined>; timeoutMs?: number; unpark?: boolean; jobId?: string | null };
 

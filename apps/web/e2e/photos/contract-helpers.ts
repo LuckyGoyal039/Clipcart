@@ -21,7 +21,7 @@ export const fakeEmail = (tag: string) => `e2e-h1x-${RUN_ID}-${tag}-${Date.now()
 export const realEmail = (tag: string) => `e2e-h1-${RUN_ID}-${tag}-${Date.now()}-${seq++}@${DOMAIN}`;
 
 export const IMAGES = path.resolve(__dirname, "images", "contract");
-export const FIXTURE_A = path.resolve(__dirname, "../../../../python/core/tests/fixtures/synthetic_face_a.webp");
+export const FIXTURE_A = path.resolve(__dirname, "../../../../ai_worker/core/tests/fixtures/synthetic_face_a.webp");
 
 export const REJECT_REASONS = ["no_face", "multiple_faces", "face_too_small", "too_blurry", "duplicate", "different_person", "unreadable", "too_small"];
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -196,7 +196,7 @@ export async function seedVerdicts(
 
 /** One real CPU analyzer run for exactly this job (only e2e-h1-* users' jobs). */
 export function runWorker(jobId: string) {
-  const localGpu = path.resolve(__dirname, "../../../../python/local_gpu");
+  const localGpu = path.resolve(__dirname, "../../../../ai_worker/local_gpu");
   const env = {
     ...process.env,
     UV_PROJECT_ENVIRONMENT: path.join(process.env.LOCALAPPDATA!, "clipcart", "venv-gpu-a"),

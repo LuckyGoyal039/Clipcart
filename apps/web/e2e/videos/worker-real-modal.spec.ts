@@ -4,7 +4,7 @@
  * makes the poster and uploads -> a playable mp4.
  *
  * Opt-in: runs only when CLIPCART_REAL_MODELS=1 is set in the shell that starts Playwright, and the Modal app
- * `clipcart-real-models` is deployed (python/real_models/rm_app.py). Needs a web server with VIDEO_ENABLED=1
+ * `clipcart-real-models` is deployed (ai_worker/real_models/rm_app.py). Needs a web server with VIDEO_ENABLED=1
  * (E2E_BASE_URL) and the venv %LOCALAPPDATA%\clipcart\<CLIPCART_E2E_VENV or venv-rm> with clipcart-local installed.
  * Users are e2e-rm-*@test.clipcart.local, removed by exact email in afterAll. The job only runs on a worker
  * started here with --job-id and --user-email-like e2e-rm-%, so no real user's job is ever claimed.
@@ -55,7 +55,7 @@ async function runWorker(jobId: string, env: Record<string, string>, timeoutMs: 
     exe,
     ["--types", "generate_video", "--video-engine", "ltx_modal", "--once", "--no-wait-tables", "--job-id", jobId,
       "--user-email-like", RM_LIKE],
-    { cwd: path.resolve(__dirname, "../../../../python/local_gpu"), env: { ...process.env, PYTHONIOENCODING: "utf-8", ...env }, windowsHide: true },
+    { cwd: path.resolve(__dirname, "../../../../ai_worker/local_gpu"), env: { ...process.env, PYTHONIOENCODING: "utf-8", ...env }, windowsHide: true },
   );
   let out = "";
   child.stdout.on("data", (d) => (out += String(d)));

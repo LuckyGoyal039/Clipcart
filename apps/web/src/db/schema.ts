@@ -308,7 +308,7 @@ export const generationImages = pgTable(
 
 // ------------------------------------------------------------------ videos (V2: image -> video)
 // Written by the web app (create/cancel/delete) and the local worker's generate_video handler
-// (python/local_gpu clipcart_local/videos_db.py). Enum lists are a contract with
+// (ai_worker/local_gpu clipcart_local/videos_db.py). Enum lists are a contract with
 // clipcart_core.video.api (MOTIONS, ASPECTS) — see the contract test.
 
 export const VIDEO_STATUSES = GENERATION_STATUSES;
@@ -657,7 +657,7 @@ export const loras = pgTable(
 );
 
 // ------------------------------------------------------------------ test bench (M5)
-// Written only by `clipcart-bench sync` (python/bench). Local-scope subjects never get rows.
+// Written only by `clipcart-bench sync` (ai_worker/bench). Local-scope subjects never get rows.
 
 export const EVAL_MODES = ["smoke", "quick", "full"] as const;
 export const EVAL_RUN_STATUSES = ["running", "paused", "done", "failed"] as const;
@@ -749,7 +749,7 @@ export const evalResults = pgTable(
 );
 
 // ------------------------------------------------------------------ worker heartbeats
-// One row per worker process, refreshed every 30 s (python/local_gpu clipcart_local/heartbeat.py).
+// One row per worker process, refreshed every 30 s (ai_worker/local_gpu clipcart_local/heartbeat.py).
 // The web app shows "GPU worker online/busy/paused/offline" from it; the laptop sweeper uses it to tell a
 // dead worker's job from a live one. worker_id = jobs.locked_by ("host:pid"). current_job_id has no FK on
 // purpose: account deletion removes jobs. info holds only offload, version and pausedReason.

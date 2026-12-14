@@ -2,14 +2,14 @@
 
 Command reference moved here from the old README. The short setup path is in the [README](../../README.md#local-setup).
 
-## M0 "Trial Run" (Python, `python/`)
+## M0 "Trial Run" (Python, `ai_worker/`)
 
 M0 proves the image loop (SDXL + InstantID on one Modal A10, ArcFace scoring) from one laptop
 command, before any web app exists. Phase A is free and makes **zero** Modal calls.
 
 ### Setup (Windows, repo under OneDrive)
 
-Set these two variables in **every** shell before running `uv` in `python/` (OneDrive breaks
+Set these two variables in **every** shell before running `uv` in `ai_worker/` (OneDrive breaks
 hard links and syncs `.venv` churn; the venv and models live outside OneDrive):
 
 ```powershell
@@ -23,7 +23,7 @@ export UV_LINK_MODE=copy
 export UV_PROJECT_ENVIRONMENT="$LOCALAPPDATA\\clipcart\\venv"
 ```
 
-Then, from `python/` (Python 3.11 is pinned in `.python-version`; uv installs it if needed):
+Then, from `ai_worker/` (Python 3.11 is pinned in `.python-version`; uv installs it if needed):
 
 ```
 uv sync --frozen
@@ -57,7 +57,7 @@ prints `worstCaseCostUsd`) without `--confirm-spend`.
 
 ### Test tiers
 
-| Tier | Command (from `python/`) | Needs |
+| Tier | Command (from `ai_worker/`) | Needs |
 |---|---|---|
 | T0 + T1 | `uv run --frozen --offline pytest` | `uv sync --frozen` only |
 | T2 | `uv run --frozen pytest -m localmodels` | `fetch-local --with-diffusion` + committed fixtures |

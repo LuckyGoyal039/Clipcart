@@ -1,6 +1,6 @@
 /**
  * Zod schemas shared by the UI and the API. Limits mirror docs/api/openapi.yaml and
- * python/core/src/clipcart_core/request.py (the worker validates the same request again).
+ * ai_worker/core/src/clipcart_core/request.py (the worker validates the same request again).
  */
 import { z } from "zod";
 

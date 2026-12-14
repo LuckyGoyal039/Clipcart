@@ -1,6 +1,6 @@
 /**
  * M4 LoRA constants shared by the UI and the API. The numbers come from lora-presets.json, which must equal
- * python/core/src/clipcart_core/lora/presets.py (python/core/tests/test_lora_presets.py checks it).
+ * ai_worker/core/src/clipcart_core/lora/presets.py (ai_worker/core/tests/test_lora_presets.py checks it).
  */
 import raw from "./lora-presets.json";
 

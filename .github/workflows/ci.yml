@@ -93,7 +93,7 @@ jobs:
 
   python:
     name: python (${{ matrix.suite }})
-    # Windows, not Linux: python/uv.lock resolves torch to the CUDA build on Linux (15 nvidia-*
+    # Windows, not Linux: ai_worker/uv.lock resolves torch to the CUDA build on Linux (15 nvidia-*
     # wheels, several GB) and to the ~250 MB CPU wheel on win32. Windows is also the owner's platform.
     runs-on: windows-2025
     timeout-minutes: 30
@@ -102,7 +102,7 @@ jobs:
       matrix:
         suite: [workspace, local_gpu]
     defaults:
-      run: { shell: bash, working-directory: python }
+      run: { shell: bash, working-directory: ai_worker }
     env:
       UV_PYTHON_DOWNLOADS: never   # use setup-python's 3.11
       UV_LINK_MODE: copy
@@ -117,17 +117,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: { python-version-file: python/.python-version }
+        with: { python-version-file: ai_worker/.python-version }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"          # test_packaging compares `uv export` output with requirements.modal.txt
           enable-cache: true
           cache-suffix: ${{ matrix.suite }}
           cache-dependency-glob: |
-            python/uv.lock
-            python/local_gpu/uv.lock
+            ai_worker/uv.lock
+            ai_worker/local_gpu/uv.lock
       - name: Keep the venv outside the source tree (as on the owner's laptop)
-        # test_secret_hygiene_in_python_tree rglobs python/; an in-tree .venv gets walked (WinError 3 seen)
+        # test_secret_hygiene_in_python_tree rglobs ai_worker/; an in-tree .venv gets walked (WinError 3 seen)
         run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}\\venv" >> "$GITHUB_ENV"
       - name: Sync workspace venv (frozen lock, CPU torch)
         run: uv sync --frozen
@@ -153,7 +153,7 @@ jobs:
           uv pip install --python "$UV_PROJECT_ENVIRONMENT" --no-deps -e ./local_gpu
       - name: Tests, local_gpu (fast tier, socket guard on)
         if: matrix.suite == 'local_gpu'
-        working-directory: python/local_gpu
+        working-directory: ai_worker/local_gpu
         # Never `uv run` here: it would sync local_gpu's own cu130 project into this venv and undo the overlay.
         run: |
           PY="$(cygpath -u "$UV_PROJECT_ENVIRONMENT")/Scripts/python.exe"

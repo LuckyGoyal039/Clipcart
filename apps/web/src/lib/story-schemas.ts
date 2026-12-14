@@ -4,7 +4,7 @@
  * shared by the story page and the API.
  *
  * Contract with Python clipcart_core.video.story (MIN_SCENES, MAX_SCENES, CLIP_S, CROSSFADE_S, MOTION_MAX,
- * VOICEOVER_MAX, duration_s) and clipcart_local.story_policy (RENDER_START, RENDER_END): python/core/tests/
+ * VOICEOVER_MAX, duration_s) and clipcart_local.story_policy (RENDER_START, RENDER_END): ai_worker/core/tests/
  * test_story_contract.py reads the numbers below from this file, so the two cannot drift.
  */
 import { z } from "zod";

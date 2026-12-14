@@ -207,7 +207,7 @@ test("type isolation: a V4 animate-only worker and the V2 checkout's worker neve
     new Promise<{ code: number | null; out: string }>((resolve) => {
       const env = { ...process.env, CLIPCART_REAL_MODELS: "0", PYTHONIOENCODING: "utf-8" };
       const c = spawn(v2exe, ["--types", types, "--once", "--no-wait-tables", "--job-id", j.id, "--user-email-like", HV4_EMAIL_LIKE], {
-        cwd: path.resolve(__dirname, "../../../../python/local_gpu"), env, windowsHide: true,
+        cwd: path.resolve(__dirname, "../../../../ai_worker/local_gpu"), env, windowsHide: true,
       });
       let out = "";
       c.stdout.on("data", (d: Buffer) => (out += String(d)));

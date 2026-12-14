@@ -20,7 +20,7 @@ This page describes the cloud-first design. Sections that depend on an open PR s
 | Object storage (Backblaze B2) | Backblaze B2, S3 API | Photos, images, videos, posters and thumbnails. Private bucket, presigned URLs. Production moved here from Neon Object Storage on 2026-12-11 after a quota error |
 | Modal app `clipcart-worker` | Modal, one deployment per environment (`dev`, `main` = production) | The wake endpoint, four worker pools, the sweep and the daily housekeeping |
 | Modal app `clipcart-real-models` | Modal, L4 GPU and CPU | LTX-Video, Kokoro and Ditto. One model call at a time, for a worker pool |
-| Test bench (`python/bench`) | Modal L4 (runs), laptop (sync and publish) | Runs the same `run_job` the workers run, on fixed synthetic people, prompts and seeds |
+| Test bench (`ai_worker/bench`) | Modal L4 (runs), laptop (sync and publish) | Runs the same `run_job` the workers run, on fixed synthetic people, prompts and seeds |
 
 The pools and the bench import the same `clipcart_core` package, so the bench measures exactly what production runs.
 

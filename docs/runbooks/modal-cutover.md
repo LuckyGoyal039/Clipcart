@@ -4,7 +4,7 @@
 
 # Runbook: switch the GPU worker from the laptop to Modal (M3)
 
-The Modal app `clipcart-worker` (`python/worker/src/clipcart_worker/cloud_app.py`) is built and tested with
+The Modal app `clipcart-worker` (`ai_worker/worker/src/clipcart_worker/cloud_app.py`) is built and tested with
 fakes only. Nothing has been deployed and nothing costs money until you follow this page. Everything paid
 sits behind **Gate G**: it only opens when `CLIPCART_ALLOW_PAID=1` is set **in your own shell** (never in a
 file). Close the gate at the end by closing that shell.
@@ -21,7 +21,7 @@ All commands below are PowerShell, from the repo root unless a step says otherwi
 
 ```powershell
 # Workspace venv (Modal CLI, cloud ops) - every step that says "workspace" uses this shell setup:
-cd python
+cd ai_worker
 $env:UV_LINK_MODE = "copy"
 $env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv"
 ```
@@ -31,7 +31,7 @@ $env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv"
 1. Add the card in the Modal dashboard.
 2. Set the Modal **workspace budget to $30** (Settings -> Usage and billing). This is the hard stop.
 3. Log the CLI in (workspace): `uv run modal token new`.
-4. Re-check prices: open modal.com/pricing and compare with `python/core/src/clipcart_core/pricing.py`
+4. Re-check prices: open modal.com/pricing and compare with `ai_worker/core/src/clipcart_core/pricing.py`
    (`RATES_DATE`, A10 per second, CPU core and memory). Update the file first if they changed.
 5. Read the worst case (workspace, free, no gate needed):
    ```powershell
@@ -110,9 +110,9 @@ uv run --frozen clipcart-m0 setup-weights --confirm-spend
    In modal mode the app refuses to boot unless the URL is https and the token is at least 32 characters.
 2. Restart `pnpm dev` (or redeploy the web app with the same variables).
 3. Stop the laptop worker: Ctrl-C once in its window (it finishes the current job, then exits).
-4. Check nothing runs on the laptop (from `python/local_gpu`, venv-gpu):
+4. Check nothing runs on the laptop (from `ai_worker/local_gpu`, venv-gpu):
    ```powershell
-   cd python\local_gpu
+   cd ai_worker\local_gpu
    $env:UV_PROJECT_ENVIRONMENT = "$env:LOCALAPPDATA\clipcart\venv-gpu"
    uv run --frozen --no-sync python -m clipcart_local.ops status
    ```
@@ -150,7 +150,7 @@ uv run --frozen clipcart-m0 setup-weights --confirm-spend
    uv run --frozen python -m clipcart_worker.cloud.ops stop --dry-run   # shows the command
    uv run --frozen python -m clipcart_worker.cloud.ops stop
    ```
-3. List the jobs Modal was running when it stopped (from `python/local_gpu`, venv-gpu, read only):
+3. List the jobs Modal was running when it stopped (from `ai_worker/local_gpu`, venv-gpu, read only):
    ```powershell
    uv run --frozen --no-sync python -m clipcart_local.ops requeue-modal --dry-run
    ```
@@ -203,10 +203,10 @@ would leave only ~$0.09 of the default $1.00 budget for images on a training day
 ~2.39 s/step (estimate 1.8, projected ~1.2 from the quick run). If a standard run measures more than ~2.0 s/step,
 raise it (design doc §5 "Training deadline").
 
-1. Run the free suites first (workspace + laptop): `uv run --frozen pytest` in `python/`,
-   `pytest` in `python/local_gpu`, then `pnpm --filter web test:e2e:modal` (fake wake on loopback).
+1. Run the free suites first (workspace + laptop): `uv run --frozen pytest` in `ai_worker/`,
+   `pytest` in `ai_worker/local_gpu`, then `pnpm --filter web test:e2e:modal` (fake wake on loopback).
 2. Check the Volume exists (section 4 step 0): `uv run modal volume ls clipcart-loras` (empty is fine).
-3. Check the export contains peft: `Select-String -Path python/worker/requirements.modal.txt -Pattern '^peft=='`.
+3. Check the export contains peft: `Select-String -Path ai_worker/worker/requirements.modal.txt -Pattern '^peft=='`.
    Then `ops deploy --confirm` (gate open) and confirm in the dashboard that `train_worker` shows max 1 container
    and timeout 2700 s. `ops costs` now also prints the training lines.
 4. **Budget.** `DAILY_BUDGET_USD` (app default and the worker's default: 1.00) must cover today's spend **plus** the
@@ -223,7 +223,7 @@ raise it (design doc §5 "Training deadline").
      (`loras.cost_usd` is the same, rounded up to 4 places);
    - `uv run modal volume ls clipcart-loras u/<userId>/c/<characterId>` shows the file; no `.safetensors` in S3;
    - make one `lora_instantid` and one `lora` image and compare their ArcFace scores with an `instantid` image;
-   - record the measured s/step, peak VRAM, minutes and cost in BOTH `python/core/src/clipcart_core/lora/presets.py`
+   - record the measured s/step, peak VRAM, minutes and cost in BOTH `ai_worker/core/src/clipcart_core/lora/presets.py`
      and `apps/web/src/lib/lora-presets.json` (the parity test fails if they differ), then re-check that both
      reserves are still below `DAILY_BUDGET_USD` (`test_lora_presets.py` fails otherwise).
 7. Delete a throwaway character that has a LoRA: its file is gone from the Volume within 30 minutes (next sweep).

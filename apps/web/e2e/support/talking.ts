@@ -83,7 +83,7 @@ export type ApiTalkingVideo = ApiVideo & {
  */
 export async function runTalkingWorker(jobId: string, extraArgs: string[] = [], env: Record<string, string> = {}): Promise<{ code: number | null; tail: string }> {
   await vdb()`update jobs set run_after = now() where id = ${jobId} and status = 'waiting'`;
-  const localGpu = path.resolve(__dirname, "../../../../python/local_gpu");
+  const localGpu = path.resolve(__dirname, "../../../../ai_worker/local_gpu");
   const childEnv = {
     ...process.env,
     UV_PROJECT_ENVIRONMENT: path.join(process.env.LOCALAPPDATA!, "clipcart", process.env.CLIPCART_E2E_VENV ?? "venv-v4"),
