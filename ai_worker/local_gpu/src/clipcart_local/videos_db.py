@@ -56,6 +56,16 @@ FINISH_TALKING_SQL = FINISH_VIDEO_SQL.replace(
 )
 if FINISH_TALKING_SQL == FINISH_VIDEO_SQL:  # a V2 edit to FINISH_VIDEO_SQL must not drop the talking columns silently
     raise RuntimeError("videos_db: FINISH_TALKING_SQL replace found nothing")
+# A story's finish: the talking columns plus the final coherency report (videos.coherency, migration 0020; a json
+# string cast to jsonb, numbers and fixed words only).
+FINISH_STORY_SQL = FINISH_TALKING_SQL.replace(
+    "duration_s = %(duration_s)s,",
+    "duration_s = %(duration_s)s,\n       coherency = %(coherency)s::jsonb,",
+)
+if FINISH_STORY_SQL == FINISH_TALKING_SQL:  # same guard: never drop the coherency column silently
+    raise RuntimeError("videos_db: FINISH_STORY_SQL replace found nothing")
+# The live coherency report of a running story, rewritten after every scene (best effort, like write_progress).
+WRITE_COHERENCY_SQL = "UPDATE videos SET coherency = %s::jsonb, updated_at = now() WHERE id = %s AND status = 'running'"
 # V3 end frames: settings.end holds ids only. The live row gives the storage key, scoped to the video's owner and
 # character (a tampered settings.end can never point the worker at another user's or character's image).
 END_IMAGE_SQL = """
@@ -94,7 +104,7 @@ class VideoRepo:
         return row["storage_key"] if row else None
 
     def load_scenes(self, video_id: str) -> Any:
-        """videos.scenes of a story (a list of {generationId, imageId, motion, camera}), or None."""
+        """videos.scenes of a story (a list of {generationId, imageId, motion, camera, seq, join, place}), or None."""
         row = self.conn.execute(LOAD_SCENES_SQL, (video_id,)).fetchone()
         return row["scenes"] if row else None
 
@@ -120,6 +130,10 @@ class VideoRepo:
             "UPDATE videos SET stage = %s, progress = %s, updated_at = now() WHERE id = %s AND status = 'running'",
             (stage, progress, video_id),
         )
+
+    def write_coherency(self, video_id: Any, doc: dict[str, Any]) -> None:
+        """A story's live coherency report (the scenes done so far, no score yet). Guarded by status = running."""
+        self.conn.execute(WRITE_COHERENCY_SQL, (json.dumps(doc), video_id))
 
     def touch(self, job: dict[str, Any], video_id: Any) -> None:
         cur = self.conn.execute(TOUCH_SQL, {"job": job["id"], "worker": self.worker_id, "vid": video_id})

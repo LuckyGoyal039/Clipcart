@@ -139,11 +139,13 @@ def test_cost_functions_by_hand():
     cpu_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * 2 * Decimal("0.00000222")
     assert costs.rate(c.ANALYZE_POOL) == cpu == Decimal("0.00003508")
     spec = c.REMOTE_ENGINES["ditto_modal"]  # the dearest single remote call since talking clips run 3 minutes
-    pools = worst * (1260 + 60) + cpu_worst * (300 + 30) + cpu_worst * (2160 + 30)  # media: a 6-scene story
+    # media: a 36-scene story in each of its two containers
+    pools = worst * (1260 + 60) + cpu_worst * (300 + 30) + cpu_worst * (6630 + 30) * 2
     assert costs.worst_budget_overshoot_usd() == (pools + costs.remote_cost_of(1260 + 60, spec)
                                                   + costs.train_worst_call_usd())
     assert Decimal("0.84") < costs.worst_call_usd() < Decimal("0.86")
-    assert Decimal("1.95") < costs.worst_budget_overshoot_usd() < Decimal("2.05")
+    # 0.4349 GPU + 0.0145 analyze + 0.5855 media + 0.3880 Ditto + 1.1057 training = 2.5286
+    assert Decimal("2.50") < costs.worst_budget_overshoot_usd() < Decimal("2.56")
     spec = c.REMOTE_ENGINES["ltx_modal"]
     assert costs.remote_rate(spec) == Decimal("0.000206") + 4 * Decimal("0.0000131") + 32 * Decimal("0.00000222")
 

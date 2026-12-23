@@ -15,8 +15,10 @@ Pools: one Modal function per kind of work, each with its own lock prefix (jobs.
 - media    `run_media`    CPU + ffmpeg -> generate_video (Ken Burns locally; ltx_modal calls the real-models app)
                                       and generate_talking (tones/audiopulse locally; kokoro_modal and
                                       ditto_modal call the real-models app). SAPI never runs on Modal.
-                                      Also generate_story (story mode: one video-engine clip per scene, an
-                                      optional voiceover, one ffmpeg join; its rows are generate_video).
+                                      Also generate_story (long story: up to 36 checked 5 s clips, Ken Burns
+                                      fallbacks, an optional voiceover, one ffmpeg join; its rows are
+                                      generate_video). Up to MEDIA_MAX_CONTAINERS containers, so one long story
+                                      never holds every other video back.
 """
 
 from __future__ import annotations
@@ -92,16 +94,21 @@ MEDIA_MEMORY_MIB: Final[int] = 4096
 # One video or talking job: the worker's 1080 s talking deadline (600 s for a video) + source, probe, poster,
 # upload. The drain's claim reserve (costs.media_reserve_usd) is sized on this.
 MEDIA_CLIP_JOB_S: Final[int] = 1200
-# The longest media job: a 6-scene story with a voiceover (clipcart_local.story_policy: 6 x 300 s scenes + 120 s
-# voice + 120 s join = 2040 s, then poster and upload). Sizes the Modal timeout. T1 checks the relation.
-MEDIA_JOB_MAX_S: Final[int] = 2160
+# The longest media job: a 36-scene story with a voiceover (clipcart_local.story_policy: 36 x 150 s scenes + 450 s
+# voice + 660 s join = 6510 s, then 120 s of poster and upload). Sizes the Modal timeout. T1 checks the relation.
+MEDIA_JOB_MAX_S: Final[int] = 6630
 MEDIA_DRAIN_STOP_S: Final[int] = 900
-MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 3120
+MEDIA_TIMEOUT_S: Final[int] = MEDIA_DRAIN_STOP_S + MEDIA_JOB_MAX_S + 60  # 7590 (Modal allows 24 h)
 MEDIA_SCALEDOWN_S: Final[int] = 30
+# Two media containers: a long story (up to about an hour) runs in one while animate, talking and other stories
+# still start in the other (each container runs one job at a time). The real-models app stays at one container
+# per model: the two containers' remote calls interleave on it.
+MEDIA_MAX_CONTAINERS: Final[int] = 2
 # A real-model engine (ltx_modal, kokoro_modal, ditto_modal) runs on the `clipcart-real-models` app of the same
 # environment. Its container time is charged to the job as its own ledger row at that container's price (the
-# shapes in ai_worker/real_models/rm_app.py), plus one scaledown tail per call (an upper bound: back-to-back calls
-# share a warm container). "gpu" is the priced GPU (None = CPU only); "label" is usage_events.gpu_type;
+# shapes in ai_worker/real_models/rm_app.py), plus the scaledown tail once per warm stretch (drain.MeteredEngine:
+# a call that starts inside the previous call's tail is charged the idle gap instead, as Modal bills it).
+# "gpu" is the priced GPU (None = CPU only); "label" is usage_events.gpu_type;
 # cap_s = the engine module's REMOTE_CAP_S: the longest one remote call can take (startup + timeout + slack).
 REMOTE_ENGINES: Final[dict[str, dict[str, float | str | None]]] = {
     "ltx_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
@@ -139,6 +146,7 @@ class Pool:
     linger_s: int
     # (job type, usage_events.kind) pairs whose rows differ from ledger_kind (the media pool's talking jobs)
     type_ledger_kinds: tuple[tuple[str, str], ...] = ()
+    max_containers: int = RUN_WORKER_MAX_CONTAINERS  # the Modal function's max_containers (budget overshoot math)
 
     def ledger_kind_of(self, job_type: str | None) -> str:
         """usage_events.kind of an attempt row for a job of this type (overhead rows use ledger_kind)."""
@@ -162,7 +170,7 @@ MEDIA_POOL: Final[Pool] = Pool(
     ledger_kind=MEDIA_LEDGER_KIND, gpu=None, label=CPU_LABEL, cpu_request=MEDIA_CPU, cpu_limit=MEDIA_CPU,
     memory_mib=MEDIA_MEMORY_MIB, scaledown_s=MEDIA_SCALEDOWN_S, drain_stop_s=MEDIA_DRAIN_STOP_S,
     timeout_s=MEDIA_TIMEOUT_S, job_max_s=MEDIA_JOB_MAX_S, linger_s=LINGER_S,
-    type_ledger_kinds=(("generate_talking", TALKING_LEDGER_KIND),),
+    type_ledger_kinds=(("generate_talking", TALKING_LEDGER_KIND),), max_containers=MEDIA_MAX_CONTAINERS,
 )
 POOLS: Final[tuple[Pool, ...]] = (GPU_POOL, ANALYZE_POOL, MEDIA_POOL)
 

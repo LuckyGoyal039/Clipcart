@@ -56,7 +56,9 @@ DEFAULT_DEADLINE_S = 900.0
 DEFAULT_VIDEO_DEADLINE_S = 600.0
 # A talking video: up to 180 s of speech, then the clip (Kokoro about 110 s + Ditto about 580 s on Modal, plus cold
 # starts). The cloud media pool's MEDIA_CLIP_JOB_S (1200) is this plus source, probe, poster and upload. A story's
-# deadline grows with its scenes (clipcart_local.story_policy.story_deadline_s; MEDIA_JOB_MAX_S covers the longest).
+# deadline grows with its scenes (clipcart_local.story_policy.story_deadline_s: 150 s per 5 s scene, the voice and
+# the join; MEDIA_JOB_MAX_S covers the longest, 36 scenes); each of its AI renders is capped by the video deadline
+# and by the time the rest of the story still needs (story_policy.attempt_cap_s).
 DEFAULT_TALKING_DEADLINE_S = 1080.0
 STALE_AFTER = timedelta(minutes=10)
 

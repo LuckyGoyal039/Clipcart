@@ -19,9 +19,10 @@ it, the sweep garbage-collects it. Both are wired the same way in dev and main.
 Functions (no keep-warm anywhere: idle costs $0):
 - run_gpu      L4, max 1 container: drains `generate` jobs with the shared worker code (drain.py)
 - run_analyze  CPU 2 cores, max 1 container: drains `analyze_photos` jobs (face models only)
-- run_media    CPU 2 cores + ffmpeg, max 1 container: drains `generate_video` (CLIPCART_VIDEO_ENGINE),
+- run_media    CPU 2 cores + ffmpeg, max 2 containers: drains `generate_video` (CLIPCART_VIDEO_ENGINE),
                `generate_talking` jobs (CLIPCART_TTS_ENGINE + CLIPCART_TALKING_ENGINE; never SAPI) and
-               `generate_story` jobs (story mode: the video engine per scene + the voice engine + an ffmpeg join)
+               `generate_story` jobs (long story: the video engine per scene, checked against its keyframe with
+               the face models of the weights Volume, Ken Burns fallbacks, the voice engine, an ffmpeg join)
 - wake         CPU web endpoint `clipcart-wake`: the web POSTs here after every enqueue; spawns the pools with work
 - sweep        CPU schedule (dev 120 min, main 30 min): stale resets, overdue rules, control row, spawns
 - housekeep    CPU daily cron: stuck laptop jobs, old pending uploads, old heartbeats, orphan files
@@ -130,14 +131,17 @@ def run_analyze() -> dict:
     cpu=c.MEDIA_CPU,
     memory=c.MEDIA_MEMORY_MIB,
     timeout=c.MEDIA_TIMEOUT_S,
-    max_containers=c.RUN_WORKER_MAX_CONTAINERS,
+    max_containers=c.MEDIA_MAX_CONTAINERS,
     scaledown_window=c.MEDIA_SCALEDOWN_S,
     retries=c.RETRIES,
+    # Read only: the story's face check loads InsightFace (CPU) from here on first need; without the files it is
+    # skipped, never failed (clipcart_local.story_job.story_faces).
+    volumes={c.WEIGHTS_MOUNT: weights},
     secrets=[secret],
     # CLIPCART_REAL_MODELS=1: inside Modal the real-model engines are allowed (the Secret's CLIPCART_VIDEO_ENGINE,
     # CLIPCART_TTS_ENGINE and CLIPCART_TALKING_ENGINE pick them; kenburns, tones and audiopulse need nothing
     # remote). ltx_modal, kokoro_modal and ditto_modal call the real-models app of THIS environment.
-    env={**c.CONTAINER_ENV, **BAKED_ENV, "CLIPCART_REAL_MODELS": "1"},
+    env={**c.CONTAINER_ENV, **BAKED_ENV, "CLIPCART_REAL_MODELS": "1", "CLIPCART_MODELS_DIR": c.WEIGHTS_MOUNT},
 )
 def run_media() -> dict:
     from clipcart_worker.cloud import drain
