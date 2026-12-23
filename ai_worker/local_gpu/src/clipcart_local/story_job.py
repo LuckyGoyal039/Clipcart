@@ -9,9 +9,10 @@ Phase 1 (GPU-bound) scene by scene: render with the video engine (a `continue` j
         last frame and ends on this scene's keyframe), check the clip (frozen, black, flicker, face drift against
         its own keyframe), and on a bad verdict render again with a new seed (MAX_TRIES per scene, a story-wide
         retry budget, and only while the deadline still covers the rest). Out of tries, out of time, or the AI
-        engine down (EngineUnavailable / remote_timeout: no further AI call for this story) -> the scene becomes a
-        Ken Burns clip of its keyframe (status `fallback`). The lock is touched after EVERY attempt, and the live
-        coherency report (videos.coherency) is rewritten after every scene.
+        engine down (unreachable, timed out at its cap, or two engine failures in a row: engine_down; no further
+        AI call for this story) -> the scene becomes a Ken Burns clip of its keyframe (status `fallback`). Every
+        scene renders at scene 1's size. The lock is touched after EVERY attempt, and the live coherency report
+        (videos.coherency) is rewritten after every scene.
 Phase 2 (CPU only): colour gains per clip toward its sequence's first clip, trims, pieces, one small blend per
         dissolve, one final encode through the concat demuxer (+ the voiceover), validate, poster, upload, finish
         with the final coherency report (score). A failure here is final (never retried): a retry would pay for
@@ -64,6 +65,13 @@ JOB_TYPE = "generate_story"
 __all__ = ["FINISH_STORY_SQL", "JOB_TYPE", "process_story"]
 PIECE_CAP_S = 60.0  # one ffmpeg call of phase 2 that cuts one clip or makes one dissolve (normally a few seconds)
 SIZE_RETRY_FACTOR = 0.7  # the final encode is re-run once at this share of the bitrate when only the size fails
+# EngineUnavailable reasons that mean the engine cannot be reached at all (calls.py, modal_backend.py; a
+# VideoTimeout("remote_timeout") too): no further AI call for this story. Any other engine failure only counts as
+# down after ENGINE_FAILURES_DOWN in a row.
+UNREACHABLE = frozenset({"modal_missing", "modal_app_missing", "modal_auth", "modal_limit", "modal_unreachable",
+                         "real_models_disabled"})
+ENGINE_FAILURES_DOWN = 2
+HUNG_SLACK_S = 1.0  # a VideoTimeout with no more than this left on its attempt's deadline used the whole cap
 
 _FACES: dict[str, Any] = {}  # the lazy face analyzer of this process (None = models missing / failed: no face check)
 
@@ -103,10 +111,21 @@ def final_failure(f: Failure) -> Failure:
     return Failure(f.code, f.reason, f.message.replace(" It will be retried.", ""), False)
 
 
-def engine_down(err: vapi.VideoError) -> bool:
-    """The AI engine itself is unreachable (not this one clip): the rest of the story goes to Ken Burns."""
-    return isinstance(err, vapi.EngineUnavailable) or (isinstance(err, vapi.VideoTimeout)
-                                                       and err.reason == "remote_timeout")
+def engine_down(err: vapi.VideoError, *, hung: bool = False, in_a_row: int = 1) -> bool:
+    """The AI engine itself is down (not this one clip): the rest of the story goes to Ken Burns. True when it is
+    unreachable (UNREACHABLE reasons), when an attempt timed out only at its cap (`hung`: a new seed cannot fix a
+    timeout), or after ENGINE_FAILURES_DOWN engine failures in a row. One crashed container, an expired output or a
+    remote exception (remote_crashed, output_expired, remote_raised, remote_cancelled) is a normal failed attempt."""
+    if isinstance(err, vapi.VideoTimeout) and (hung or err.reason == "remote_timeout"):
+        return True
+    if isinstance(err, vapi.EngineUnavailable) and err.reason in UNREACHABLE:
+        return True
+    return engine_failure(err) and in_a_row >= ENGINE_FAILURES_DOWN
+
+
+def engine_failure(err: vapi.VideoError) -> bool:
+    """The engine (not the clip) failed: it was unavailable or timed out. ENGINE_FAILURES_DOWN in a row = down."""
+    return isinstance(err, (vapi.EngineUnavailable, vapi.VideoTimeout))
 
 
 def join_tools() -> tuple[ffmpeg.Tools, str]:
@@ -242,9 +261,9 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
     caps = vapi.capabilities_of(engine)
     end_frame = bool(caps.end_frame)
     seed = int(video["seed"])
-    aspects = [str(video["aspect"]) if i == 0 else "source" for i in range(n)]
+    aspect = str(video["aspect"])  # every scene is planned with it; scene 1's plan sets the size of all of them
     for i, s in enumerate(scenes):
-        req = vapi.VideoRequest(aspect=aspects[i], duration_s=story.CLIP_S, seed=story_policy.scene_seed(seed, i, 0),
+        req = vapi.VideoRequest(aspect=aspect, duration_s=story.CLIP_S, seed=story_policy.scene_seed(seed, i, 0),
                                 camera=s.camera)
         bad = set(caps.unsupported(req, False)) - {"intensity"}
         if bad:
@@ -360,6 +379,7 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
         fps = 0
         retries_used = 0
         ai_down = False
+        failures_in_a_row = 0  # engine failures (EngineUnavailable, VideoTimeout) since the engine last made a clip
         fallback: list[Any] = []  # the lazily built Ken Burns engine
         t1 = time.perf_counter()
         for i, (scene, image) in enumerate(zip(scenes, images, strict=True)):
@@ -374,7 +394,7 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
             else:
                 try:
                     first = engine.plan(image.width, image.height, vapi.VideoRequest(
-                        aspect=aspects[0], duration_s=story.CLIP_S, seed=story_policy.scene_seed(seed, 0, 0),
+                        aspect=aspect, duration_s=story.CLIP_S, seed=story_policy.scene_seed(seed, 0, 0),
                         camera=scene.camera))
                 except ValueError:
                     return fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
@@ -417,13 +437,15 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
                 if tries >= 1:
                     retries_used += 1
                 tries += 1
-                req = vapi.VideoRequest(aspect=aspects[i], duration_s=story.CLIP_S,
+                req = vapi.VideoRequest(aspect=aspect, duration_s=story.CLIP_S,
                                         seed=story_policy.scene_seed(seed, i, tries - 1), camera=scene.camera,
                                         end_image=image if join == "continue" else None)
                 try:
                     settings = engine.plan(start.width, start.height, req)
                 except ValueError:
                     return fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
+                if (settings.width, settings.height) != size:  # always the story's size (the engine fits the image)
+                    settings = dataclasses.replace(settings, width=size[0], height=size[1])
 
                 def on_clip(stage: str, f: float, k: int = k, attempt: int = tries) -> None:
                     frac = story_policy.render_fraction(attempt, f if stage == "rendering" else 0.0)
@@ -444,11 +466,14 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
                             jlog.warning("engine_failed", scene=k, reason=err.reason,
                                          detail=str(err.__cause__ or "")[-500:])
                         return fail(rt, repo, job, vid, scene_failure(err, k, n), jlog)
-                    ai_down = engine_down(err)
+                    failures_in_a_row = failures_in_a_row + 1 if engine_failure(err) else 0
+                    hung = isinstance(err, vapi.VideoTimeout) and ctx.deadline.remaining() <= HUNG_SLACK_S
+                    ai_down = engine_down(err, hung=hung, in_a_row=failures_in_a_row)
                     jlog.warning("scene_attempt_failed", scene=k, attempt=tries, code=err.code, reason=err.reason,
-                                 engineDown=ai_down)
+                                 hung=hung, engineDown=ai_down)
                     repo.touch(job, vid)  # after EVERY attempt: 3 capped renders are longer than the stale rule
                     continue
+                failures_in_a_row = 0  # the engine answered with a clip
                 checked = inspect(vf.path, settings, ref, sub)
                 repo.touch(job, vid)
                 if checked is None:
@@ -470,7 +495,7 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
                         fallback.append(fallback_engine())
                     fb = fallback[0]
                     fb_caps = vapi.capabilities_of(fb)
-                    req = vapi.VideoRequest(aspect=aspects[i], duration_s=story.CLIP_S,
+                    req = vapi.VideoRequest(aspect=aspect, duration_s=story.CLIP_S,
                                             seed=story_policy.scene_seed(seed, i, 0),
                                             camera=scene.camera if scene.camera in fb_caps.cameras else "auto")
                     src = images[i]  # the full keyframe: Ken Burns supersamples it

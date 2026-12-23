@@ -15,6 +15,7 @@
  * Prompt composition (one rule, two languages; ai_worker/core/tests/test_story_contract.py checks it against Python
  * clipcart_core.video.story.scene_prompt): [line or motion, place, outfit, style], blanks dropped, joined with ", ".
  */
+import { isBlankText, textCharsOk } from "@/lib/schemas";
 import { STORY_LOOK_MAX, STORY_MAX_SCENES, STORY_MIN_SCENES, STORY_MOTION_MAX, STORY_PLACE_MAX, defaultJoin } from "@/lib/story-schemas";
 
 export { defaultJoin };
@@ -43,9 +44,14 @@ export function parseStoryText(text: string): { sequences: StorySequence[]; prob
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   lines.forEach((raw, i) => {
     const n = i + 1;
-    const line = raw.trim();
-    if (line === "") {
+    if (isBlankText(raw)) {
       close();
+      return;
+    }
+    const line = raw.trim();
+    if (!textCharsOk(line)) {
+      // The storyboard and story APIs refuse the same characters (schemas.ts text()): say so here, with the line.
+      problems.push({ line: n, message: "Remove the control character or broken emoji from this line." });
       return;
     }
     if (line.startsWith("@")) {

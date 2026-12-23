@@ -133,7 +133,9 @@ export type VideoStory = {
   voiceLabel: string | null;
   audioDurationMs: number | null;
   ttsEngine: string | null;
-  /** The coherency report (null before the first scene is checked, and for stories made before the long story). */
+  /** The coherency report: null for stories made before the long story; the empty report
+   * `{ v: 1, score: null, identity: null, weak: 0, scenes: [] }` while the first scene renders (a retry starts from it
+   * again); then one more scene after every scene, and the score at the end. */
   coherency: StoryCoherency | null;
 };
 

@@ -129,9 +129,10 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare, res
       }
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
       // must still fit under today's and this month's budget: one per video that can still run (every user's:
-      // running, or queued for less than the 30-minute queue timeout; talking videos at the talking reserve; a
-      // story at storyReserveUsd, its scene count and voiceover read per row), one for this video, and every
-      // in-flight LoRA training's reserve.
+      // running, or queued with its job due less than the 30-minute queue timeout ago: jobs.run_after, the lazy
+      // expiry's own clock, so a queued retry keeps its reserve until it can really expire; talking videos at the
+      // talking reserve; a story at storyReserveUsd, its scene count and voiceover read per row), one for this
+      // video, and every in-flight LoRA training's reserve.
       const e = env();
       const inFlightRows = (await tx.execute(
         sql`select kind,
@@ -139,7 +140,10 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare, res
                    (kind = 'story' and char_length(prompt) > 0) as voiced,
                    count(*)::int as n
               from videos
-             where status = 'running' or (status = 'queued' and created_at > now() - interval '30 minutes')
+             where status = 'running'
+                or (status = 'queued' and exists (select 1 from jobs j
+                                                   where j.payload->>'videoId' = videos.id::text
+                                                     and j.run_after > now() - interval '30 minutes'))
              group by 1, 2, 3`,
       )) as unknown as { kind: string; scenes: number; voiced: boolean; n: number }[];
       const count = (kind: string) => inFlightRows.filter((r) => r.kind === kind).reduce((sum, r) => sum + Number(r.n), 0);

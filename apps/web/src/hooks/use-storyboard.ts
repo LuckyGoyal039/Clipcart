@@ -43,6 +43,9 @@ export type StoryDraft = {
   /** The storyboard pack (null for "use my existing images"). */
   packId: string | null;
   cards: StoryCard[];
+  /** The Idempotency-Key of "Make storyboard": one per draft, so a double click, a retry or a reload never makes a
+   * second pack; a new one whenever what the storyboard is made from changes (BOARD_INPUTS). */
+  boardKey: string;
 };
 
 export const EMPTY_DRAFT: StoryDraft = {
@@ -57,7 +60,14 @@ export const EMPTY_DRAFT: StoryDraft = {
   voice: DEFAULT_VOICE,
   packId: null,
   cards: [],
+  boardKey: "",
 };
+
+/** The draft fields the storyboard POST is made from: changing any of them gives the draft a new boardKey. */
+const BOARD_INPUTS = ["characterId", "text", "style", "outfit", "aspect"] as const;
+
+/** An empty draft with its own storyboard key. */
+const freshDraft = (): StoryDraft => ({ ...EMPTY_DRAFT, boardKey: crypto.randomUUID() });
 
 const KEY_PREFIX = "clipcart:story-draft:v1:";
 const keyOf = (userId: string) => `${KEY_PREFIX}${userId}`;
@@ -83,14 +93,14 @@ type RawCard = Record<string, unknown> & { pick?: Record<string, unknown> | null
 
 /** A stored draft, checked field by field (anything malformed falls back to the default; never throws). */
 export function readDraft(raw: string | null): StoryDraft {
-  if (!raw) return EMPTY_DRAFT;
+  if (!raw) return freshDraft();
   let d: Record<string, unknown>;
   try {
     d = JSON.parse(raw);
   } catch {
-    return EMPTY_DRAFT;
+    return freshDraft();
   }
-  if (!d || typeof d !== "object" || d.v !== 1) return EMPTY_DRAFT;
+  if (!d || typeof d !== "object" || d.v !== 1) return freshDraft();
   const str = (x: unknown, fallback = "") => (typeof x === "string" ? x : fallback);
   const id = (x: unknown): string | null => (typeof x === "string" && UUID.test(x) ? x : null);
   const cards = (Array.isArray(d.cards) ? (d.cards as RawCard[]) : []).flatMap((c): StoryCard[] => {
@@ -124,6 +134,7 @@ export function readDraft(raw: string | null): StoryDraft {
     voice: (VOICE_IDS as readonly string[]).includes(str(d.voice)) ? (d.voice as VoiceId) : DEFAULT_VOICE,
     packId: id(d.packId),
     cards,
+    boardKey: id(d.boardKey) ?? crypto.randomUUID(),
   };
 }
 
@@ -164,7 +175,15 @@ export function useStoryboard(userId: string) {
     }
   }, [userId, draft]);
 
-  const update = useCallback((patch: Partial<StoryDraft>) => setDraft((d) => ({ ...d, ...patch })), []);
+  const update = useCallback(
+    (patch: Partial<StoryDraft>) =>
+      setDraft((d) => {
+        const next = { ...d, ...patch };
+        // New storyboard inputs, new key: a replay of the old key would return the old pack.
+        return BOARD_INPUTS.some((k) => next[k] !== d[k]) && patch.boardKey === undefined ? { ...next, boardKey: crypto.randomUUID() } : next;
+      }),
+    [],
+  );
   const updateCard = useCallback(
     (key: string, patch: Partial<StoryCard> | ((c: StoryCard) => Partial<StoryCard>)) =>
       setDraft((d) => ({ ...d, cards: d.cards.map((c) => (c.key === key ? { ...c, ...(typeof patch === "function" ? patch(c) : patch) } : c)) })),
@@ -184,8 +203,8 @@ export function useStoryboard(userId: string) {
       }),
     [],
   );
-  /** Back to an empty draft (the save effect then stores the empty one). */
-  const clear = useCallback(() => setDraft(EMPTY_DRAFT), []);
+  /** Back to an empty draft with a new storyboard key (the save effect then stores the empty one). */
+  const clear = useCallback(() => setDraft(freshDraft()), []);
 
   return { draft, update, updateCard, removeCard, clear };
 }

@@ -2200,7 +2200,8 @@ components:
       description: |
         A long story's coherency report, written by the worker after every scene (`scenes` grows while it renders)
         and scored at the end. Score 0-100 (80+ good, 60-79 fair, under 60 poor) from face identity, scene status,
-        seam colour steps and flicker.
+        seam colour steps and flicker, capped at 100 x the share of scenes that are AI clips (a camera-move fallback
+        earns no identity credit). While the first scene renders it is the empty report (`scenes: []`).
       required: [v, score, identity, weak, scenes]
       properties:
         v: { type: integer, example: 1 }
@@ -2311,7 +2312,7 @@ components:
             ttsEngine: { type: [string, 'null'], example: kokoro@1 }
             coherency:
               anyOf: [{ $ref: '#/components/schemas/StoryCoherency' }, { type: 'null' }]
-              description: null until the worker has checked the first scene (and for stories made before the long story).
+              description: 'null for stories made before the long story. Otherwise the worker writes it as the story starts: the empty report {v: 1, score: null, identity: null, weak: 0, scenes: []} while the first scene renders (also again when a retry starts), then one more scene after every scene, and the score at the end.'
         timings:
           type: object
           properties:

@@ -496,7 +496,7 @@ def test_three_scenes_render_in_order_check_and_join_into_one_video(srt, fake_ff
     assert [s.camera for s in eng.made] == ["zoom_in", "pan_left", "auto"]
     assert [s.duration_s for s in eng.made] == [story_job.story.CLIP_S] * 3
     assert [s.seed for s in eng.made] == [7, 8, 9]
-    assert [r.aspect for r in eng.requests] == ["square", "square", "source", "source"]  # sizing plan, 3 renders
+    assert [r.aspect for r in eng.requests] == ["square"] * 4  # sizing plan, 3 renders: all with the story aspect
     assert [im.size for im in eng.starts[1:]] == [(768, 768), (768, 768)]  # later images are cropped to scene 1's
     assert all(s.end_image is None for s in eng.made)
     assert core["plans"] == [([120, 120, 120], ["cut", "cut", "dissolve"])]
@@ -641,7 +641,7 @@ def test_a_story_short_on_time_skips_the_ai_engine(srt, fake_ff):
     assert [(s["status"], s["tries"]) for s in scene_docs(srt)] == [("fallback", 0)] * 3
 
 
-@pytest.mark.parametrize("err", [vapi.EngineUnavailable("remote_unavailable"), vapi.VideoTimeout("remote_timeout")])
+@pytest.mark.parametrize("err", [vapi.EngineUnavailable("modal_unreachable"), vapi.VideoTimeout("remote_timeout")])
 def test_an_engine_that_is_down_sends_the_rest_of_the_story_to_ken_burns(srt, fake_ff, err):
     eng = engine(srt, ["ok", err, "ok"])
     res = story_job.process_story(srt, add_story(srt))
@@ -865,7 +865,8 @@ def test_the_deadline_grows_with_the_scenes():
 def test_attempt_caps_keep_back_a_ken_burns_budget_for_the_rest():
     p = story_policy
     assert p.attempt_cap_s(10_000, 0, 3, 600) == 600  # plenty left: the worker's per-clip deadline
-    assert p.attempt_cap_s(1000, 10, 36, 600) == 1000 - 10 * p.KB_SCENE_S - p.join_budget_s(36)
+    # a fallback for the 10 scenes after this one AND for this one (+ its checks), then the join
+    assert p.attempt_cap_s(1000, 10, 36, 600) == 1000 - 11 * p.KB_SCENE_S - p.CHECK_S - p.join_budget_s(36)
     assert p.can_try_ai(900, 10, 36, 600) is False and p.can_try_ai(2000, 10, 36, 600) is True
     assert p.can_try_ai(10_000, 0, 3, p.MIN_AI_ATTEMPT_S - 1) is False
 
@@ -899,8 +900,13 @@ def test_final_duration(seconds, s):
 
 
 def test_engine_down_and_final_failures():
-    assert story_job.engine_down(vapi.EngineUnavailable("x"))
+    assert story_job.engine_down(vapi.EngineUnavailable("modal_unreachable"))
     assert story_job.engine_down(vapi.VideoTimeout("remote_timeout"))
+    assert story_job.engine_down(vapi.VideoTimeout(), hung=True)  # timed out at its cap: a new seed cannot fix it
     assert not story_job.engine_down(vapi.VideoTimeout()) and not story_job.engine_down(vapi.EngineFailed())
+    # one crashed container is a failed attempt; two engine failures in a row are an engine that is down
+    assert not story_job.engine_down(vapi.EngineUnavailable("remote_crashed"))
+    assert story_job.engine_down(vapi.EngineUnavailable("remote_crashed"), in_a_row=2)
+    assert not story_job.engine_down(vapi.EngineFailed(), in_a_row=5)
     f = story_job.final_failure(video_job.failure_of(vapi.VideoTimeout()))
     assert f.retryable is False and f.code == "TIMEOUT" and "retried" not in f.message

@@ -284,20 +284,25 @@ _STATUS_POINTS: Final[Mapping[str, float]] = {"ok": 1.0, "weak": 0.5, "fallback"
 def story_score(scenes: Sequence[SceneResult]) -> int:
     """The story's coherency, 0..100: round(100 * (0.4 I + 0.3 P + 0.2 S + 0.1 F)) where
       I (identity) = mean over scenes of clamp((face - FACE_FAIL) / FACE_FAIL, 0, 1), i.e. 0 at a cosine of 0.30,
-                     1 from 0.60 up; a scene without a face counts 1,
+                     1 from 0.60 up; a scene without a face counts 1; a Ken Burns fallback counts 0 (a pan
+                     over its own keyframe always "matches" it, so it earns no identity credit),
       P (passed)   = mean of ok 1, weak 0.5, fallback 0,
       S (seams)    = mean over seams that have a Delta-E of clamp(1 - seam / 30, 0, 1); no seams -> 1,
-      F (steady)   = 1 - mean flicker.
+      F (steady)   = 1 - mean flicker,
+    capped at 100 x the share of scenes that are AI clips (not fallbacks): a slideshow of fallbacks is never Fair.
     No scenes -> 0."""
     if not scenes:
         return 0
-    i = float(np.mean([1.0 if s.face is None else _clamp((s.face - FACE_FAIL) / FACE_FAIL, 0.0, 1.0)
+    i = float(np.mean([0.0 if s.status == "fallback" else
+                       1.0 if s.face is None else _clamp((s.face - FACE_FAIL) / FACE_FAIL, 0.0, 1.0)
                        for s in scenes]))
     p = float(np.mean([_STATUS_POINTS[s.status] for s in scenes]))
     seams = [_clamp(1.0 - s.seam / SEAM_SCALE, 0.0, 1.0) for s in scenes if s.seam is not None]
     sm = float(np.mean(seams)) if seams else 1.0
     f = 1.0 - _clamp(float(np.mean([s.flicker for s in scenes])), 0.0, 1.0)
-    return int(_clamp(round(100 * (0.4 * i + 0.3 * p + 0.2 * sm + 0.1 * f)), 0, 100))
+    ai_share = sum(1 for s in scenes if s.status != "fallback") / len(scenes)
+    score = min(round(100 * (0.4 * i + 0.3 * p + 0.2 * sm + 0.1 * f)), round(100 * ai_share))
+    return int(_clamp(score, 0, 100))
 
 
 def coherency_json(scenes: Sequence[SceneResult], identity: float | None, *, final: bool) -> dict[str, Any]:

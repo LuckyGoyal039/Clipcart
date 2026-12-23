@@ -197,15 +197,15 @@ def test_finding_a_story_made_only_of_ken_burns_fallbacks_is_not_rated_fair_or_b
 @pytest.mark.parametrize("aspect", ["landscape", "portrait", "square", "source"])
 def test_finding_every_scene_renders_at_the_size_of_scene_one(aspect):
     """story_job sizes the story from scene 1 (engine.plan with the video's aspect), fits every later keyframe to that
-    size and plans it with aspect "source". With the real LTX plan that must give the same size back, or scenes
-    2..n render at another size (more GPU per clip) and are rescaled in the join. Square: 576x576 for scene 1, then
-    output_size("source", 576, 576) -> 768x768 for every other scene (1.78x the pixels)."""
+    size and plans it with the SAME aspect (and forces the size). With the real LTX plan that must give the same size
+    back, or scenes 2..n render at another size (more GPU per clip) and are rescaled in the join. (It used to plan
+    them with aspect "source": square gave 576x576 for scene 1, then output_size("source", 576, 576) -> 768x768.)"""
     ltx = LtxModalEngine(backend=object())
     key = Image.new("RGB", (1024, 1024), (90, 100, 110))
     first = ltx.plan(key.width, key.height, VideoRequest(aspect=aspect, duration_s=story.CLIP_S, seed=1,
                                                          camera="auto"))
     fitted = prepare.fit(key, first.width, first.height)
-    later = ltx.plan(fitted.width, fitted.height, VideoRequest(aspect="source", duration_s=story.CLIP_S, seed=2,
+    later = ltx.plan(fitted.width, fitted.height, VideoRequest(aspect=aspect, duration_s=story.CLIP_S, seed=2,
                                                                camera="auto"))
     assert (later.width, later.height) == (first.width, first.height), aspect
 

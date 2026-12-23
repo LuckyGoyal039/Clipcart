@@ -7,8 +7,8 @@ trims, dissolves, one final encode). Its deadline grows with the scenes (story_d
 MEDIA_JOB_MAX_S is the longest story's deadline plus poster and upload (a T1 test checks the relation).
 
 The story never times out because the AI engine is slow: before every AI attempt the job keeps back a Ken Burns
-budget for every scene still to come plus the join (attempt_cap_s). When that leaves less than MIN_AI_ATTEMPT_S,
-the scene skips the AI engine and becomes a Ken Burns fallback instead.
+budget for every scene still to come (this one included, plus its checks) and the join (attempt_cap_s). When
+that leaves less than MIN_AI_ATTEMPT_S, the scene skips the AI engine and becomes a Ken Burns fallback instead.
 
 Progress (0-100, monotonic) as the web reads it (apps/web/src/lib/story-schemas.ts, same constants):
   preparing 2, speaking 4..9, scene k of n spans RENDER_START + (RENDER_END - RENDER_START) * (k-1)/n .. k/n
@@ -70,9 +70,10 @@ def max_story_job_s() -> int:
 
 def attempt_cap_s(remaining: float, scenes_left_after: int, n: int, video_deadline_s: float) -> float:
     """How long the next AI render may take: the worker's per-clip deadline, but never so long that the scenes
-    still to come (as Ken Burns fallbacks) and the join would no longer fit in the story's deadline."""
+    still to come (as Ken Burns fallbacks), this scene's own fallback if the attempt fails at its cap (plus its
+    checks) and the join would no longer fit in the story's deadline."""
     return min(float(video_deadline_s),
-               float(remaining) - max(0, int(scenes_left_after)) * KB_SCENE_S - join_budget_s(n))
+               float(remaining) - (max(0, int(scenes_left_after)) + 1) * KB_SCENE_S - CHECK_S - join_budget_s(n))
 
 
 def can_try_ai(remaining: float, scenes_left_after: int, n: int, video_deadline_s: float) -> bool:

@@ -194,6 +194,10 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   expect(queue).toContain("await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);");
   expect(queue).toContain("return storyReserveUsdOf(env(), scenes, voiced);");
   expect(queue).not.toContain("jsonb_array_length(scenes)) filter");
+  // A queued video stays in flight while its JOB is due less than 30 minutes ago (jobs.run_after, the expiry's own
+  // clock), not by the video's created_at: a queued retry would otherwise drop out of the reserve after 30 minutes.
+  expect(queue).toContain("and j.run_after > now() - interval '30 minutes'))");
+  expect(queue).not.toContain("created_at > now() - interval '30 minutes'");
   expect(story).toContain("reserveUsd: storyReserveUsd(body.scenes.length, body.script !== \"\"),");
   // A failed story re-renders every clip, so its job gets 2 attempts, not the column's 3.
   expect(story).toContain("maxAttempts: STORY_MAX_ATTEMPTS,");

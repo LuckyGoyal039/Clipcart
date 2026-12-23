@@ -109,7 +109,7 @@ function StoryStudio({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }
     try {
       const r = await api<{ packId: string; generations: Generation[] }>("/api/v1/packs/storyboard", {
         method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Idempotency-Key": draft.boardKey }, // one per draft: a double click or retry replays the pack
         json: {
           characterId: values.characterId,
           layout: draft.aspect,
