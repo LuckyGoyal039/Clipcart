@@ -127,6 +127,13 @@
       "when": 1796940000000,
       "tag": "0019_guest_users",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796950000000,
+      "tag": "0020_long_story",
+      "breakpoints": true
     }
   ]
 }

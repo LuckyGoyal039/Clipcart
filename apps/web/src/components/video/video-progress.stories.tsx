@@ -108,3 +108,11 @@ export const Canceling: Story = {
     await expect(args.onCancel).not.toHaveBeenCalled();
   },
 };
+
+/** A long story rendering: "Scene k of n" comes from the live coherency report (scenes done + 1), not the bar. */
+export const StoryScene: Story = {
+  args: { kind: "story", stage: "rendering", progress: 30, sceneCount: 36, scenesDone: 11 },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByTestId("video-story-scene-note")).toHaveTextContent("Scene 12 of 36");
+  },
+};

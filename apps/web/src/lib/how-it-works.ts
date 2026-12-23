@@ -52,7 +52,7 @@ export const IO_ROWS: IoRow[] = [
   { id: "face-image", io: "Text + face photo → image", built: true, result: "The same person in any scene you describe; the face stays theirs" },
   { id: "photoshoot", io: "One photo → photoshoot", built: true, result: "One click, 5 scenes: travel, headshots, cinematic, festive, lifestyle" },
   { id: "image-video", io: "Image → video", built: true, result: "Animates one of your images into a short clip" },
-  { id: "story", io: "Several images → story video", built: true, result: "2–6 scenes joined into one video, optional voiceover" },
+  { id: "story", io: "Story text → long video", built: true, result: "Up to 36 scenes, about 3 minutes: storyboard keyframes, joins you pick, a coherency score" },
   { id: "talking", io: "Photo + script → talking video", built: true, result: "The person says your script, up to 3 minutes" },
   { id: "ad", io: "Product details → video ad", built: true, result: "Product name + selling points → a talking ad with captions" },
   { id: "face-match", io: "Photo + photo → match score", built: true, result: "Face match game: how alike two faces are, as a %" },

@@ -5,7 +5,16 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { characterPhotos, characters, generationImages, generations, jobs, VIDEO_JOB_TYPES, videos } from "@/db/schema";
 import { VIDEO_CAMERAS, readVideoSettings, type CreateVideoBody, type StoredEndFrame, type VideoCamera } from "@/lib/video-schemas";
-import { VIDEO_STAGES, type Video, type VideoEndFrame, type VideoStage, type VideoStory } from "@/lib/video-types";
+import { STORY_JOINS } from "@/lib/story-schemas";
+import {
+  VIDEO_STAGES,
+  type StoryCoherency,
+  type StoryCoherencyScene,
+  type Video,
+  type VideoEndFrame,
+  type VideoStage,
+  type VideoStory,
+} from "@/lib/video-types";
 import { voiceLabel, type VoiceId } from "@/lib/voices";
 import { db } from "./db";
 import { ApiError, notFound } from "./http";
@@ -185,12 +194,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 async function storyOf(v: VideoRow, imgs: Map<string, { id: string; thumbKey: string; userId: string }>): Promise<VideoStory> {
   const raw = Array.isArray(v.scenes) ? v.scenes : [];
+  let scenes0 = 0;
   const scenes = await Promise.all(
     raw.flatMap((sc) => {
       if (!sc || typeof sc !== "object" || typeof sc.motion !== "string") return [];
       const camera = (VIDEO_CAMERAS as readonly string[]).includes(sc.camera) ? (sc.camera as VideoCamera) : "auto";
       const live = typeof sc.imageId === "string" ? imgs.get(sc.imageId.toLowerCase()) : undefined;
       const mine = live && live.userId === v.userId ? live : undefined;
+      const k = scenes0++;
+      // Long story fields; rows written before it read seq 0, a dissolve after scene 1 (the old crossfade) and no place.
+      const seq = typeof sc.seq === "number" && Number.isInteger(sc.seq) && sc.seq >= 0 ? sc.seq : 0;
+      const join = k === 0 ? "cut" : (STORY_JOINS as readonly string[]).includes(sc.join ?? "") ? sc.join! : "dissolve";
+      const place = typeof sc.place === "string" ? sc.place : "";
       return [
         (async () => ({
           generationId: mine && typeof sc.generationId === "string" ? sc.generationId : null,
@@ -198,6 +213,9 @@ async function storyOf(v: VideoRow, imgs: Map<string, { id: string; thumbKey: st
           motion: sc.motion,
           camera,
           thumbnailUrl: mine ? await presignGet(mine.thumbKey) : null,
+          seq,
+          join,
+          place,
         }))(),
       ];
     }),
@@ -208,6 +226,22 @@ async function storyOf(v: VideoRow, imgs: Map<string, { id: string; thumbKey: st
     voiceLabel: v.voice ? voiceLabel(v.voice) : null,
     audioDurationMs: v.audioDurationMs,
     ttsEngine: v.ttsEngine,
+    coherency: coherencyOf(v.coherency),
+  };
+}
+
+/** The stored coherency report, shallowly checked (an object with a `scenes` array), else null. Never a 500. */
+function coherencyOf(raw: unknown): StoryCoherency | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const c = raw as Partial<StoryCoherency>;
+  if (!Array.isArray(c.scenes)) return null;
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return {
+    v: num(c.v) ?? 1,
+    score: num(c.score),
+    identity: num(c.identity),
+    weak: num(c.weak) ?? 0,
+    scenes: c.scenes.filter((s): s is StoryCoherencyScene => !!s && typeof s === "object" && typeof s.status === "string"),
   };
 }
 

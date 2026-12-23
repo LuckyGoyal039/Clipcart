@@ -822,6 +822,51 @@ paths:
         '429': { $ref: '#/components/responses/LimitReached' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/packs/storyboard:
+    post:
+      tags: [generations]
+      summary: Make a storyboard (one keyframe generation per scene of a long story, in one go)
+      description: |
+        Long story, step 1: queues one 1-image generation per scene for a saved character, as a pack named
+        "Storyboard" (the generations share `pack.id` and `pack.name`, in scene order). Each prompt is the scene's
+        `line`, its `place`, then `look.outfit` and `look.style`, blanks dropped, joined with ", " (the same order
+        the worker uses for each clip's prompt). The keyframes of one sequence (`seq`) share one seed, so their light
+        and background come out closer. Every keyframe gets the shared pack negative prompt. The jobs' `run_after`
+        is staggered 20 s apart (the 30-minute queue timeout counts from it). The same checks and steps as
+        `POST /api/v1/packs`: kill switch, body, character owned, Idempotency-Key replay, an accepted photo, one
+        pack (photoshoot or storyboard) queued or running per user (`USER_QUEUE_LIMIT`), the daily image cap
+        (`USER_DAILY_LIMIT`: one image per scene), the cloud gate with $0.01 per image. Poll the keyframes with
+        `GET /api/v1/generations?packId=` (that list also re-wakes the cloud worker for the oldest queued one). Re-roll
+        one keyframe with a normal `POST /api/v1/generations` using its prompt and settings.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateStoryboardRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen before; returns the original storyboard.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '202':
+          description: Queued. List them with `GET /api/v1/generations?packId=`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Character not ready (`PHOTOS_STILL_ANALYZING`, `NOT_ENOUGH_PHOTOS`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   # ---------------------------------------------------------------- videos (V2)
   /api/v1/videos:
     get:
@@ -982,20 +1027,31 @@ paths:
       tags: [videos]
       summary: Make a story (queues a generate_story job)
       description: |
-        Story mode: 2-6 of the user's generated images, each made with a character, become one video. Each scene is
-        one 4 s clip (its image, a motion line and a camera); the clips are joined in order with 0.4 s crossfades
-        (`durationS` = ceil(4n - 0.4(n-1)): 8, 12, 15, 19, 22 s). An optional voiceover (`script` + `voice`, the
-        talking script rules) is read over the whole story: cut where the video ends if longer, padded with
+        Long story: 2-36 of the user's generated images, each made with a character, become one video of up to
+        3 minutes. Each scene is one 5 s clip (its image, a motion line and a camera). Scenes are grouped in
+        sequences (`seq`: 0 for scene 1, then the previous scene's or one more; default the previous one), each with
+        an optional `place`; the story's `look` (style, outfit) and the scene's place are added to every clip's
+        prompt. Each seam has a `join` (the seam before the scene): `cut`, `dissolve` (0.5 s) or `continue` (the
+        clip starts on the previous clip's last frame and ends on its own image; same sequence only, 422 at
+        `scenes.<i>.join` otherwise; the worker makes it a cut when the engine cannot take an end frame or the
+        previous clip fell back). Default join: `cut` inside a sequence, `dissolve` between sequences. The stored
+        scenes always carry `seq`, `join` and `place`. `durationS` = min(180, ceil(5n - 0.5(n-1))): 10, 14, 28,
+        55, 163 s for 2, 3, 6, 12, 36 scenes. An optional voiceover (`script` up to 2500 code points + `voice`,
+        the talking script rules) is read over the whole story: cut where the video ends if longer, padded with
         silence if shorter. Checks, in order: signed in, kill switches (`GENERATION_DISABLED`, then
         `VIDEO_DISABLED`; no other switch), request body, then the same steps as `POST /api/v1/videos`:
         Idempotency-Key replay (one key space with every video kind), each scene's camera against the live
         engines (422 at `scenes.<i>.camera`), each image owned (404) and made with a character (422 at
         `scenes.<i>.imageId`), lazy expiry, and the caps (a story counts as one video: 2 queued or running, 10 per
-        UTC day), then the cloud gate with one `VIDEO_RESERVE_USD` per scene, plus `TALKING_RESERVE_USD` with a
-        voiceover. The video row has `kind: story`, scene 1 as its `source`, the voiceover in `prompt` ('' without
-        one) and the scenes in `story.scenes`. The Modal media pool renders the scenes one by one (`progress`
-        10-90 spans the scenes evenly), then joins them; if one scene fails the whole story fails, with the scene
-        named in the message. A story still waiting 30 minutes fails with `TIMEOUT`.
+        UTC day), then the cloud gate with the story reserve: one `VIDEO_RESERVE_USD`, then $0.03 per later scene
+        with ltx_modal ($0.005 otherwise; never more than a whole video), plus $0.05 with a voiceover (never more
+        than `TALKING_RESERVE_USD`); every story still in flight counts at the same price. The video row has
+        `kind: story`, scene 1 as its `source`, the voiceover in `prompt` ('' without one) and the scenes in
+        `story.scenes`; its job gets 2 attempts (a retry re-renders every clip). The Modal media pool renders the
+        scenes one by one (`progress` 10-90 spans the scenes evenly) and checks each clip (face, frozen, black,
+        flicker): a failing clip is re-rendered with a new seed, then falls back to a camera move over the scene's
+        image, so the story always finishes; `story.coherency` grows after every scene and gets its `score` at the
+        end. Then it colour-matches and joins them. A story still waiting 30 minutes fails with `TIMEOUT`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1951,7 +2007,7 @@ components:
     VideoKind:
       type: string
       enum: [animate, talking, story]
-      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4). story: 2-6 scenes joined into one video.'
+      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4). story: 2-36 scenes joined into one video of up to 3 minutes.'
     VoiceId:
       type: string
       enum: [en_us_female, en_us_male]
@@ -2072,7 +2128,7 @@ components:
         scenes:
           type: array
           minItems: 2
-          maxItems: 6
+          maxItems: 36
           description: In order. The same image may appear more than once.
           items:
             type: object
@@ -2082,16 +2138,89 @@ components:
               imageId: { type: string, format: uuid, description: A generated image of the caller's, made with a character. }
               motion: { type: string, minLength: 1, maxLength: 200, description: 'Code points; how the scene moves. Not blank, no control characters.' }
               camera: { allOf: [{ $ref: '#/components/schemas/VideoCamera' }], default: auto }
+              seq: { type: integer, minimum: 0, maximum: 35, description: "Sequence index: 0 for scene 1, then the previous scene's or one more (default the previous scene's)." }
+              join:
+                $ref: '#/components/schemas/StoryJoin'
+              place: { type: string, minLength: 0, maxLength: 200, description: "The sequence's place, added to the clip prompt ('' = none)." }
+        look:
+          type: object
+          additionalProperties: false
+          description: The story's look, added to every clip's prompt after the place (blank keys are dropped). Stored in the video's settings.
+          properties:
+            style: { type: string, minLength: 0, maxLength: 200 }
+            outfit: { type: string, minLength: 0, maxLength: 200 }
         script:
           type: string
           minLength: 0
-          maxLength: 500
+          maxLength: 2500
           description: Optional voiceover ('' or absent = none). The talking script rules. Stored as the video's `prompt`.
         voice:
           allOf: [{ $ref: '#/components/schemas/VoiceId' }]
           description: Required with a non-empty `script`; refused (422) without one.
         aspect: { allOf: [{ $ref: '#/components/schemas/VideoAspect' }], default: source }
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+    StoryJoin:
+      type: string
+      enum: [cut, dissolve, continue]
+      description: |
+        The seam before a scene. cut: a hard cut. dissolve: a 0.5 s cross-dissolve. continue: the clip starts on the
+        previous clip's last frame (same sequence only). Default: cut inside a sequence, dissolve between sequences;
+        scene 1 is always cut.
+    CreateStoryboardRequest:
+      type: object
+      additionalProperties: false
+      required: [characterId, scenes]
+      properties:
+        characterId: { type: string, format: uuid, description: A saved character of yours with an accepted photo. }
+        layout:
+          type: string
+          enum: [square, portrait, landscape, tall, wide]
+          default: landscape
+          description: Square 1024x1024, Portrait 896x1152, Landscape 1152x896, Tall 768x1216, Wide 1216x768.
+        scenes:
+          type: array
+          minItems: 2
+          maxItems: 36
+          items:
+            type: object
+            additionalProperties: false
+            required: [line]
+            properties:
+              line: { type: string, minLength: 1, maxLength: 200, description: 'What happens in the scene. Not blank, no control characters.' }
+              place: { type: string, minLength: 0, maxLength: 200 }
+              seq: { type: integer, minimum: 0, maximum: 35, description: "As in CreateStoryVideoRequest: 0 first, then the previous one or one more." }
+        look:
+          type: object
+          additionalProperties: false
+          properties:
+            style: { type: string, minLength: 0, maxLength: 200 }
+            outfit: { type: string, minLength: 0, maxLength: 200 }
+    StoryCoherency:
+      type: object
+      description: |
+        A long story's coherency report, written by the worker after every scene (`scenes` grows while it renders)
+        and scored at the end. Score 0-100 (80+ good, 60-79 fair, under 60 poor) from face identity, scene status,
+        seam colour steps and flicker.
+      required: [v, score, identity, weak, scenes]
+      properties:
+        v: { type: integer, example: 1 }
+        score: { type: [integer, 'null'], minimum: 0, maximum: 100, description: null while the story still renders }
+        identity: { type: [number, 'null'], description: "Mean cosine of each keyframe's face vs scene 1's (null with fewer than 2 faces)." }
+        weak: { type: integer, minimum: 0, description: 'Scenes whose status is not "ok".' }
+        scenes:
+          type: array
+          items:
+            type: object
+            required: [status, tries, face, flicker, frozen, black, join, seam]
+            properties:
+              status: { type: string, enum: [ok, weak, fallback], description: 'fallback: a camera move over the scene image replaced the AI clip.' }
+              tries: { type: integer, minimum: 0, description: AI renders made for this scene. }
+              face: { type: [number, 'null'], description: "Lowest face cosine of the sampled frames vs the scene's keyframe; null = no face." }
+              flicker: { type: number, minimum: 0, maximum: 1 }
+              frozen: { type: boolean }
+              black: { type: boolean }
+              join: { $ref: '#/components/schemas/StoryJoin' }
+              seam: { type: [number, 'null'], description: "Colour step (Lab Delta-E) from the previous clip's last frame; null for scene 1." }
     Video:
       type: object
       required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, story, error, createdAt]
@@ -2110,7 +2239,7 @@ components:
             thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
         kind: { $ref: '#/components/schemas/VideoKind' }
         prompt: { type: string, description: "The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none)." }
-        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up. Story: the planned length (2-40) until done, then the real one rounded up.' }
+        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up. Story: the planned length (2-180) until done, then the real one rounded up.' }
         motion:
           allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
           description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
@@ -2160,23 +2289,29 @@ components:
         story:
           type: [object, 'null']
           description: Story videos only (null otherwise). `source` is scene 1.
-          required: [scenes, voice, voiceLabel, audioDurationMs, ttsEngine]
+          required: [scenes, voice, voiceLabel, audioDurationMs, ttsEngine, coherency]
           properties:
             scenes:
               type: array
               items:
                 type: object
-                required: [generationId, imageId, motion, camera, thumbnailUrl]
+                required: [generationId, imageId, motion, camera, thumbnailUrl, seq, join, place]
                 properties:
                   generationId: { type: [string, 'null'], format: uuid, description: null once the image was deleted }
                   imageId: { type: [string, 'null'], format: uuid }
                   motion: { type: string }
                   camera: { $ref: '#/components/schemas/VideoCamera' }
                   thumbnailUrl: { type: [string, 'null'], format: uri }
+                  seq: { type: integer, description: Sequence index (stories made before the long story read 0). }
+                  join: { allOf: [{ $ref: '#/components/schemas/StoryJoin' }], description: 'The planned seam before this scene (older stories read dissolve after scene 1).' }
+                  place: { type: string }
             voice: { anyOf: [{ $ref: '#/components/schemas/VoiceId' }, { type: 'null' }], description: null without a voiceover }
             voiceLabel: { type: [string, 'null'], example: Female }
-            audioDurationMs: { type: [integer, 'null'], maximum: 60000 }
+            audioDurationMs: { type: [integer, 'null'], maximum: 180000 }
             ttsEngine: { type: [string, 'null'], example: kokoro@1 }
+            coherency:
+              anyOf: [{ $ref: '#/components/schemas/StoryCoherency' }, { type: 'null' }]
+              description: null until the worker has checked the first scene (and for stories made before the long story).
         timings:
           type: object
           properties:
@@ -2193,8 +2328,9 @@ components:
             TIMEOUT (also "No video worker picked this up within 30 minutes."), STORAGE_ERROR, WORKER_CRASHED,
             GPU_OUT_OF_MEMORY, INTERNAL. Talking only (all final): NO_SPEECH (the voice made no sound),
             SCRIPT_TOO_LONG (over 3 minutes of speech), VOICE_UNAVAILABLE (the voice is not installed on the worker).
-            Story: a failed scene fails the whole story with that scene's code, and the message starts with
-            "Scene k of n:".
+            Story: a scene the AI engine cannot make falls back to a camera move over its image (see
+            `story.coherency`); only when even that fails does the story fail, with that scene's code and a message
+            starting with "Scene k of n:".
         createdAt: { type: string, format: date-time }
         startedAt: { type: [string, 'null'], format: date-time }
         completedAt: { type: [string, 'null'], format: date-time }

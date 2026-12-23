@@ -186,13 +186,18 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   // cloud gate (pause, daily + monthly budget) with a per-video reserve, after the caps, through the shared capacity
   // rule (no hand-rolled usage sums), and wake the worker after the enqueue
   expect(list + queue + talking + story).not.toContain("usageEvents");
-  // Stage D: in-flight talking videos count at the talking reserve, this video at its own kind's reserve. Story mode:
-  // an in-flight story counts one video reserve per scene (clips) plus the talking reserve with a voiceover (voices),
-  // and a new story passes its own reserve (storyReserveUsd).
-  expect(queue).toContain("const inFlight = videoReserveUsd(e) * Number(clips) + talkingReserveUsd(e) * Number(voices);");
+  // Stage D: in-flight talking videos count at the talking reserve, this video at its own kind's reserve. Long story:
+  // ONE story price (storyReserveUsd -> lib/capacity-rule.ts storyReserveUsdOf) for both a new story and every story
+  // still in flight (scene count and voiceover read per row), so a running 36-scene story is not priced as 36 clips.
+  expect(queue).toContain("const inFlight = videoReserveUsd(e) * clips + talkingReserveUsd(e) * voices + stories;");
+  expect(queue).toContain(".reduce((sum, r) => sum + Number(r.n) * storyReserveUsd(Number(r.scenes), r.voiced === true), 0);");
   expect(queue).toContain("await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);");
-  expect(queue).toContain("return videoReserveUsd(e) * scenes + (voiced ? talkingReserveUsd(e) : 0);");
+  expect(queue).toContain("return storyReserveUsdOf(env(), scenes, voiced);");
+  expect(queue).not.toContain("jsonb_array_length(scenes)) filter");
   expect(story).toContain("reserveUsd: storyReserveUsd(body.scenes.length, body.script !== \"\"),");
+  // A failed story re-renders every clip, so its job gets 2 attempts, not the column's 3.
+  expect(story).toContain("maxAttempts: STORY_MAX_ATTEMPTS,");
+  expect(queue).toContain("...(maxAttempts !== undefined ? { maxAttempts } : {}),");
   expect(queue).toContain('return jobType === "generate_talking" ? talkingReserveUsd(e) : videoReserveUsd(e);');
   expect(queue.indexOf("assertCapacity(tx")).toBeGreaterThan(queue.indexOf("activeVideos(tx"));
   expect(queue).toContain('scheduleQueueWake("video", created.video.id, requestId);');
