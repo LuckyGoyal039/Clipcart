@@ -84,19 +84,28 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
   // Track: one lime "thumb" slides under the selected option with a springy ease. Until it is measured (and
   // without JS) the selected button paints its own fill, so nothing flashes.
   const ref = useRef<HTMLDivElement>(null);
-  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
+  // `slide`: animate only when the user picks another option. A re-measure after a resize (a dialog opening, fonts
+  // loading) jumps straight there, so the thumb never sits half-way under the selected label (contrast checkers and
+  // people would read dark text on the dark track while it slides).
+  const [thumb, setThumb] = useState<{ x: number; w: number; slide: boolean } | null>(null);
+  const prevActive = useRef(active);
   useLayoutEffect(() => {
     const el = ref.current;
+    const picked = prevActive.current !== active;
+    prevActive.current = active;
     if (!track || !el || active < 0) {
       setThumb(null);
       return;
     }
-    const measure = () => {
+    const measure = (slide: boolean) => {
       const btn = el.querySelectorAll<HTMLElement>(":scope > button")[active];
-      setThumb(btn ? { x: btn.offsetLeft, w: btn.offsetWidth } : null);
+      if (!btn) return setThumb(null);
+      const x = btn.offsetLeft;
+      const w = btn.offsetWidth;
+      setThumb((prev) => (prev && prev.x === x && prev.w === w ? prev : { x, w, slide }));
     };
-    measure();
-    const ro = new ResizeObserver(measure);
+    measure(picked);
+    const ro = new ResizeObserver(() => measure(false));
     ro.observe(el);
     return () => ro.disconnect();
   }, [track, active, options.length]);
@@ -116,7 +125,10 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
         <span
           aria-hidden
           data-testid="segmented-thumb"
-          className="pointer-events-none absolute inset-y-0.5 left-0 z-0 rounded-lg bg-cta transition-[transform,width] duration-500 ease-spring motion-reduce:transition-none forced-colors:hidden"
+          className={cn(
+            "pointer-events-none absolute inset-y-0.5 left-0 z-0 rounded-lg bg-cta forced-colors:hidden",
+            thumb.slide && "transition-[transform,width] duration-500 ease-spring motion-reduce:transition-none",
+          )}
           style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
         />
       )}

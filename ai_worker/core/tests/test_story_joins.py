@@ -111,7 +111,8 @@ def test_normalise_args_trim_scale_grade_and_split(tmp_path):
     args = joins.normalise_args(src, plan, 768, 448, 24, gains, outs, "libx264")
     graph = args[args.index("-filter_complex") + 1]
     assert graph.startswith("[0:v]trim=start_frame=6:end_frame=115,setpts=N/24/TB,")
-    assert "scale=768:448:force_original_aspect_ratio=increase,crop=768:448,setsar=1,fps=24" in graph
+    assert "scale=768:448:force_original_aspect_ratio=increase,crop=768:448,setsar=1" in graph
+    assert "fps=" not in graph
     assert "format=rgb24,lutrgb=r=val*1.12-4.5:g=val*1+0:b=val*0.9+12.25,format=yuv420p,split=3" in graph
     assert "[shead]trim=start_frame=0:end_frame=12,setpts=PTS-STARTPTS[phead]" in graph
     assert "[sbody]trim=start_frame=12:end_frame=97,setpts=PTS-STARTPTS[pbody]" in graph
@@ -160,7 +161,8 @@ def test_dissolve_args(tmp_path):
     args = joins.dissolve_args(t, h, o, 768, 448, 24, 12, "libx264")
     graph = args[args.index("-filter_complex") + 1]
     assert "xfade=transition=fade:duration=0.5:offset=0" in graph
-    assert graph.count("setpts=PTS-STARTPTS,settb=AVTB") == 2
+    assert graph.count("setpts=N/24/TB,settb=AVTB") == 2
+    assert "fps=" not in graph
     assert [args[i + 1] for i, a in enumerate(args) if a == "-i"] == [str(t), str(h)]
     assert args[args.index("-frames:v") + 1] == "12" and "-an" in args and args[-1] == str(o)
     _argv_is_clean(args, [t, h, o])

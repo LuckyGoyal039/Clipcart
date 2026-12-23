@@ -215,7 +215,9 @@ def normalise_args(src: Path, plan: ClipPlan, width: int, height: int, fps: int,
     chain = [f"trim=start_frame={plan.head_trim}:end_frame={plan.frames - plan.tail_trim}",
              f"setpts=N/{fps}/TB",
              f"scale={width}:{height}:force_original_aspect_ratio=increase",
-             f"crop={width}:{height}", "setsar=1", f"fps={fps}"]
+             # No fps filter: setpts=N/fps/TB already gives one frame per 1/fps, and fps= can drop the last frame
+             # at end of stream on some ffmpeg builds (7.1 cut a 12-frame tail to 11).
+             f"crop={width}:{height}", "setsar=1"]
     if not gains.is_identity:
         chain += ["format=rgb24",
                   "lutrgb=" + ":".join(f"{c}={_lut(gains.gain[i], gains.offset[i])}" for i, c in enumerate("rgb"))]
@@ -244,7 +246,7 @@ def dissolve_args(tail: Path, head: Path, out: Path, width: int, height: int, fp
     head of clip k (xfade fade, offset 0, the whole length) -> one d_frames-frame piece, encoded like the others."""
     for name, v in (("width", width), ("height", height), ("fps", fps), ("d_frames", d_frames)):
         _pos_int(name, v)
-    prep = f"scale={width}:{height},setsar=1,fps={fps},format=yuv420p,setpts=PTS-STARTPTS,settb=AVTB"
+    prep = f"scale={width}:{height},setsar=1,format=yuv420p,setpts=N/{fps}/TB,settb=AVTB"
     graph = (f"[0:v]{prep}[a];[1:v]{prep}[b];"
              f"[a][b]xfade=transition=fade:duration={_fmt(d_frames / fps)}:offset=0,format=yuv420p[v]")
     return ["-i", str(tail), "-i", str(head), "-filter_complex", graph, "-map", "[v]", "-an",
