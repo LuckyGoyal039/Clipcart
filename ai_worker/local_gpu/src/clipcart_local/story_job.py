@@ -1,7 +1,7 @@
 """generate_story jobs: 2-36 scenes (keyframe image + motion line + camera, grouped in sequences, a join before
 each) -> one checked 5 s clip each -> one coherent mp4 of up to 3 minutes, with an optional voiceover.
 
-Phase 0 parse the scenes and the look (style, outfit), check the engine and ffmpeg (xfade, lutrgb), speak the
+Phase 0 parse the scenes and the look (style, outfit), check the engine and ffmpeg (blend, lutrgb), speak the
         voiceover first (cheap; a bad script fails before any GPU clip is paid for), load the keyframes, and a face
         reference per keyframe (InsightFace from the weights Volume; skipped, never failed, when the models are
         missing).
@@ -12,7 +12,7 @@ Phase 1 (GPU-bound) scene by scene: render with the video engine (a `continue` j
         engine down (EngineUnavailable / remote_timeout: no further AI call for this story) -> the scene becomes a
         Ken Burns clip of its keyframe (status `fallback`). The lock is touched after EVERY attempt, and the live
         coherency report (videos.coherency) is rewritten after every scene.
-Phase 2 (CPU only): colour gains per clip toward its sequence's first clip, trims, pieces, one small xfade per
+Phase 2 (CPU only): colour gains per clip toward its sequence's first clip, trims, pieces, one small blend per
         dissolve, one final encode through the concat demuxer (+ the voiceover), validate, poster, upload, finish
         with the final coherency report (score). A failure here is final (never retried): a retry would pay for
         every clip again.

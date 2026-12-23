@@ -6,7 +6,7 @@ ever has more than 2 video inputs, and memory stays flat up to 36 clips:
   1 normalise (one call per clip): trim the head/tail frames, fill-scale to the story size, 24 fps, the colour
     gains (lutrgb), then split into the pieces the seams need: head (the first 12 frames, only before a dissolve),
     body, tail (the last 12, only before a dissolve).
-  2 dissolve (one call per dissolve seam): xfade(tail of clip k-1, head of clip k) -> one 12-frame piece.
+  2 dissolve (one call per dissolve seam): blend(tail of clip k-1, head of clip k) -> one 12-frame piece.
   3 final (one call): the concat demuxer reads [body_1, x_2?, body_2, ...] as ONE input, new timestamps, the
     voiceover, a bitrate from the real length (so 3 minutes stay under the 50 MiB limit), faststart.
 
@@ -16,7 +16,7 @@ Frame accounting (plan_clips, at 24 fps): every clip drops TRIM frames (6) at a 
 frames (12) from each side and makes 12. A body under one second turns its dissolves into cuts.
 
 Every intermediate piece is encoded the same way (same encoder, -bf 0, GOP, timescale), so the concat demuxer gets
-uniform inputs. Filters used: trim, setpts, scale, crop, setsar, fps, format, lutrgb, split, xfade, settb (all in
+uniform inputs. Filters used: trim, setpts, scale, crop, setsar, fps, format, lutrgb, split, blend, settb (all in
 ffmpeg >= 5.1, the oldest build the worker images use).
 
 Argument rule (security): argv holds only ints, numbers formatted by story._fmt/_sfmt, fixed filter names, the
@@ -40,7 +40,7 @@ from clipcart_core.video.story import AUDIO_RATE, DISSOLVE_S, JOINS, MAX_DURATIO
 ENCODERS: Final[tuple[str, ...]] = ("libx264", "libopenh264")  # what ffmpeg.check_ffmpeg can return
 # What the joins and frames.py need beyond the basics (scale, format, fps, setpts); the worker refuses the story
 # with EngineUnavailable when ffmpeg.list_filters lacks one.
-REQUIRED_FILTERS: Final[frozenset[str]] = frozenset({"xfade", "lutrgb", "trim", "split", "crop", "settb", "select"})
+REQUIRED_FILTERS: Final[frozenset[str]] = frozenset({"blend", "lutrgb", "trim", "split", "crop", "settb", "select"})
 PIECES: Final[tuple[str, ...]] = ("head", "body", "tail")
 PIECE_CRF: Final[int] = 16  # near-lossless intermediates (they are decoded once more by the final encode)
 PIECE_KBPS_FALLBACK: Final[int] = 8000  # libopenh264 has no CRF
@@ -243,14 +243,15 @@ def normalise_args(src: Path, plan: ClipPlan, width: int, height: int, fps: int,
 def dissolve_args(tail: Path, head: Path, out: Path, width: int, height: int, fps: int, d_frames: int,
                   encoder: str) -> list[str]:
     """ffmpeg arguments for one dissolve seam: the d_frames-frame tail of clip k-1 fades into the d_frames-frame
-    head of clip k (xfade fade, offset 0, the whole length) -> one d_frames-frame piece, encoded like the others."""
+    head of clip k (a frame-by-frame blend whose weight moves from A to B) -> one d_frames-frame piece, encoded
+    like the others. blend pairs frame i with frame i, so the piece has exactly d_frames frames on every ffmpeg
+    build (xfade counted 11 or 12 depending on the version)."""
     for name, v in (("width", width), ("height", height), ("fps", fps), ("d_frames", d_frames)):
         _pos_int(name, v)
-    # xfade needs a constant frame rate on both links: setpts would clear it on some builds (7.1), and the
-    # pieces already start at t=0 with one frame per 1/fps. eof_action=pass keeps the last frame.
-    prep = f"scale={width}:{height},setsar=1,format=yuv420p,fps={fps}:eof_action=pass,settb=AVTB"
+    prep = f"scale={width}:{height},setsar=1,format=yuv420p,setpts=PTS-STARTPTS"
+    w = f"(N+1)/{d_frames + 1}"  # frame i of d: weight of B is (i+1)/(d+1), never fully A or fully B
     graph = (f"[0:v]{prep}[a];[1:v]{prep}[b];"
-             f"[a][b]xfade=transition=fade:duration={_fmt(d_frames / fps)}:offset=0,format=yuv420p[v]")
+             f"[a][b]blend=all_expr=A*(1-{w})+B*{w}:shortest=1,format=yuv420p[v]")
     return ["-i", str(tail), "-i", str(head), "-filter_complex", graph, "-map", "[v]", "-an",
             "-frames:v", str(d_frames), *piece_encoder_args(encoder, fps), str(out)]
 

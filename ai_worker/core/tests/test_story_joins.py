@@ -160,9 +160,9 @@ def test_dissolve_args(tmp_path):
     t, h, o = tmp_path / "c000-tail.mp4", tmp_path / "c001-head.mp4", tmp_path / "x001.mp4"
     args = joins.dissolve_args(t, h, o, 768, 448, 24, 12, "libx264")
     graph = args[args.index("-filter_complex") + 1]
-    assert "xfade=transition=fade:duration=0.5:offset=0" in graph
-    assert graph.count("format=yuv420p,fps=24:eof_action=pass,settb=AVTB") == 2
-    assert "setpts" not in graph
+    assert "blend=all_expr=A*(1-(N+1)/13)+B*(N+1)/13:shortest=1" in graph
+    assert graph.count("format=yuv420p,setpts=PTS-STARTPTS") == 2
+    assert "xfade" not in graph and "fps=" not in graph
     assert [args[i + 1] for i, a in enumerate(args) if a == "-i"] == [str(t), str(h)]
     assert args[args.index("-frames:v") + 1] == "12" and "-an" in args and args[-1] == str(o)
     _argv_is_clean(args, [t, h, o])
