@@ -6,6 +6,9 @@ import { testIdAttr, type TestIdProp } from "../_internal/test-id";
 import type { Option, SlotProps } from "../_internal/types";
 import { useRovingRadio } from "./use-roving-radio";
 
+/** The thumb's slide (duration-500 below): the selected button stays clear this long after a pick. */
+const SLIDE_MS = 500;
+
 export const segmentedVariants = cva("", {
   variants: {
     variant: {
@@ -89,6 +92,7 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
   // people would read dark text on the dark track while it slides).
   const [thumb, setThumb] = useState<{ x: number; w: number; slide: boolean } | null>(null);
   const prevActive = useRef(active);
+  const [sliding, setSliding] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     const picked = prevActive.current !== active;
@@ -107,7 +111,14 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
     measure(picked);
     const ro = new ResizeObserver(() => measure(false));
     ro.observe(el);
-    return () => ro.disconnect();
+    // While the thumb slides the selected button is clear (the thumb shows through); once it has arrived the button
+    // paints its own fill again. A timer, not transitionend: with reduced motion there is no transition to end.
+    setSliding(picked);
+    const t = picked ? window.setTimeout(() => setSliding(false), SLIDE_MS + 100) : undefined;
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
   }, [track, active, options.length]);
 
   return (
@@ -146,8 +157,11 @@ export function SegmentedControl<V extends string | number>(props: SegmentedCont
             // Above the thumb by normal stacking (no negative z-index), so contrast checkers see the lime behind it.
             track && "relative z-10 duration-300",
             track && !on && "border-transparent",
-            // The sliding thumb paints the fill; the button stays clear (and does not pop) so the thumb shows.
-            track && on && thumb && "animate-none bg-transparent",
+            // The button never pops once the thumb exists. It is clear only while the thumb slides under it: a
+            // settled button paints its own fill (the same lime), because contrast checkers look up the background
+            // with elementsFromPoint, which skips the pointer-events-none thumb.
+            track && on && thumb && "animate-none",
+            track && on && thumb && sliding && "bg-transparent",
             slotProps?.item?.className,
           ),
         };
