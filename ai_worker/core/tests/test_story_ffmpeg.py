@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import struct
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -56,7 +57,14 @@ def _sine(path: Path, seconds: float, rate: int = 22050) -> None:
 
 
 def _frames(path: Path, tools: ffmpeg.Tools) -> int | None:
-    return ffmpeg.probe(path, tools)["frames"]
+    """The frames a player really gets: the container's count must equal the DECODED count (an mp4 edit list can
+    mark the last frame "discard": the container then says 28 while a decoder shows 27)."""
+    n = ffmpeg.probe(path, tools)["frames"]
+    r = subprocess.run([tools.ffprobe, "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+                        "stream=nb_read_frames", "-of", "csv=p=0", str(path)], capture_output=True, text=True,
+                       check=True, timeout=120)
+    assert int(r.stdout.strip()) == n, (path.name, n, r.stdout)
+    return n
 
 
 def test_this_ffmpeg_has_every_filter_the_joins_use(tools):
@@ -88,7 +96,7 @@ def test_three_clips_cut_dissolve_continue_into_one_story(tmp_path, tools, encod
     assert _frames(x1, tools) == 12
     order = joins.concat_order(plans, outs, {1: x1})
     lst = work / "list.txt"
-    lst.write_bytes(joins.concat_list(order).encode("ascii"))
+    lst.write_bytes(joins.concat_list(order, joins.concat_frames(plans), FPS).encode("ascii"))
     wav = None
     if voice_s is not None:
         wav = tmp_path / "v.wav"

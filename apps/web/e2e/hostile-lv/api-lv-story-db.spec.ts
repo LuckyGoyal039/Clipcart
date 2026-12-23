@@ -73,7 +73,8 @@ test("0020 CHECKs accept every report and length the worker writes, and refuse t
   const fin100 = { ...fin, score: 100, identity: null };
   await sql`update videos set coherency = ${sql.json(fin100)} where id = ${id}`;
   // The finish SQL casts a json string (FINISH_STORY_SQL: %(coherency)s::jsonb): the same text form must cast.
-  await sql`update videos set coherency = ${JSON.stringify(fin)}::jsonb where id = ${id}`;
+  // ::text first, as psycopg sends the worker's json.dumps string: postgres.js would JSON-encode a bare string again.
+  await sql`update videos set coherency = ${JSON.stringify(fin)}::text::jsonb where id = ${id}`;
   expect((await getStory(u, id)).story!.coherency!.scenes).toHaveLength(36);
 
   // Python's json.dumps writes NaN / Infinity for a non-finite float: jsonb refuses them (the finish would fail).

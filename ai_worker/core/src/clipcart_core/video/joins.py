@@ -178,6 +178,17 @@ def concat_order(plans: Sequence[ClipPlan], outs: Sequence[Mapping[str, Path]],
     return order
 
 
+def concat_frames(plans: Sequence[ClipPlan]) -> list[int]:
+    """The frame count of every piece in concat_order's order (a dissolve is head_d frames, a body is body frames):
+    concat_list writes them as `duration` lines."""
+    frames: list[int] = []
+    for p in plans:
+        if p.head_d:
+            frames.append(p.head_d)
+        frames.append(p.body)
+    return frames
+
+
 def _check_encoder(encoder: str) -> str:
     if encoder not in ENCODERS:
         raise ValueError("unsupported H.264 encoder")
@@ -186,13 +197,15 @@ def _check_encoder(encoder: str) -> str:
 
 def piece_encoder_args(encoder: str, fps: int) -> list[str]:
     """The intermediate encode, identical for every piece (the concat demuxer needs uniform inputs): no B-frames
-    (no edit lists, no reordering), a 1 s GOP, one mp4 timescale."""
+    (no edit lists, no reordering), a 1 s GOP, one mp4 timescale. -use_editlist 0: the last frame has no
+    duration, so an edit list would end one frame early and mark that frame "discard" (ffmpeg 7.1 then decodes 27
+    of 28 frames and every join loses a frame)."""
     _check_encoder(encoder)
     _pos_int("fps", fps)
     rate = (["-preset", "veryfast", "-crf", str(PIECE_CRF)] if encoder == "libx264"
             else ["-b:v", f"{PIECE_KBPS_FALLBACK}k"])
     return ["-c:v", encoder, *rate, "-pix_fmt", "yuv420p", "-g", str(fps), "-bf", "0",
-            "-video_track_timescale", str(TIMESCALE_PER_FPS * fps), "-map_metadata", "-1"]
+            "-video_track_timescale", str(TIMESCALE_PER_FPS * fps), "-use_editlist", "0", "-map_metadata", "-1"]
 
 
 def _lut(gain: float, offset: float) -> str:
@@ -256,7 +269,7 @@ def dissolve_args(tail: Path, head: Path, out: Path, width: int, height: int, fp
             "-frames:v", str(d_frames), *piece_encoder_args(encoder, fps), str(out)]
 
 
-def concat_list(pieces: Sequence[Path]) -> str:
+def concat_list(pieces: Sequence[Path], frames: Sequence[int] | None = None, fps: int | None = None) -> str:
     """The concat demuxer list: `file 'name.mp4'` lines with BARE file names (the list is written in the same
     directory as the pieces, so there are no drive letters, backslashes or quotes to escape, and no user text).
     Write it as bytes (`path.write_bytes(text.encode("ascii"))`) so Windows never turns the newlines into CRLF.
@@ -266,12 +279,21 @@ def concat_list(pieces: Sequence[Path]) -> str:
     parents = {Path(p).parent for p in pieces}
     if len(parents) != 1:
         raise ValueError("every piece must be in one directory")
+    if frames is not None:
+        # Each piece's exact length, so the next piece starts right after its last frame. Without it the demuxer
+        # trusts the mp4's own duration, which misses the last frame's duration, and ffmpeg 7.1 then drops one frame
+        # per join (two 28-frame pieces decoded as 54 frames). Rounded up to the microsecond: never an overlap.
+        _pos_int("fps", fps)
+        if len(frames) != len(pieces) or any(not isinstance(f, int) or isinstance(f, bool) or f < 1 for f in frames):
+            raise ValueError("one positive frame count per piece")
     lines = ["ffconcat version 1.0"]
-    for p in pieces:
+    for i, p in enumerate(pieces):
         name = Path(p).name
         if not _SAFE_NAME.match(name):
             raise ValueError("unsafe piece file name")
         lines.append(f"file '{name}'")
+        if frames is not None:
+            lines.append(f"duration {math.ceil(frames[i] * 1_000_000 / fps) / 1_000_000:.6f}")
     return "\n".join(lines) + "\n"
 
 

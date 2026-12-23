@@ -229,7 +229,8 @@ def _joins_standins() -> dict[str, Any]:
         "concat_order": concat_order,
         "normalise_args": lambda src, plan, w, h, fps, g, outs, enc: ["-i", str(src), *map(str, outs.values())],
         "dissolve_args": lambda tail, head, out, w, h, fps, d, enc: ["-i", str(tail), "-i", str(head), str(out)],
-        "concat_list": lambda pieces: "".join(f"file '{p.name}'\n" for p in pieces),
+        "concat_list": lambda pieces, *a: "".join(f"file '{p.name}'\n" for p in pieces),
+        "concat_frames": lambda plans: [n for p in plans for n in ((p.head_d,) if p.head_d else ()) + (p.body,)],
         "video_kbps": lambda seconds: 1900,
         "final_args": final_args,
     }

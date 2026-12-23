@@ -71,7 +71,8 @@ def _story(tmp: Path, srcs: list[Path], counts: list[int], js: list[str], encode
                                                   plan.head_d, encoder), plan.head_d, _ctx(tmp / f"x{k}"), tools=tools)
             assert ffmpeg.probe(dissolves[k], tools)["frames"] == plan.head_d
     lst = work / "list.txt"
-    lst.write_bytes(joins.concat_list(joins.concat_order(plans, outs, dissolves)).encode("ascii"))
+    lst.write_bytes(joins.concat_list(joins.concat_order(plans, outs, dissolves), joins.concat_frames(plans), FPS)
+                    .encode("ascii"))
     out = tmp / "story.mp4"
     total = joins.total_frames(plans)
     args, n = joins.final_args(lst, wav, out, total, FPS, joins.video_kbps(total / FPS), encoder)
@@ -166,7 +167,7 @@ def test_the_final_encode_caps_a_too_long_timeline_at_three_minutes_with_its_aud
     ffmpeg.run_ffmpeg(["-f", "lavfi", "-i", f"color=c=gray:size={W}x{H}:rate={FPS}", "-frames:v", "4330",
                        *joins.piece_encoder_args(encoder, FPS), str(body)], 4330, _ctx(tmp_path / "mk"), tools=tools)
     lst = work / "list.txt"
-    lst.write_bytes(joins.concat_list([body]).encode("ascii"))
+    lst.write_bytes(joins.concat_list([body], [4330], FPS).encode("ascii"))
     wav = tmp_path / "v.wav"
     _pcm(wav, 185.0, 8000)
     out = tmp_path / "story.mp4"

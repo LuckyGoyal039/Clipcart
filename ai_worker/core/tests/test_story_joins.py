@@ -229,3 +229,24 @@ def test_final_args_fallback_encoder(tmp_path):
     args, _ = joins.final_args(tmp_path / "l.txt", None, tmp_path / "o.mp4", 240, 24, 2000, "libopenh264")
     assert args[args.index("-c:v") + 1] == "libopenh264" and args[args.index("-b:v") + 1] == "2000k"
     assert "-crf" not in args
+
+
+def test_concat_list_writes_each_pieces_exact_duration(tmp_path):
+    """A duration line per piece (rounded UP to the microsecond), so the demuxer never starts a piece on top of the
+    previous piece's last frame (ffmpeg 7.1 dropped one frame per join without it)."""
+    plans = joins.plan_clips([121, 121, 121], ["cut", "dissolve", "cut"], 24)
+    frames = joins.concat_frames(plans)
+    assert frames == [p for k, pl in enumerate(plans) for p in ([pl.head_d] if pl.head_d else []) + [pl.body]]
+    assert sum(frames) == joins.total_frames(plans)
+    pieces = [tmp_path / f"p{i:03d}.mp4" for i in range(len(frames))]
+    lines = joins.concat_list(pieces, frames, 24).splitlines()
+    durs = [float(x.split()[1]) for x in lines if x.startswith("duration ")]
+    assert len(durs) == len(frames)
+    assert all(0 <= d - f / 24 < 1e-6 for d, f in zip(durs, frames, strict=True))
+    assert joins.concat_list(pieces[:1], None) == "ffconcat version 1.0\nfile 'p000.mp4'\n"
+
+
+@pytest.mark.parametrize("frames", [[0], [1, 2], [True], [1.5]])
+def test_concat_list_refuses_bad_frame_counts(tmp_path, frames):
+    with pytest.raises(ValueError):
+        joins.concat_list([tmp_path / "a.mp4"], frames, 24)

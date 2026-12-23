@@ -676,7 +676,8 @@ def _join(repo: Any, job: dict[str, Any], vid: Any, progress: ProgressWriter, jl
             repo.touch(job, vid)
     order = joins.concat_order(plans, outs, dissolves)
     list_file = jdir / "list.txt"
-    list_file.write_bytes(joins.concat_list(order).encode("ascii"))  # bytes: never CRLF on Windows
+    # bytes: never CRLF on Windows; the frame counts become duration lines (no frame lost at a join)
+    list_file.write_bytes(joins.concat_list(order, joins.concat_frames(plans), fps).encode("ascii"))
     total = int(joins.total_frames(plans))
     kbps = int(joins.video_kbps(total / fps))
     for attempt in range(2):
