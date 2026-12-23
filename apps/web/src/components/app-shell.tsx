@@ -7,6 +7,7 @@ import type { MenuItem } from "@/components/ds/dropdown-menu/dropdown-menu";
 import { UserMenu } from "@/components/ds/user-menu/user-menu";
 import { GuestBanner, GuestProvider } from "@/components/guest";
 import { Logo } from "@/components/logo";
+import { clearStoryDrafts } from "@/hooks/use-storyboard";
 import { signOut } from "@/lib/auth-client";
 import { setTheme, useTheme } from "@/lib/theme";
 import { GUEST_COPY, SIGN_UP_HREF } from "@/lib/ui-config/guest";
@@ -31,6 +32,7 @@ export function AppShell({ user, guest = false, status, children }: AppShellProp
 
   async function onSignOut() {
     await signOut();
+    clearStoryDrafts(); // the /story draft is per user and must not outlive the session on a shared browser
     router.replace("/");
     router.refresh();
   }

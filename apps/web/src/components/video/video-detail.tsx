@@ -11,9 +11,10 @@ import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { ShareButton } from "@/components/share-button";
-import { storySceneOf } from "@/lib/story-schemas";
+import { storySceneNow } from "@/lib/story-schemas";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video, type VideoStoryScene } from "@/lib/video-types";
+import { StoryCoherencyCard } from "./story-coherency";
 import { VideoPlayer } from "./video-player";
 import { VideoProgress } from "./video-progress";
 
@@ -167,6 +168,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             <VideoProgress
               kind={v.kind}
               sceneCount={story?.scenes.length}
+              scenesDone={story?.coherency?.scenes.length ?? null}
               status={v.status}
               stage={v.stage}
               progress={v.progress}
@@ -192,7 +194,8 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
           )}
         </Card>
 
-        {story && <StoryScenesCard video={v} scenes={story.scenes} />}
+        {story?.coherency && <StoryCoherencyCard coherency={story.coherency} />}
+        {story && <StoryScenesCard video={v} scenes={story.scenes} done={story.coherency?.scenes.length ?? null} />}
         {v.endFrame && <EndFrameCard video={v} />}
 
         <Card>
@@ -245,8 +248,8 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
 }
 
 /** A story's scenes in order: thumbnail (linking to its generation), motion line and camera. */
-function StoryScenesCard({ video: v, scenes }: { video: Video; scenes: VideoStoryScene[] }) {
-  const current = v.status === "running" ? storySceneOf(v.progress, scenes.length) : null;
+function StoryScenesCard({ video: v, scenes, done }: { video: Video; scenes: VideoStoryScene[]; done: number | null }) {
+  const current = v.status === "running" ? storySceneNow(v.progress, scenes.length, done) : null;
   return (
     <Card padding="sm" testId="video-story-scenes">
       <h2 className="mb-3 text-label uppercase text-muted">Scenes</h2>
@@ -281,6 +284,7 @@ function StoryScenesCard({ video: v, scenes }: { video: Video; scenes: VideoStor
               <div className="min-w-0">
                 <p className="text-caption text-muted">
                   Scene {i + 1} · {CAMERA_LABEL[sc.camera]}
+                  {sc.place && (i === 0 || scenes[i - 1].seq !== sc.seq) ? ` · ${sc.place}` : ""}
                 </p>
                 <p className="text-sm text-fg wrap-anywhere" dir="auto">
                   {gone ? "Image deleted" : sc.motion}

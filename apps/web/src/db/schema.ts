@@ -385,12 +385,43 @@ export const VIDEO_KINDS = ["animate", "talking", "story"] as const;
 /** Longest talking clip (seconds); clipcart_core.talking.api.MAX_AUDIO_MS / 1000. */
 export const MAX_TALKING_S = 180;
 /**
- * Story mode (0017): a `story` row joins 2-6 scenes into one video. `scenes` holds the scene list (ids only, never a
- * storage key; the worker reads each image's key from the live row); `prompt` holds the optional voiceover script
- * ('' when there is none, the only kind whose prompt may be empty) and `voice` its voice (null without one). The
- * source columns point at scene 1. clipcart_core.video.story parses the same shape.
+ * Story mode (0017, long story 0020): a `story` row joins 2-36 scenes (up to 3 minutes) into one video. `scenes` holds
+ * the scene list (ids only, never a storage key; the worker reads each image's key from the live row); `prompt` holds
+ * the optional voiceover script (0-2500 code points; '' when there is none, the only kind whose prompt may be empty)
+ * and `voice` its voice (null without one). The source columns point at scene 1. clipcart_core.video.story parses the
+ * same shape. Since 0020 the web writes `seq` (sequence index: 0 for scene 1, then +0 or +1 per scene), `join` (the
+ * seam before this scene; scene 1 always "cut") and `place` (the sequence's "@" line, "" = none); rows written before
+ * that have none of them (read as seq 0, join "dissolve" after scene 1, place "").
  */
-export type StorySceneJson = { generationId: string; imageId: string; motion: string; camera: string };
+export type StorySceneJson = {
+  generationId: string;
+  imageId: string;
+  motion: string;
+  camera: string;
+  seq?: number;
+  join?: "cut" | "dissolve" | "continue";
+  place?: string;
+};
+
+/** One scene of `videos.coherency` (written by the worker only; clipcart_core.video.coherency.SceneResult.to_json). */
+export type StoryCoherencySceneJson = {
+  status: "ok" | "weak" | "fallback";
+  tries: number;
+  face: number | null;
+  flicker: number;
+  frozen: boolean;
+  black: boolean;
+  join: "cut" | "dissolve" | "continue";
+  seam: number | null;
+};
+/** `videos.coherency` (0020): the worker's per-scene checks, written after every scene; `score` is null until the end. */
+export type StoryCoherencyJson = {
+  v: 1;
+  score: number | null;
+  identity: number | null;
+  weak: number;
+  scenes: StoryCoherencySceneJson[];
+};
 
 export const videos = pgTable(
   "videos",
@@ -444,6 +475,8 @@ export const videos = pgTable(
     audioDurationMs: integer("audio_duration_ms"),
     ttsEngine: text("tts_engine"),
     scenes: jsonb("scenes").$type<StorySceneJson[]>(),
+    // Long story (0020): the worker's coherency report, story rows only.
+    coherency: jsonb("coherency").$type<StoryCoherencyJson>(),
     // Public share link (0014), as on generations.
     shareToken: text("share_token"),
     sharedAt: tz("shared_at"),
@@ -463,11 +496,11 @@ export const videos = pgTable(
     ),
     check(
       "videos_prompt_check",
-      sql`(${t.kind} = 'animate' AND char_length(${t.prompt}) BETWEEN 1 AND 500) OR (${t.kind} = 'talking' AND char_length(${t.prompt}) BETWEEN 1 AND 2500) OR (${t.kind} = 'story' AND char_length(${t.prompt}) BETWEEN 0 AND 500)`,
+      sql`(${t.kind} = 'animate' AND char_length(${t.prompt}) BETWEEN 1 AND 500) OR (${t.kind} = 'talking' AND char_length(${t.prompt}) BETWEEN 1 AND 2500) OR (${t.kind} = 'story' AND char_length(${t.prompt}) BETWEEN 0 AND 2500)`,
     ),
     check(
       "videos_duration_s_check",
-      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 180) OR (${t.kind} = 'story' AND ${t.durationS} BETWEEN 2 AND 40)`,
+      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 180) OR (${t.kind} = 'story' AND ${t.durationS} BETWEEN 2 AND 180)`,
     ),
     check("videos_kind_check", sql`${t.kind} IN ('animate','talking','story')`),
     check("videos_voice_check", sql`${t.voice} IS NULL OR ${t.voice} ~ '^[a-z][a-z0-9_]{0,39}$'`),
@@ -477,6 +510,7 @@ export const videos = pgTable(
       sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL) OR (${t.kind} = 'story' AND ${t.scenes} IS NOT NULL AND (${t.voice} IS NOT NULL OR char_length(${t.prompt}) = 0))`,
     ),
     check("videos_scenes_check", sql`${t.scenes} IS NULL OR (${t.kind} = 'story' AND jsonb_typeof(${t.scenes}) = 'array')`),
+    check("videos_coherency_check", sql`${t.coherency} IS NULL OR (${t.kind} = 'story' AND jsonb_typeof(${t.coherency}) = 'object')`),
     check("videos_motion_check", sql`${t.motion} IN ('auto','zoom_in','zoom_out','pan_left','pan_right')`),
     check("videos_aspect_check", sql`${t.aspect} IN ('source','landscape','portrait','square')`),
     check(
