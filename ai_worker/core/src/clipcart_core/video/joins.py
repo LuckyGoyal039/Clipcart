@@ -246,7 +246,9 @@ def dissolve_args(tail: Path, head: Path, out: Path, width: int, height: int, fp
     head of clip k (xfade fade, offset 0, the whole length) -> one d_frames-frame piece, encoded like the others."""
     for name, v in (("width", width), ("height", height), ("fps", fps), ("d_frames", d_frames)):
         _pos_int(name, v)
-    prep = f"scale={width}:{height},setsar=1,format=yuv420p,setpts=N/{fps}/TB,settb=AVTB"
+    # xfade needs a constant frame rate on both links: setpts would clear it on some builds (7.1), and the
+    # pieces already start at t=0 with one frame per 1/fps. eof_action=pass keeps the last frame.
+    prep = f"scale={width}:{height},setsar=1,format=yuv420p,fps={fps}:eof_action=pass,settb=AVTB"
     graph = (f"[0:v]{prep}[a];[1:v]{prep}[b];"
              f"[a][b]xfade=transition=fade:duration={_fmt(d_frames / fps)}:offset=0,format=yuv420p[v]")
     return ["-i", str(tail), "-i", str(head), "-filter_complex", graph, "-map", "[v]", "-an",
