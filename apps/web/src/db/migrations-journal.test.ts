@@ -87,6 +87,22 @@ describe("migrations journal", () => {
     expect(body).not.toMatch(/NOT NULL|DROP/);
   });
 
+  it("keeps the long-story migration's reserved slot (0020) and only widens story CHECKs + adds one nullable column", () => {
+    const ls = journal.entries.find((e) => e.tag === "0020_long_story");
+    expect(ls).toEqual(expect.objectContaining({ idx: 20, when: 1796950000000 }));
+    expect(ls!.when).toBeGreaterThan(journal.entries.find((e) => e.tag === "0019_guest_users")!.when);
+    const body = fs.readFileSync(path.join(dir, "0020_long_story.sql"), "utf8");
+    expect(body).toContain('ADD COLUMN IF NOT EXISTS "coherency" jsonb;');
+    expect(body).toContain(`("videos"."kind" = 'story' AND char_length("videos"."prompt") BETWEEN 0 AND 2500)`);
+    expect(body).toContain(`("videos"."kind" = 'story' AND "videos"."duration_s" BETWEEN 2 AND 180)`);
+    // Animate and talking branches unchanged (0017's text).
+    expect(body).toContain(`("videos"."kind" = 'animate' AND char_length("videos"."prompt") BETWEEN 1 AND 500)`);
+    expect(body).toContain(`("videos"."kind" = 'talking' AND "videos"."duration_s" BETWEEN 1 AND 180)`);
+    expect(body).not.toMatch(/NOT NULL|DROP COLUMN|DROP TABLE/);
+    // Every DROP CONSTRAINT is paired with an ADD of the same name.
+    for (const m of body.matchAll(/DROP CONSTRAINT IF EXISTS "([a-z_]+)"/g)) expect(body).toContain(`ADD CONSTRAINT "${m[1]}"`);
+  });
+
   it("has a .sql file and a snapshot for every tag", () => {
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);

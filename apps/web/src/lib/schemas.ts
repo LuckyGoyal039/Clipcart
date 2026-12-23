@@ -32,16 +32,23 @@ const BAD_CHARS = /[\u0000-\u0008\u000B-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF
 /** Length in code points (matches Python len and Postgres char_length). */
 const cpLen = (s: string) => [...s].length;
 
+/** No control character (other than \n and \t) and no lone surrogate: the API's character rule. */
+export const textCharsOk = (s: string) => !BAD_CHARS.test(s);
+
+/** Blank as the Python worker's str.strip() sees it: String.trim() whitespace plus U+0085 (NEXT LINE), which
+ * Python strips and String.trim() keeps. (U+001C..U+001F, also Python whitespace, are refused by BAD_CHARS.) */
+export const isBlankText = (s: string) => s.replace(/\u0085/g, "").trim() === "";
+
 export const text = (max: number, min: number, allowBlank: boolean) =>
   z
     .string({ error: "Must be a string" })
     .refine((s) => cpLen(s) >= min && cpLen(s) <= max, {
       message: min > 0 ? `Must be ${min}-${max} characters` : `Must be at most ${max} characters`,
     })
-    .refine((s) => !BAD_CHARS.test(s), {
+    .refine(textCharsOk, {
       message: "Must not contain control characters (other than newline and tab) or lone surrogates",
     })
-    .refine((s) => allowBlank || s.trim().length > 0, { message: "Must not be empty or whitespace only" });
+    .refine((s) => allowBlank || !isBlankText(s), { message: "Must not be empty or whitespace only" });
 
 const num = (min: number, max: number) =>
   z

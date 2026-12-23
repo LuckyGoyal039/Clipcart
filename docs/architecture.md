@@ -170,6 +170,40 @@ flowchart TD
 
 The default engines run on a CPU: `tones` for the voice and `audiopulse` for the clip (an ffmpeg zoom plus a waveform strip, with AAC audio). Kokoro and Ditto are the opt-in real engines. Scripts are 1–2500 code points (up to about 3 minutes of speech), English only for now, and the switch `TALKING_ENABLED` is off unless set.
 
+**Long story (up to 36 scenes, about 3 minutes).** A story is a `kind` of the same `videos` row (job `generate_story`).
+The user writes one line per scene (a blank line starts a sequence, an `@ place` first line says where), gets one
+keyframe per scene, checks them, picks how each seam joins, and the worker renders and joins the clips. Joining is
+where a long video falls apart, so every clip is checked and every seam is planned:
+
+```mermaid
+flowchart TD
+  W["/story step 1: Write<br/>lines, sequences, @ place, style, outfit, voiceover"] --> K["POST /api/v1/packs/storyboard<br/>one keyframe per scene, one seed per sequence"]
+  K --> S["/story step 2: Storyboard<br/>pick / re-roll keyframes, cut | dissolve | continue per seam"]
+  S --> P["POST /api/v1/videos/story<br/>videos row + generate_story job (2 attempts)"]
+  P --> V["Voice first (fails early)"]
+  V --> R["Per scene: render 5 s from its keyframe<br/>(continue: start from the last frame, end on the keyframe)"]
+  R --> C{"Face drift, frozen<br/>or black?"}
+  C -->|"yes, budget left"| R
+  C -->|"no"| G["Partial coherency + progress written"]
+  C -->|"still bad"| F["Ken Burns fallback from the keyframe"]
+  F --> G
+  G --> J["Colour match per sequence, trim the seams,<br/>12-frame dissolves, one final encode + voiceover"]
+  J --> U["Upload, videos.coherency with the score"]
+```
+
+`videos.coherency` (written by the worker only; the web reads it for "scene k of n" and the score card):
+
+```jsonc
+{
+  "v": 1,
+  "score": 82,          // 0..100; null while rendering
+  "identity": 0.71,     // face likeness of each keyframe vs scene 1's, or null
+  "weak": 2,            // scenes whose status is not "ok"
+  "scenes": [ { "status": "ok", "tries": 1, "face": 0.62, "flicker": 0.02, "frozen": false, "black": false,
+                "join": "cut", "seam": null } ]   // seam: colour difference (Delta-E) at the cut, null for scene 1
+}
+```
+
 ---
 
 ## 5. The real-model path

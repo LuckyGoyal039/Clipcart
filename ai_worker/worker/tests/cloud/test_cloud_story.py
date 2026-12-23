@@ -2,8 +2,10 @@
 
 - the media pool claims story jobs, and a story's ledger rows are generate_video rows (a story is a video);
 - every scene's real-model clip and the voiceover each become their own remote row, charged with the attempt
-  (the story's cost is the sum of its clips plus the voice);
-- the media pool's job budget covers the longest story (MEDIA_JOB_MAX_S, the Modal timeout and the stale rule).
+  (the story's cost is the sum of its clips plus the voice); back-to-back clips share one warm container, so the
+  scaledown tail is charged once per warm stretch, not once per clip;
+- the media pool's job budget covers the longest story (MEDIA_JOB_MAX_S, the Modal timeout and the stale rule);
+- the media pool runs up to two containers and mounts the weights Volume for the story's face check.
 """
 
 from __future__ import annotations
@@ -46,17 +48,27 @@ def test_the_media_job_budget_covers_the_longest_story():
 
     assert c.MEDIA_JOB_MAX_S >= story_policy.max_story_job_s()
     assert story_policy.max_story_job_s() == story_policy.story_deadline_s(story.MAX_SCENES, True) + 120
+    assert c.MEDIA_JOB_MAX_S == story_policy.story_deadline_s(36, True) + 120 == 6630  # 36 scenes is the web's max
     # one video or talking job (the claim reserve)
     assert c.MEDIA_JOB_MAX_S >= c.MEDIA_CLIP_JOB_S >= max(DEFAULT_VIDEO_DEADLINE_S, DEFAULT_TALKING_DEADLINE_S) + 120
     assert c.MEDIA_TIMEOUT_S == c.MEDIA_DRAIN_STOP_S + c.MEDIA_JOB_MAX_S + 60
     assert c.MEDIA_TIMEOUT_S <= 24 * 3600
-    # every finished scene refreshes the job's lock, so one scene (one remote call at its cap at most) must end
-    # well inside the stale rule; the whole story may run longer than STALE_AFTER_S
+    # every AI attempt refreshes the job's lock, so one attempt (one remote call at its cap at most, plus its
+    # checks) must end well inside the stale rule; the whole story may run longer than STALE_AFTER_S
     assert c.REMOTE_ENGINES["ltx_modal"]["cap_s"] < c.STALE_AFTER_S
-    assert story_policy.STORY_CLIP_BUDGET_S < c.STALE_AFTER_S
+    assert DEFAULT_VIDEO_DEADLINE_S + story_policy.CHECK_S < c.STALE_AFTER_S
+    assert story_policy.STORY_SCENE_BUDGET_S < c.STALE_AFTER_S
+    # phase 2 touches the lock after every piece; its longest single step (the final encode) fits the stale rule
+    assert story_policy.join_budget_s(36) < c.STALE_AFTER_S
+
+
+def test_the_media_pool_runs_two_containers_and_reads_the_face_models():
+    assert c.MEDIA_MAX_CONTAINERS == c.MEDIA_POOL.max_containers == 2
+    assert c.GPU_POOL.max_containers == c.ANALYZE_POOL.max_containers == c.RUN_WORKER_MAX_CONTAINERS == 1
 
 
 def test_a_story_charges_one_remote_row_per_clip_and_one_for_the_voice(monkeypatch):
+    """Three back-to-back LTX clips: the first pays the scaledown tail, the next two start inside it (gap 0)."""
     from clipcart_local import worker as lw
 
     def fake_story(rt, job):
@@ -79,7 +91,53 @@ def test_a_story_charges_one_remote_row_per_clip_and_one_for_the_voice(monkeypat
     assert {r["kind"] for r in rows} == {"generate_video"}
     clips = [r for r in rows if r["gpu_type"] == "L4"]
     assert len(clips) == 3
-    assert all(r["gpu_seconds"] == Decimal(40 + 60) for r in clips)
-    assert sum(r["cost_usd"] for r in clips) == 3 * costs.remote_cost_of(100, c.REMOTE_ENGINES["ltx_modal"])
+    assert sorted(r["gpu_seconds"] for r in clips) == [Decimal(40), Decimal(40), Decimal(40 + 60)]
+    spec = c.REMOTE_ENGINES["ltx_modal"]
+    assert sum(r["cost_usd"] for r in clips) == costs.remote_cost_of(100, spec) + 2 * costs.remote_cost_of(40, spec)
     voice = [r for r in rows if r["gpu_type"] == "cpu" and r["gpu_seconds"] == Decimal(5 + 30)]
     assert len(voice) == 1 and voice[0]["cost_usd"] == costs.remote_cost_of(35, c.REMOTE_ENGINES["kokoro_modal"])
+
+
+class _Sink:
+    def __init__(self):
+        self.rows = []
+
+    def add_remote(self, secs, spec):
+        self.rows.append(round(secs, 3))
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_the_tail_is_charged_once_per_warm_stretch(monkeypatch):
+    """d + tail for the first call; d + the idle gap for a call inside the previous call's tail; d + tail again
+    after the container scaled down. The sum is the real container time plus one tail per warm stretch."""
+    clock = _Clock()
+    monkeypatch.setattr(drain.time, "monotonic", clock)
+
+    class Inner:
+        def make_video(self, secs, fail=False):
+            clock.t += secs
+            if fail:
+                raise RuntimeError("remote failed")
+            return "clip"
+
+    m = MeteredEngine(Inner(), c.REMOTE_ENGINES["ltx_modal"], drain.VIDEO_METHODS)
+    m.sink = sink = _Sink()
+    m.make_video(30)  # first: 30 + 60
+    clock.t += 10
+    m.make_video(20)  # 10 s after: 20 + 10
+    try:
+        m.make_video(5, fail=True)  # back to back, and it raises: 5 + 0, its end still counts
+    except RuntimeError:
+        pass
+    clock.t += 59
+    m.make_video(1)  # 59 s after the failed call ended: 1 + 59
+    clock.t += 61
+    m.make_video(2)  # after the tail: a new warm stretch, 2 + 60
+    assert sink.rows == [90.0, 30.0, 5.0, 60.0, 62.0]

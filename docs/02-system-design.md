@@ -845,8 +845,22 @@ otherwise a DB that ran this one skips it silently. The next free number is 0009
 **Up to 3 minutes (0012).** `0012_talking_3min` widens three CHECKs (talking prompt 1-2500, talking `duration_s`
 1-180, `audio_duration_ms` 1-180 000); animate rows keep 1-500 and 1-10. Its `when` (1796870000000) sorts after
 0011's. The time limits that follow from 180 s of speech: a talking job's deadline is 1080 s (a video's stays 600 s)
-and the media pool's `MEDIA_JOB_MAX_S` is 1200 s; on `clipcart-real-models` Kokoro's timeout is 300 s and Ditto's
+and the media pool's `MEDIA_JOB_MAX_S` was 1200 s then (it is now set by the long story, below); on `clipcart-real-models` Kokoro's timeout is 300 s and Ditto's
 900 s (measured about 3.2x the audio length on a warm L4, so 180 s is about 580 s), with `REMOTE_CAP_S` 450 s and
 1260 s (startup + timeout + slack). Ditto writes a progress note every 15 s while it renders, so the job's heartbeat
 never waits on one long call. Both encoders cap the bitrate (audiopulse 2 Mb/s, Ditto 1.8 Mb/s), so a 180 s clip
 stays under the 50 MiB mp4 limit. The web's default Ditto reserve is $0.45.
+
+## 16. Long story (up to 36 scenes, about 3 minutes)
+
+Decisions locked for the long story (migration `0020_long_story`, journal `when` 1796950000000):
+- **Shape.** 2-36 scenes of 5 s each, grouped in sequences (a blank line in the story text starts one; an `@ place`
+  first line names where it happens). Length = `ceil(n x 5 - (n - 1) x 0.5)` s, 2-180. Voiceover up to 2500 characters.
+- **Two screens on /story.** Write (text, style, outfit, aspect, voiceover), then Storyboard + Make: one keyframe per
+  scene from `POST /api/v1/packs/storyboard` (one seed per sequence, keyframes 20 s apart in `run_after`), re-roll or
+  pick an own image per card, and a join per seam: cut, dissolve (0.5 s) or continue (one take; only inside a sequence).
+- **Prompt rule (web and worker).** `[scene line or motion, place, outfit, style]`, blanks dropped, joined with ", ".
+- **Coherency.** The worker writes `videos.coherency` (camelCase, `v` 1, `score` 0-100 at the end, per-scene status
+  ok / weak / fallback); the web shows the score (80+ Good, 60-79 Fair, under 60 Poor) and the weak / fallback counts.
+- **Cost and retries.** One pricing helper (`storyReserveUsdOf`) for the new story's reserve and the in-flight sum;
+  story jobs get 2 attempts. The media pool's job limit is raised for 36 scenes by the worker package (`MEDIA_JOB_MAX_S`).

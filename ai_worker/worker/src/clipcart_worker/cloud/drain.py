@@ -113,20 +113,32 @@ TALKING_METHODS: tuple[str, ...] = ("animate_talking",)
 class MeteredEngine:
     """An engine whose remote calls (`methods`: make_video / make_keyframe_video for a video engine, speak for a
     TTS engine, animate_talking for a talking engine) report their wall time to `sink.add_remote(...)`: for a
-    real-model engine that time is a container on Modal, charged to the job as its own ledger row."""
+    real-model engine that time is a container on Modal, charged to the job as its own ledger row.
+
+    The remote container's scaledown tail is charged once per warm stretch, as Modal bills it: a call that starts
+    more than tail_s after the previous call ended (or the first call) is charged its wall time + tail_s; a call
+    that starts inside that tail found the container still warm and is charged its wall time + the idle gap since
+    the previous call ended. The sum then equals the real container time plus one tail (a 36-clip story is no longer
+    charged 36 tails). The end time is recorded even when the call raises."""
 
     def __init__(self, inner: Any, spec: dict[str, Any], methods: tuple[str, ...] = VIDEO_METHODS) -> None:
         self.inner = inner
         self.spec = dict(spec)
         self.methods = tuple(methods)
         self.sink: Any = None
+        self._last_end: float | None = None  # monotonic end of the previous metered call
 
     def _timed(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         t0 = time.monotonic()
         try:
             return fn(*args, **kwargs)
         finally:
-            secs = max(0.0, time.monotonic() - t0) + float(self.spec.get("tail_s") or 0)
+            end = time.monotonic()
+            tail = float(self.spec.get("tail_s") or 0)
+            gap = None if self._last_end is None else t0 - self._last_end
+            self._last_end = end
+            idle = max(0.0, gap) if gap is not None and gap <= tail else tail
+            secs = max(0.0, end - t0) + idle
             sink = self.sink
             if sink is not None:
                 try:

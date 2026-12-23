@@ -43,7 +43,7 @@ export type Video = {
   };
   /**
    * animate (V2: a still image animated from a prompt), talking (V4: a still image speaking a script) or story
-   * (2-6 scenes joined into one video, with an optional voiceover; `source` is scene 1).
+   * (2-36 scenes joined into one video of up to 3 minutes, with an optional voiceover; `source` is scene 1).
    */
   kind: VideoKind;
   /** The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none). */
@@ -94,6 +94,36 @@ export type VideoStoryScene = {
   motion: string;
   camera: VideoCamera;
   thumbnailUrl: string | null;
+  /** Sequence index (0 for scene 1); stories made before the long story read 0. */
+  seq: number;
+  /** The seam before this scene as planned (scene 1 "cut"; older stories "dissolve" after scene 1). */
+  join: "cut" | "dissolve" | "continue";
+  /** The sequence's place ("" = none). */
+  place: string;
+};
+
+/** One scene of a story's coherency report (the worker's checks; `face` and `seam` null when not measured). */
+export type StoryCoherencyScene = {
+  status: "ok" | "weak" | "fallback";
+  tries: number;
+  face: number | null;
+  flicker: number;
+  frozen: boolean;
+  black: boolean;
+  join: "cut" | "dissolve" | "continue";
+  seam: number | null;
+};
+
+/**
+ * A story's coherency report, written by the worker after every scene (`scenes` grows while it renders) and scored at
+ * the end (`score` 0-100, null until then). `weak` counts scenes whose status is not "ok".
+ */
+export type StoryCoherency = {
+  v: number;
+  score: number | null;
+  identity: number | null;
+  weak: number;
+  scenes: StoryCoherencyScene[];
 };
 
 /** A story's scenes in order, and its voiceover voice (null without a voiceover; the script is `prompt`). */
@@ -103,7 +133,14 @@ export type VideoStory = {
   voiceLabel: string | null;
   audioDurationMs: number | null;
   ttsEngine: string | null;
+  /** The coherency report: null for stories made before the long story; the empty report
+   * `{ v: 1, score: null, identity: null, weak: 0, scenes: [] }` while the first scene renders (a retry starts from it
+   * again); then one more scene after every scene, and the score at the end. */
+  coherency: StoryCoherency | null;
 };
+
+/** Score bands of a story's coherency: 80+ Good, 60-79 Fair, under 60 Poor. */
+export const coherencyBand = (score: number): "Good" | "Fair" | "Poor" => (score >= 80 ? "Good" : score >= 60 ? "Fair" : "Poor");
 
 export type VideoList = { data: Video[]; nextCursor: string | null };
 

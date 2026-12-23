@@ -75,6 +75,32 @@ export const DITTO_TALKING_RESERVE_USD = 0.45;
 export const DEFAULT_TALKING_RESERVE_USD = 0.1;
 
 /**
+ * Long story: what each scene after the first reserves. A story's first scene reserves one full video reserve (a cold
+ * start and its cap); every later clip runs on a warm engine: a 5 s ltx_modal clip is about 25-40 s of L4 at
+ * $0.00033/s plus a share of the retries, so 3 cents; other engines are CPU only.
+ */
+export const LTX_STORY_SCENE_RESERVE_USD = 0.03;
+export const DEFAULT_STORY_SCENE_RESERVE_USD = 0.005;
+/** A story's voiceover is Kokoro only (never Ditto): about 2 minutes of CPU at most, with slack. */
+export const STORY_VOICE_RESERVE_USD = 0.05;
+
+/**
+ * What one story of n scenes reserves (queued or running): one video reserve, one scene reserve per later scene, and
+ * the voiceover's. 36 ltx_modal scenes with a voiceover = 0.30 + 35 x 0.03 + 0.05 = $1.40. A scene never reserves
+ * more than a whole video and the voiceover never more than a talking video (when the owner lowers those reserves).
+ */
+export function storyReserveUsdOf(
+  e: { VIDEO_RESERVE_USD?: number; CLIPCART_VIDEO_ENGINE?: string; TALKING_RESERVE_USD?: number; CLIPCART_TALKING_ENGINE?: string },
+  scenes: number,
+  voiced: boolean,
+): number {
+  const clip = videoReserveUsd(e);
+  const scene = Math.min(clip, e.CLIPCART_VIDEO_ENGINE === "ltx_modal" ? LTX_STORY_SCENE_RESERVE_USD : DEFAULT_STORY_SCENE_RESERVE_USD);
+  const voice = Math.min(talkingReserveUsd(e), STORY_VOICE_RESERVE_USD);
+  return clip + Math.max(0, scenes - 1) * scene + (voiced ? voice : 0);
+}
+
+/**
  * What one image of a photoshoot pack reserves under the budgets when the pack is queued (5 images at once): about an
  * L4 minute per image with slack. A single Create image reserves nothing (it starts one job, like before packs).
  */

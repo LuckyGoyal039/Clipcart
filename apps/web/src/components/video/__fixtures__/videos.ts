@@ -5,7 +5,7 @@
 import clipUrl from "./sample-clip.webm?url";
 // Storybook's Next.js image plugin turns a .webp import into StaticImageData (even with ?url): use its src.
 import posterImg from "./sample-poster.webp";
-import type { Video } from "@/lib/video-types";
+import type { StoryCoherency, StoryCoherencyScene, Video } from "@/lib/video-types";
 
 export const posterUrl: string = posterImg.src;
 export { clipUrl };
@@ -85,26 +85,54 @@ export const endFrameVideo = (over: Partial<Video> = {}, deleted = false) =>
     ...over,
   });
 
-/** A finished story: three scenes (the third one's image deleted since) with a voiceover. */
+/** One scene of a story's coherency report (the worker's checks). */
+export const coherencyScene = (over: Partial<StoryCoherencyScene> = {}): StoryCoherencyScene => ({
+  status: "ok",
+  tries: 1,
+  face: 0.62,
+  flicker: 0.02,
+  frozen: false,
+  black: false,
+  join: "cut",
+  seam: null,
+  ...over,
+});
+
+/** A finished story's coherency report: score 82 (Good), one weak scene, one Ken Burns fallback. */
+export const storyCoherency = (over: Partial<StoryCoherency> = {}): StoryCoherency => ({
+  v: 1,
+  score: 82,
+  identity: 0.71,
+  weak: 2,
+  scenes: [
+    coherencyScene(),
+    coherencyScene({ status: "weak", tries: 2, face: 0.41, join: "dissolve", seam: 6.4 }),
+    coherencyScene({ status: "fallback", tries: 3, face: null, join: "cut", seam: 12.1 }),
+  ],
+  ...over,
+});
+
+/** A finished story: three scenes in two sequences (the third one's image deleted since) with a voiceover. */
 export const storyVideo = (over: Partial<Video> = {}) =>
   sampleVideo({
     kind: "story",
     prompt: "Ada wakes early, walks to the park and watches the sun come up over the lake.",
-    durationS: 12,
+    durationS: 14,
     motion: "auto",
     camera: "auto",
     aspect: "landscape",
     engine: "kenburns@2",
     story: {
       scenes: [
-        { generationId: "9a9a9a9a-1111-4222-8333-444455556666", imageId: "8b8b8b8b-1111-4222-8333-444455556666", motion: "she opens her eyes and smiles", camera: "slow_push", thumbnailUrl: posterUrl },
-        { generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", motion: "walking through the park gates", camera: "pan_right", thumbnailUrl: posterUrl },
-        { generationId: null, imageId: null, motion: "the sun rises over the lake", camera: "crane_up", thumbnailUrl: null },
+        { generationId: "9a9a9a9a-1111-4222-8333-444455556666", imageId: "8b8b8b8b-1111-4222-8333-444455556666", motion: "she opens her eyes and smiles", camera: "slow_push", thumbnailUrl: posterUrl, seq: 0, join: "cut", place: "a small bedroom, morning" },
+        { generationId: "7a7a7a7a-1111-4222-8333-444455556666", imageId: "6b6b6b6b-1111-4222-8333-444455556666", motion: "walking through the park gates", camera: "pan_right", thumbnailUrl: posterUrl, seq: 1, join: "dissolve", place: "a city park" },
+        { generationId: null, imageId: null, motion: "the sun rises over the lake", camera: "crane_up", thumbnailUrl: null, seq: 1, join: "cut", place: "a city park" },
       ],
       voice: "en_us_female",
       voiceLabel: "Female",
       audioDurationMs: 11_200,
       ttsEngine: "kokoro@1",
+      coherency: storyCoherency(),
     },
     ...over,
   });

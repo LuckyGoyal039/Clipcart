@@ -4,7 +4,7 @@ rate(pool)                  what one second of a pool's container costs (billed 
 worst_rate(pool)            CPU at its limit, memory at 2x the request
 worst_call_usd(pool)        one drain input that hits its timeout, plus the scaledown tail
 worst_budget_overshoot_usd() how far past the budget the ledger can go: the budget is checked before every
-                            claim, so at most one job per pool (job_max_s) plus each tail runs after it
+                            claim, so at most one job per pool container (job_max_s) plus each tail runs after it
 Every function defaults to the GPU pool (run_gpu).
 """
 
@@ -37,9 +37,14 @@ def worst_call_usd(pool: c.Pool = c.GPU_POOL) -> Decimal:
 
 
 def worst_budget_overshoot_usd() -> Decimal:
-    """How far past a budget the ledger can go: one job per pool (with its tail), one real-model call of the media
-    job at its cap, and one LoRA training that started just before the budget ran out."""
-    pools = sum((worst_rate(p) * (p.job_max_s + p.scaledown_s) for p in c.POOLS), Decimal(0))
+    """How far past a budget the ledger can go: one job per pool container (with its tail; the media pool runs up
+    to MEDIA_MAX_CONTAINERS), one real-model call of the media job at its cap, and one LoRA training that started
+    just before the budget ran out.
+
+    The budget is checked between jobs only. The media part counts the CPU container of a whole long story but only
+    one of its remote calls: a 36-scene LTX story that starts just under the budget can still spend its own clips
+    (about $1) past it. The web's enqueue reserve (a story is priced per scene) is the real guard for that."""
+    pools = sum((worst_rate(p) * (p.job_max_s + p.scaledown_s) * p.max_containers for p in c.POOLS), Decimal(0))
     remote = max((remote_call_worst_usd(s) for s in c.REMOTE_ENGINES.values()), default=Decimal(0))
     return pools + remote + train_worst_call_usd()
 
@@ -83,9 +88,10 @@ def _remote_worst(engine: str | None) -> Decimal:
 def media_reserve_usd(engine: str | None, tts_engine: str | None = None, talking_engine: str | None = None) -> Decimal:
     """What one media job may still cost when the media pool claims it: the CPU job at its cap plus the larger of
     a video (one remote call of the video engine at its cap) and a talking video (one voice call plus one talking
-    call, each at its cap). The drain claims a job only while this still fits under both budgets. A story (2-6
-    clips) is not held back for its whole worst case here, or no story would ever start under a $1 day: the web's
-    enqueue reserve counts every scene (scenes x VIDEO_RESERVE_USD, plus TALKING_RESERVE_USD with a voiceover)."""
+    call, each at its cap). The drain claims a job only while this still fits under both budgets. A story (2-36
+    clips, up to 3 per scene with retries) is not held back for its whole worst case here, or no story would ever
+    start under a $1 day: the web's enqueue reserve prices it per scene (apps/web capacity-rule storyReserveUsd: the
+    first clip at the video reserve, every further scene at a warm-clip share, plus a voice reserve)."""
     video = _remote_worst(engine)
     talking = _remote_worst(tts_engine) + _remote_worst(talking_engine)
     return cost_of(c.MEDIA_CLIP_JOB_S, c.MEDIA_POOL) + max(video, talking)
@@ -100,11 +106,12 @@ def lines() -> list[str]:
             f"worst single call ({p.timeout_s}s timeout + {p.scaledown_s}s idle) {pricing.money(worst_call_usd(p))} USD"
         )
     out.append(
-        f"worst overshoot past the budget (one job per pool + idle tails + one real-model call + one training): "
+        f"worst overshoot past the budget (one job per pool container + idle tails + one real-model call + one training): "
         f"{pricing.money(worst_budget_overshoot_usd())} USD"
     )
+    containers = ", ".join(f"{p.name} {p.max_containers}" for p in c.POOLS)
     out.append(
-        f"max containers per pool: {c.RUN_WORKER_MAX_CONTAINERS}; no keep-warm; sweep every {c.SWEEP_PERIOD_MIN} min "
+        f"max containers per pool: {containers}; no keep-warm; sweep every {c.SWEEP_PERIOD_MIN} min "
         f"(CPU only); default budgets {c.DEFAULT_DAILY_BUDGET_USD} USD/day, {c.DEFAULT_MONTHLY_BUDGET_USD} USD/month"
     )
     out.extend(train_lines())

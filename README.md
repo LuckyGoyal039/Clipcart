@@ -31,6 +31,7 @@ ClipCart is a portfolio project: an engineering exercise, not a business. It run
 | **V4 talking avatar** | Type a script, pick a voice, get a talking-head clip with sound | In review ([PR #32](https://github.com/LuckyGoyal039/Clipcart/pull/32)) |
 | | Placeholders: a test-tone voice + an ffmpeg waveform clip (Windows SAPI voices for local tests) | In review (PR #32) |
 | | Real models: Kokoro-82M speech + Ditto talking head on Modal | Merged as opt-in engines; wired into the talking flow by PR #32 |
+| **Long story** | Up to 36 scenes / 3 min: storyboard keyframes, cut / dissolve / continue joins, a coherency score | Built on the `lv-*` branches, not merged yet |
 | **LoRA** | Per-character LoRA training on Modal, and the LoRA / LoRA + InstantID methods | In review ([PR #27](https://github.com/LuckyGoyal039/Clipcart/pull/27); needs one real training run before merge) |
 | **Cloud-first** | Every job runs on Modal; the laptop worker is gone from the product | In review ([PR #33](https://github.com/LuckyGoyal039/Clipcart/pull/33)); measured on the dev deployment |
 
