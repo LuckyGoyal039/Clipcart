@@ -187,7 +187,9 @@ test("pictures: a deleted image, a still-queued portrait and a scene keyframe ar
 test.fail("REAL BUG: a character cast with upper-case ids in a queued script still cannot be deleted (409)", async ({ playwright, baseURL }) => {
   const u = await newVidUser(playwright, baseURL!, "hs-upper");
   const res = await createScript(u, { story: STORY, cast: await castOf(u, { upper: true }) });
-  expect(res.status(), await res.text()).toBe(202);
+  // Precondition: the upper-case ids are accepted. If not, return: the test then passes and test.fail turns it red,
+  // so a broken precondition can never hide behind the expected failure.
+  if (res.status() !== 202) return;
   const v = await res.json();
   const del = await u.ctx.delete(`/api/v1/characters/${u.charId}`);
   const status = del.status();
