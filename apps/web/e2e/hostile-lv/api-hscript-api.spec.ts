@@ -179,18 +179,16 @@ test("pictures: a deleted image, a still-queued portrait and a scene keyframe ar
   expect((await countsOf(u.userId)).videos).toBe(1);
 });
 
-// REAL BUG (low): createScriptSchema accepts upper-case UUIDs (zod z.uuid is case-insensitive, and resolveCastImages
-// compares lower-cased), so settings.script.cast stores the ids as sent; the character DELETE guard
-// (app/api/v1/characters/[characterId]/route.ts) matches `settings->'script'->'cast' @> [{image:{characterId: <lower
-// case id>}}]`, an exact jsonb string match, so the character (and its photo, by cascade) is deleted under a queued
-// script that needs it -> plan M11's 409 is bypassed and the video fails later in the worker.
-test.fail("REAL BUG: a character cast with upper-case ids in a queued script still cannot be deleted (409)", async ({ playwright, baseURL }) => {
+// Was a real bug: upper-case UUIDs were stored as sent and the DELETE guard's exact jsonb match missed them (ids are
+// lower-cased by createScriptSchema now).
+test("a character cast with upper-case ids in a queued script still cannot be deleted (409)", async ({ playwright, baseURL }) => {
   const u = await newVidUser(playwright, baseURL!, "hs-upper");
   const res = await createScript(u, { story: STORY, cast: await castOf(u, { upper: true }) });
-  // Precondition: the upper-case ids are accepted. If not, return: the test then passes and test.fail turns it red,
-  // so a broken precondition can never hide behind the expected failure.
-  if (res.status() !== 202) return;
+  expect(res.status(), await res.text()).toBe(202);
   const v = await res.json();
+  const [row] = await vdb()<{ cast: string }[]>`select (settings->'script'->'cast')::text as cast from videos where id = ${v.id}`;
+  expect(row.cast).toContain(u.charId.toLowerCase()); // ids stored lower-case
+  expect(row.cast).not.toContain(u.charId.toUpperCase());
   const del = await u.ctx.delete(`/api/v1/characters/${u.charId}`);
   const status = del.status();
   if (status !== 204) await cancel(u, v.id);
@@ -218,6 +216,35 @@ test("a running script also keeps its character (409), and cannot be cancelled (
   expect(after.status(), await after.text()).toBe(200);
   expect((await u.ctx.delete(`/api/v1/videos/${v.id}`)).status()).toBe(204);
   expect(await countsOf(u.userId)).toMatchObject({ videos: 0, frames: 0 });
+});
+
+test("a cast picture generated of a character keeps that character (409) while the script is queued", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "hs-genchar");
+  const cast = await castOf(u);
+  const ben = await seedImage(u, "ben portrait"); // a generation of u's character, as anna's picture is
+  const res = await createScript(u, { story: STORY, cast: [cast[0], { ...cast[1], image: { kind: "generation_image", ...ben } }] });
+  expect(res.status(), await res.text()).toBe(202);
+  const v = await res.json();
+  await expectProblem(await u.ctx.delete(`/api/v1/characters/${u.charId}`), 409, "CHARACTER_BUSY");
+  await cancel(u, v.id);
+  expect((await u.ctx.delete(`/api/v1/characters/${u.charId}`)).status()).toBe(204);
+});
+
+test("lazy expiry: a script queued over 30 minutes fails with its waiting keyframes (jobs and generations)", async ({ playwright, baseURL }) => {
+  const u = await newVidUser(playwright, baseURL!, "hs-expire");
+  const res = await createScript(u, { story: STORY, cast: await castOf(u) });
+  expect(res.status(), await res.text()).toBe(202);
+  const v = await res.json();
+  await vdb()`update videos set created_at = now() - interval '31 minutes' where id = ${v.id}`;
+  await vdb()`update jobs set run_after = now() - interval '31 minutes' where type = 'generate_story' and payload->>'videoId' = ${v.id}`;
+  const got = await u.ctx.get(`/api/v1/videos/${v.id}`);
+  expect(got.status(), await got.text()).toBe(200);
+  expect((await got.json()).status).toBe("failed");
+  const frames = await vdb()<{ status: string; error_code: string | null }[]>`select status, error_code from generations where pack_id = ${v.id}`;
+  expect(frames).toEqual([1, 2, 3].map(() => ({ status: "failed", error_code: "TIMEOUT" })));
+  const jobs = await vdb()<{ status: string }[]>`select status from jobs where type = 'generate'
+    and payload->>'generationId' in (select id::text from generations where pack_id = ${v.id})`;
+  expect(jobs.map((j) => j.status)).toEqual(["failed", "failed", "failed"]);
 });
 
 // ------------------------------------------------------------------ erasure and sizes

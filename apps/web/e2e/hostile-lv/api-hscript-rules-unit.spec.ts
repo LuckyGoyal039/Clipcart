@@ -139,15 +139,28 @@ test("names in different case are one character (ANNA, Anna, ANNA with spaces)",
   expect(scriptKey("  ANNA   Lee ")).toBe("anna lee");
 });
 
-// REAL BUG (low, spec deviation): PLAN §3 (binding) says a speaker LABEL "starts with letter" (stop-list guards false
-// positives); script-parse.ts speakerOf() also demands a capital first letter on every word, so a lower-case "anna:"
-// in a story that already has ANNA is read aloud by the narrator as "anna: ..." (or is a silent wide shot).
-test.fail("REAL BUG: a lower-case speaker label (anna:) is the same character as ANNA, not narration", () => {
-  const p = parseScript("ANNA: hi\nanna: lower case line");
+// Was a real bug (spec deviation): a lower-case "anna:" was narration. Rule now: a label not in capitals is a speaker
+// only when it names a character met earlier in the story, so "so: then he left" or an unknown "bob:" stay narration.
+test("a lower-case speaker label (anna:) is the same character as ANNA, not narration", () => {
+  const p = parseScript("ANNA: hi\nanna: lower case line\nbob: who?\nso: then he left");
   expect(p.scenes.map((s) => [s.kind, s.speaker])).toEqual([
     ["dialogue", "anna"],
     ["dialogue", "anna"],
+    ["action", null],
+    ["action", null],
   ]);
+  expect(p.characters.map((c) => c.key)).toEqual(["anna"]);
+});
+
+test("zero-width characters (U+200B-U+200D, U+2060, U+FEFF) inside a name are removed, so the name still parses", () => {
+  const p = parseScript("AN\u200BNA: hi\nB\u2060EN\u200C: yo\nCA\uFEFFRL: hey\nDo\u200Dra smiles.");
+  expect(p.characters.map((c) => [c.key, c.name])).toEqual([
+    ["anna", "Anna"],
+    ["ben", "Ben"],
+    ["carl", "Carl"],
+  ]);
+  expect(p.text).not.toMatch(/[\u200B-\u200D\u2060\uFEFF]/);
+  expect(p.scenes.at(-1)).toMatchObject({ kind: "action", text: "Dora smiles." });
 });
 
 test("descriptions: the first non-empty parenthetical describes; (V.O.) and (whispering) are directions; nested parens never crash", () => {
@@ -320,26 +333,26 @@ test("random stories (seeded fuzz): parser-ready text always gives a plan the wo
   expect(ready).toBeGreaterThan(100);
 });
 
-// REAL BUG (medium): script-plan.ts returns `places: parsed.places` (every place in the whole story, also those after
-// the 12-minute cut and those no scene uses) and route.ts stores it as settings.script.places; clipcart_core.video.
-// script.parse_plan refuses more than SCRIPT_MAX_SCENES (160) places ("places must be a list") -> the worker fails the
-// queued video at once with a payload failure (final). A pasted screenplay with many short sluglines hits this.
-test.fail("REAL BUG: a story with more than 160 place lines still gives a plan the worker accepts", () => {
+// Was a real bug (medium): the plan stored every parsed place (also those after the cut), and the worker refuses more
+// than SCRIPT_MAX_SCENES places. The plan now keeps only the places its scenes use, numbered by first use.
+test("a story with more than 160 place lines still gives a plan the worker accepts", () => {
   const story = Array.from({ length: 170 }, (_, i) => `INT. ROOM ${i} - DAY\nANNA: Line ${i}.`).join("\n");
   const r = throughApi(story);
   expect(r.parse).toEqual([]);
   expect(r.plan!.scenes.length).toBeLessThanOrEqual(SCRIPT_MAX_SCENES);
   expect(r.worker).toEqual([]);
+  expect(r.plan!.places).toHaveLength(r.plan!.scenes.length);
+  expect(r.plan!.scenes.map((s) => r.plan!.places[s.place])).toEqual(r.plan!.scenes.map((s) => `room ${s.text.match(/\d+/)![0]}, day`));
 });
 
-// REAL BUG (low): script-parse.ts displayName() lower-cases an ALL-CAPS label and String.toLowerCase("İ") is two code
-// points ("i" + U+0307), so a 21+ letter capital-dotted-I name passes the 40-code-point label rule but is stored as a
-// 42+ code-point cast name; parse_plan refuses names over SCRIPT_NAME_MAX -> final failure after the 202. (Also turns
-// "İBRAHİM" into the non-NFC "İbrahi̇m".)
-test.fail("REAL BUG: a stored cast name never exceeds SCRIPT_NAME_MAX code points (İ expands when lower-cased)", () => {
+// Was a real bug (low): String.toLowerCase("İ") is two code points, so a long all-caps "İ" name grew past
+// SCRIPT_NAME_MAX. Display names are NFC now and fall back to the label as typed when case mapping makes them too long.
+test("a stored cast name never exceeds SCRIPT_NAME_MAX code points (İ expands when lower-cased)", () => {
   const r = throughApi(`${"İ".repeat(30)}: Merhaba means hello.`);
   expect(r.parse).toEqual([]);
   expect(r.worker).toEqual([]);
+  const name = parseScript("İBRAHİM: Merhaba.").characters[0].name;
+  expect(name).toBe(name.normalize("NFC"));
 });
 
 // ------------------------------------------------------------------ request body and reserve

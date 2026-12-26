@@ -157,7 +157,8 @@ export type ScriptCoherency = {
 export type ScriptLineProblem = { line: number; message: string };
 
 // ------------------------------------------------------------------ request bodies
-const uuid = z.uuid({ error: "Must be a UUID" });
+/** Ids are stored lower-case (jsonb matches such as the character DELETE guard compare exact strings). */
+const uuid = z.uuid({ error: "Must be a UUID" }).transform((s) => s.toLowerCase());
 
 export const scriptImageRefSchema = z.discriminatedUnion(
   "kind",

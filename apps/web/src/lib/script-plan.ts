@@ -94,6 +94,14 @@ export function planScript(parsed: ParsedScript, opts: { narrator: boolean }): S
     drafts.push({ line: s.line, kind: s.kind, speaker, text: s.text, direction: s.direction, place: s.place, named });
   }
 
+  // Keep only the places the kept scenes use, numbered by first use (the worker takes at most SCRIPT_MAX_SCENES).
+  const placeAt = new Map<number, number>();
+  for (const d of drafts) {
+    if (!placeAt.has(d.place)) placeAt.set(d.place, placeAt.size);
+    d.place = placeAt.get(d.place)!;
+  }
+  const places = [...placeAt.keys()].map((i) => parsed.places[i]);
+
   // Who is seen in each place: its on-screen speakers and the characters its action lines name.
   const present = new Map<number, Set<number>>();
   for (const d of drafts) {
@@ -164,7 +172,7 @@ export function planScript(parsed: ParsedScript, opts: { narrator: boolean }): S
   return {
     scenes,
     setups: used,
-    places: parsed.places,
+    places,
     seconds,
     durationS: Math.min(SCRIPT_MAX_S, Math.max(2, Math.ceil(seconds - 1e-9))),
     speechS,

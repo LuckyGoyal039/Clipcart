@@ -8,7 +8,8 @@ Phase 0 parse videos.scenes + settings.script (clipcart_core.video.script), chec
 Phase 1 "preparing": the keyframes are made by the GPU pool (one generation per setup in the video's pack). The main
         thread polls them every PICTURE_POLL_S (touching the lock) and, between polls, speaks the scenes one TTS
         call each. A voice engine that is down fails the job (retryable) before any GPU clip is paid for; a line
-        with nothing speakable becomes a silent scene. Keyframes that fail or do not come within PICTURES_WAIT_S
+        with nothing speakable becomes a silent scene; a very short line ("No.") is padded with silence up to
+        MIN_AUDIO_MS so it is still spoken. Keyframes that fail or do not come within PICTURES_WAIT_S
         fall back (script.keyframe_fallback): a single shot -> the speaker's portrait, any other -> an earlier
         keyframe of the same place, else the first portrait; nothing at all -> a final failure.
 Phase 2 the real cut: the scene lengths come from the measured speech; scenes past SCRIPT_MAX_S are dropped (the cut
@@ -20,7 +21,8 @@ Phase 3 the scenes, SCENE_PARALLEL at a time (a thread pool; submitted in order)
         script-wide retry budget), Ken Burns of the keyframe when the AI is out of tries, time or down; then the
         on-screen speaker's lips are synced to their line (a failure keeps the plain clip: lipsync "plain"), and
         the part is stored. Modal full (modal_limit) or a render that timed out while still queued waits and tries
-        again (BACKOFF_S) instead of counting as the engine being down.
+        again (BACKOFF_S) instead of counting as the engine being down; past the last wait only that scene falls
+        back to Ken Burns (M9). A stopped job uploads no more parts.
         Thread rules: the tasks never touch the DB or the lock. They write progress into a shared dict and return
         their result; the main thread waits WAIT_S at a time, touches the lock at least every TOUCH_EVERY_S, writes
         progress and the live coherency report, and logs. A LostLock (or any exit) sets the stop event: every
@@ -29,7 +31,8 @@ Phase 3 the scenes, SCENE_PARALLEL at a time (a thread pool; submitted in order)
 Phase 4 the join (story_job._join at 25 fps, max_s 720, max_bytes 200 MiB): a cut inside a place, a dissolve where it
         changes, colour matched per place; one 48 kHz voice track (script.timeline_audio, never through check_wav);
         validate, poster, upload, finish (FINISH_SCRIPT_SQL), delete the parts. A failure here keeps its own retry
-        rule: a retry resumes from the parts. The parts are deleted on success and on a final failure.
+        rule: a retry resumes from the parts. The parts are deleted on success and on a final failure (everything
+        under the video's parts/ prefix, also parts a scene still running stored after the stop).
 
 Logs carry ids, codes, counts, scores and timings; never a line of the story, a name, a description or a place.
 """
@@ -41,6 +44,7 @@ import json
 import tempfile
 import threading
 import time
+import wave
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,7 +55,7 @@ import numpy as np
 
 from clipcart_core.lipsync.api import LipSyncError
 from clipcart_core.log import get_logger
-from clipcart_core.talking.api import TtsSettings, VoiceUnavailable
+from clipcart_core.talking.api import MIN_AUDIO_MS, TtsSettings, VoiceUnavailable
 from clipcart_core.talking.script import prepare_script
 from clipcart_core.talking.wav import check_wav
 from clipcart_core.timing import Deadline
@@ -131,6 +135,23 @@ class _Shared:
             return self.ai_down.is_set()
 
 
+def pad_short_wav(path: Path) -> None:
+    """A line shorter than MIN_AUDIO_MS ("No.") is still a line: silence is added after it up to the minimum, so
+    check_wav does not drop it as "not speech". Anything unreadable is left for check_wav to refuse."""
+    try:
+        with wave.open(str(path), "rb") as w:
+            params, data = w.getparams(), w.readframes(w.getnframes())
+    except (wave.Error, EOFError, OSError):
+        return
+    size = params.sampwidth * params.nchannels
+    have = len(data) // size if size else 0
+    need = -(-MIN_AUDIO_MS * params.framerate // 1000)
+    if 0 < have < need:
+        with wave.open(str(path), "wb") as w:
+            w.setparams(params)
+            w.writeframes(data[: have * size] + bytes((need - have) * size))
+
+
 def join_tools() -> tuple[ffmpeg.Tools, str]:
     """ffmpeg for the segments and the join: the tools and the H.264 encoder. EngineUnavailable without one of
     script.REQUIRED_FILTERS. Checked before anything is paid for."""
@@ -171,6 +192,12 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
     parts: set[str] = set()  # every part key known to exist (listed or uploaded by this attempt)
 
     def delete_parts() -> None:
+        lister = getattr(store, "list_prefix", None)
+        if callable(lister):  # also the parts of scenes that were still running when the job stopped
+            try:
+                parts.update(o["key"] for o in lister(parts_prefix, 1000))
+            except StorageError as exc:
+                jlog.warning("parts_list_failed", error=str(exc))
         video_job._delete_quietly(rt, sorted(parts), jlog)
 
     def fail(f: Failure) -> JobResult:
@@ -316,6 +343,7 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
             try:
                 text = prepare_script(sc.text)
                 tts.speak(text, str(voice), TtsSettings(), sub / "speech.wav", ctx)
+                pad_short_wav(sub / "speech.wav")
                 audio = check_wav(sub / "speech.wav")
                 samples, rate = script.read_wav((sub / "speech.wav").read_bytes())
             except vapi.VideoStopped:
@@ -325,6 +353,7 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
             except vapi.VideoError as err:
                 if err.code in SILENT:  # nothing speakable, too long, or not a valid line: a silent scene
                     jlog.info("scene_silent", scene=k + 1, reason=err.reason)
+                    voices[0] += 1  # handled: the counter still reaches its total
                     return None
                 if isinstance(err, vapi.EngineFailed):
                     jlog.warning("tts_failed", scene=k + 1, reason=err.reason)
@@ -770,6 +799,9 @@ def _render_scene(rt: Any, k: int, n: int, sc: script.ScriptScene, plan: script.
                 if sh.stop.wait(delay):
                     raise vapi.VideoStopped() from None
                 continue
+            if full or queued:  # still no room after the last wait: this scene falls back, the AI is not down (M9)
+                jlog.warning("scene_attempt_failed", attempt=tries, code=err.code, reason=err.reason, engineDown=False)
+                break
             down = sh.engine_result(err, isinstance(err, vapi.VideoTimeout))
             jlog.warning("scene_attempt_failed", attempt=tries, code=err.code, reason=err.reason, engineDown=down)
             continue
@@ -809,7 +841,9 @@ def _render_scene(rt: Any, k: int, n: int, sc: script.ScriptScene, plan: script.
                                  frac, jlog)
     frac(0.95)
 
-    # c. Store the part (a retry resumes from it). A failed upload only costs the resume.
+    # c. Store the part (a retry resumes from it). A failed upload only costs the resume. A stopped job stores none.
+    if sh.stop.is_set():
+        raise vapi.VideoStopped()
     key = part_key(sha, script.PART_STATUS[status] + script.PART_LIPSYNC[lipsync])
     try:
         store.put(key, clip.path.read_bytes(), "video/mp4")

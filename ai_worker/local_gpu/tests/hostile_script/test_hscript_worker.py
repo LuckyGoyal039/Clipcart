@@ -12,9 +12,11 @@ import json
 import re
 import threading
 import uuid
+import wave
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from test_script_job import (  # noqa: F401 - fixtures are used by name
     G,
@@ -39,6 +41,8 @@ from test_talking_job import FakeTts
 from test_video_job import VID, VJOB
 
 from clipcart_core.lipsync.api import LipSyncError
+from clipcart_core.talking.api import MIN_AUDIO_MS
+from clipcart_core.talking.wav import write_pcm16
 from clipcart_core.video import api as vapi
 from clipcart_core.video import ffmpeg, script
 from clipcart_local import script_job, script_policy
@@ -147,10 +151,8 @@ def test_a_lost_lock_raised_inside_a_scene_thread_reaches_the_main_thread(rt, sf
     assert [t.name for t in threading.enumerate() if t.name.startswith("clipcart-scene")] == []
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "REAL BUG: on a final scene failure the scenes still running finish and upload their parts after the main thread "
-    "stopped collecting keys (script_job.py:463-467 / 813-818); delete_parts only knows the keys seen before the "
-    "break, so those parts stay under a failed row"))
+# Was a real bug: scenes still running uploaded their parts after a final failure and delete_parts only knew the keys
+# seen before; now a stopped scene uploads nothing and delete_parts lists the parts/ prefix.
 def test_a_final_failure_leaves_no_part_behind(rt, sff, monkeypatch):
     noticed = threading.Event()
     real = script_job._crashed
@@ -174,10 +176,8 @@ def test_a_final_failure_leaves_no_part_behind(rt, sff, monkeypatch):
 
 
 # ------------------------------------------------------------------ the video engine
-@pytest.mark.xfail(strict=True, reason=(
-    "REAL BUG: after BACKOFF_S runs out a 5th modal_limit goes to engine_result, and story_job.engine_down counts "
-    "'modal_limit' as UNREACHABLE (script_job.py:765-773), so one busy Modal turns every later scene into Ken Burns; "
-    "plan M9 says modal_limit / queue-time timeout = retry with backoff, NOT engine-down"))
+# Was a real bug: past the backoff a modal_limit marked the whole video engine-down (every later scene Ken Burns);
+# now only that scene falls back (plan M9).
 def test_modal_full_past_the_backoff_does_not_turn_the_rest_into_ken_burns(rt, sff, monkeypatch):
     ev = threading.Event()
     real = script_job._Shared.engine_result
@@ -279,7 +279,38 @@ def test_a_line_with_nothing_to_say_is_silent_and_not_lip_synced(rt, monkeypatch
     assert lips(rt) == ["synced", "none", "none"]
     assert seen["placements"][1] is None and seen["placements"][0] is not None
     d = doc(rt)
-    assert d["voices"]["done"] <= d["voices"]["total"] == 3
+    assert d["voices"] == {"done": 3, "total": 3}  # a silent line is handled, so the counter reaches its total
+
+
+def test_a_very_short_line_is_padded_and_spoken_not_dropped(rt, monkeypatch):
+    """ "No." can come back from the voice under MIN_AUDIO_MS: it is padded with silence and still spoken."""
+    seen: dict[str, Any] = {}
+    real = script.timeline_audio
+
+    def spy(plans, placements, fps, total, offset, rate=48000):
+        seen["placements"] = list(placements)
+        return real(plans, placements, fps, total, offset, rate)
+
+    monkeypatch.setattr(script, "timeline_audio", spy)
+    t = np.arange(2205) / 22050  # 0.1 s of a loud tone
+    rt.tts_engine = FakeTts(pcm=(np.sin(2 * np.pi * 220 * t) * 12000).astype("<i2").tobytes())
+    assert run(rt, add_script(rt)).status == "succeeded"
+    assert all(p is not None for p in seen["placements"])
+    assert lips(rt) == ["synced", "synced", "none"]
+    assert doc(rt)["voices"] == {"done": 3, "total": 3}
+
+
+def test_pad_short_wav_reaches_the_minimum_and_leaves_longer_audio_alone(tmp_path):
+    short, long_ = tmp_path / "s.wav", tmp_path / "l.wav"
+    write_pcm16(short, b"\x10\x27" * 100, 22050)
+    write_pcm16(long_, b"\x10\x27" * 22050, 22050)
+    before = long_.read_bytes()
+    script_job.pad_short_wav(short)
+    script_job.pad_short_wav(long_)
+    with wave.open(str(short), "rb") as w:
+        assert w.getnframes() * 1000 // w.getframerate() >= MIN_AUDIO_MS
+        assert w.readframes(100) == b"\x10\x27" * 100  # the speech first, the silence after
+    assert long_.read_bytes() == before
 
 
 # ------------------------------------------------------------------ resume from the parts

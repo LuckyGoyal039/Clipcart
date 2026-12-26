@@ -876,7 +876,8 @@ Decisions for script videos (migration `0021_script_videos`; `videos.kind = 'scr
   The row has no `character_id`; its keys live under `u/{user}/vid/{video}/` (`parts/` holds the rendered scenes).
 - **Length.** A scene lasts `max(5, 0.35 + speech + 0.45 + 2 x 0.25)` s; the web estimates the speech at 14 characters
   a second, the worker measures it. A story longer than 720 s is cut at the scene that would pass it, with no warning
-  (the coherency report says where: `cut {line, lines}`). Largest mp4: 200 MiB.
+  (the coherency report says where: `cut {line, lines}`; the worker counts the frames the joins really keep, so the
+  final video never passes 720 s). Largest mp4: 200 MiB.
 - **Worker** (`clipcart_local.script_job`, `clipcart_core.video.script`). Keyframes come from the GPU pool
   (pack `video:scenes`); voices are spoken between the picture polls (one TTS call per scene, the voice engine fails
   the job before any clip is paid for). Scenes render 3 at a time at 25 fps as LTX segments of at most 161 frames
@@ -885,7 +886,9 @@ Decisions for script videos (migration `0021_script_videos`; `videos.kind = 'scr
   clip). Each finished scene is stored as a part, so a retry resumes from it. The story joins (cut inside a place,
   dissolve between places, colour matched per place) and one 48 kHz voice track make the final video.
 - **Threads.** Only the main thread touches the DB and the lock (a touch at least every 60 s); a lost lock stops every
-  scene. A full Modal (`modal_limit`) or a call that timed out in the queue waits 15 / 30 / 60 / 120 s and tries again.
+  scene. A full Modal (`modal_limit`) or a call that timed out in the queue waits 15 / 30 / 60 / 120 s and tries again;
+  after the last wait only that scene falls back to Ken Burns (the engine is not marked down). A final failure deletes
+  everything under `parts/`, and a stopped scene stores no part.
 - **Coherency.** `{kind: "script", v, pictures, voices, scenes [{index, ok, fallback, lipsync, segments, face, status,
   tries}], score, identity, weak, cut}`; identity = each cast member's portrait vs every face in their scenes.
 - **Job limit.** The script deadline is `script_policy.script_deadline_s(n)` (about 5 h at 160 scenes); the media

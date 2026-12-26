@@ -2,16 +2,18 @@
  * The story text of "New video from a story", parsed (pure: the form, the API and the tests share it; the server
  * always parses the story again and never trusts a client's plan).
  *
- * Normalisation: NFC; CRLF / CR -> LF; tabs -> spaces; C0 (but \n), C1, bidi controls and lone surrogates removed;
- * every line trimmed; emoji removed. A line with no letter or digit left counts as a blank line.
+ * Normalisation: NFC; CRLF / CR -> LF; tabs -> spaces; C0 (but \n), C1, bidi controls, zero-width characters and lone
+ * surrogates removed; every line trimmed; emoji removed. A line with no letter or digit left counts as a blank line.
  *
  * Line types, first match wins:
  *   1. Place      "@ a small kitchen, morning", or a screenplay slugline "INT. KITCHEN - DAY" (also EXT., INT./EXT., I/E.)
  *   2. Speaker    "ANNA: Hello." or "Anna (a tall woman in red): Hello." The label is 1-40 characters, at most 4 words,
  *                 starts with a capital letter, holds letters, digits, spaces and ' . - only, and is not a stop word
- *                 ("Chapter 1:", "Note:", "Time:" ...). With no text after the colon, the next lines up to a blank
- *                 line (or the next place / speaker line) are the dialogue. A character's first parenthetical is their
- *                 description; later ones (and "(whispering)", "(V.O.)" ...) are directions.
+ *                 ("Chapter 1:", "Note:", "Time:" ...). A label not in capitals ("anna:") is a speaker only when it
+ *                 is a character met earlier in the story ("so: then he left" stays narration). With no text after
+ *                 the colon, the next lines up to a blank line (or the next place / speaker line) are the dialogue.
+ *                 A character's first parenthetical is their description; later ones (and "(whispering)", "(V.O.)"
+ *                 ...) are directions.
  *   3. Action     anything else: narration / stage directions, one scene per line (a line longer than 200 characters
  *                 is split at sentence ends).
  * Dialogue longer than about 20 s of speech is split at sentence ends into consecutive scenes. Characters are keyed by
@@ -76,6 +78,7 @@ const cut = (s: string, max: number) => cp(s).slice(0, max).join("").trim();
 
 const CONTROLS = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g;
 const BIDI = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu;
 const WORD = /[\p{L}\p{N}]/u;
@@ -89,6 +92,7 @@ export function normalizeScript(raw: string): string {
     .replace(/[\t\u2028\u2029]/g, " ")
     .replace(CONTROLS, "")
     .replace(BIDI, "")
+    .replace(ZERO_WIDTH, "")
     .replace(LONE_SURROGATE, "")
     .split("\n")
     .map((l) => l.trim())
@@ -123,15 +127,15 @@ const PARTICLES = new Set(["de", "la", "le", "da", "di", "du", "van", "von", "de
 const DIRECTION_ONLY =
   /^(?:v\.?\s*o\.?|o\.?\s*s\.?|o\.?\s*c\.?|cont'?d|beat|pause|softly|quietly|loudly|angrily|sadly|happily|gently|slowly|quickly|nervously|[\p{L}]+ing)$/iu;
 
-function speakerOf(line: string): { name: string; paren: string | null; text: string } | null {
+function speakerOf(line: string, known: (key: string) => boolean): { name: string; paren: string | null; text: string } | null {
   const m = SPEAKER.exec(line);
   if (!m) return null;
   const label = m[1].replace(/\s+/g, " ").trim();
   const words = label.split(" ");
   if (label === "" || cpLen(label) > SCRIPT_NAME_MAX || words.length > 4 || !LABEL_CHARS.test(label)) return null;
   if (STOP_FIRST.has(words[0].toLowerCase().replace(/[.']/g, ""))) return null;
-  if (!/^\p{Lu}/u.test(words[0])) return null;
-  if (!words.every((w) => /^[\p{Lu}\p{N}]/u.test(w) || PARTICLES.has(w))) return null;
+  const capitals = /^\p{Lu}/u.test(words[0]) && words.every((w) => /^[\p{Lu}\p{N}]/u.test(w) || PARTICLES.has(w));
+  if (!capitals && !known(scriptKey(label))) return null;
   return { name: label, paren: m[2] === undefined ? null : m[2].trim(), text: m[3].trim() };
 }
 
@@ -144,10 +148,17 @@ function placeOf(line: string): string | null {
   return /\p{Ll}/u.test(rest) ? rest : rest.toLowerCase();
 }
 
-/** "ANNA" -> "Anna", "DR. SMITH" -> "Dr. Smith"; a name with any lower-case letter stays as written. */
+/**
+ * "ANNA" -> "Anna", "DR. SMITH" -> "Dr. Smith"; a name with any lower-case letter stays as written. A name that case
+ * mapping makes longer than SCRIPT_NAME_MAX ("İ" lower-cases to two code points) stays as written too.
+ */
 function displayName(label: string): string {
   if (/\p{Ll}/u.test(label)) return label;
-  return label.toLowerCase().replace(/(^|[\s'’\-.])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+  const name = label
+    .toLowerCase()
+    .replace(/(^|[\s'’\-.])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase())
+    .normalize("NFC");
+  return cpLen(name) <= SCRIPT_NAME_MAX ? name : label;
 }
 
 // ------------------------------------------------------------------ splitting
@@ -274,7 +285,7 @@ export function parseScript(raw: string): ParsedScript {
       closeBlock();
       return;
     }
-    const sp = speakerOf(line);
+    const sp = speakerOf(line, (k) => byKey.has(k));
     if (sp) {
       closeBlock();
       const key = scriptKey(sp.name);

@@ -8,6 +8,7 @@
  * generations without a job are never touched.
  */
 import { VIDEO_JOB_TYPES_SQL } from "@/db/schema";
+import { SCRIPT_KEYFRAME_PACK } from "@/lib/script-schemas";
 
 export const QUEUE_TIMEOUT_MIN = 30;
 export const QUEUE_TIMEOUT_CODE = "TIMEOUT";
@@ -66,7 +67,10 @@ select exists (
    where user_id = $1 and status = 'queued' and created_at < now() - make_interval(mins => ${QUEUE_TIMEOUT_MIN})
 ) as due`;
 
-/** $1 = user id, $2 = last_error, $3 = result json, $4 = error code, $5 = message. Returns the failed video ids. */
+/**
+ * $1 = user id, $2 = last_error, $3 = result json, $4 = error code, $5 = message. Returns the failed video ids. A
+ * story script's scene keyframes that have not started fail with it (as on cancel; the worker never reads them).
+ */
 export const EXPIRE_OVERDUE_VIDEOS_SQL = `
 with overdue as (
   select j.id from jobs j
@@ -81,10 +85,24 @@ with overdue as (
     from overdue o
    where j.id = o.id
   returning j.payload->>'videoId' as vid
+), expired as (
+  update videos set status = 'failed', error_code = $4, error_message = $5, completed_at = now(), updated_at = now()
+   where user_id = $1 and status = 'queued' and id::text in (select vid from failed)
+  returning id
+), frames as (
+  select g.id from generations g
+   where g.user_id = $1 and g.pack_name = '${SCRIPT_KEYFRAME_PACK}' and g.status = 'queued' and g.pack_id in (select id from expired)
+     and not exists (select 1 from jobs r where r.payload->>'generationId' = g.id::text and r.status = 'running')
+), frame_jobs as (
+  update jobs set status = 'failed', finished_at = now(), last_error = $2, result = $3::text::jsonb, updated_at = now()
+   where status = 'waiting' and type = 'generate' and payload->>'generationId' in (select id::text from frames)
+  returning id
+), frame_gens as (
+  update generations set status = 'failed', error_code = $4, error_message = $5, completed_at = now(), updated_at = now()
+   where id in (select id from frames)
+  returning id
 )
-update videos set status = 'failed', error_code = $4, error_message = $5, completed_at = now(), updated_at = now()
- where user_id = $1 and status = 'queued' and id::text in (select vid from failed)
-returning id`;
+select id from expired`;
 
 export const expireVideoParams = (userId: string) => [
   userId,

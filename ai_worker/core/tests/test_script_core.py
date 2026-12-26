@@ -223,9 +223,11 @@ def test_segment_examples():
 def test_real_cut():
     fps = 25
     assert script.real_cut([125] * 4, fps) == 4
-    # 5 s each keeps 4.5 s on the timeline: 160 scenes is 720 s exactly; one longer scene pushes the last out
-    assert script.real_cut([125] * 160, fps) == 160
-    assert script.real_cut([126] + [125] * 159, fps) == 159
+    # 5 s each keeps 125 - 2 x 6 trimmed = 113 frames on the joined timeline: 159 scenes are 17967 frames, a 160th of
+    # 45 frames makes 18000 (720 s exactly), one frame more pushes it out
+    assert script.real_cut([125] * 160, fps) == 159
+    assert script.real_cut([125] * 159 + [45], fps) == 160
+    assert script.real_cut([125] * 159 + [46], fps) == 159
     assert script.real_cut([fps * 800], fps) == 1  # never zero scenes
     assert script.real_cut([125] * 10, fps, max_s=10) == 2
 

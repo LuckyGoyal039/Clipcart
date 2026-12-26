@@ -44,7 +44,7 @@ import numpy as np
 from clipcart_core.talking.voices import NARRATOR_VOICE, VOICES
 from clipcart_core.video.api import SCRIPT_MAX_VIDEO_BYTES  # noqa: F401  (part of this module's contract)
 from clipcart_core.video.joins import REQUIRED_FILTERS as JOIN_FILTERS
-from clipcart_core.video.joins import piece_encoder_args
+from clipcart_core.video.joins import piece_encoder_args, seam_frames
 from clipcart_core.video.story import AUDIO_RATE, SEAM_S, TRIM_S, compose
 
 SCRIPT_MAX_S: Final[int] = 720  # == the script branch of the videos duration_s CHECK (2..720)
@@ -64,7 +64,7 @@ SCENE_PARALLEL: Final[int] = 3  # scenes rendered at the same time by one script
 LEAD_S: Final[float] = 0.35  # silence before a scene's speech
 TAIL_S: Final[float] = 0.45  # after it
 SCRIPT_MIN_SCENE_S: Final[float] = 5.0  # a scene with little or no speech still lasts this long
-SCRIPT_SEAM_S: Final[float] = SEAM_S  # what each seam costs the planned length (0.5 s, as a story's)
+SCRIPT_SEAM_S: Final[float] = SEAM_S  # a seam in the web's length estimate (0.5 s); real_cut counts real frames
 SCRIPT_PAD_S: Final[float] = TRIM_S  # the trim the joins cut at each end of a scene (0.25 s)
 SCRIPT_KEYFRAME_PACK: Final[str] = "video:scenes"
 SCRIPT_CAST_PACK: Final[str] = "video:cast"
@@ -365,12 +365,15 @@ def scene_frames(speech_ms: int, fps: int = SCRIPT_FPS) -> int:
 
 
 def real_cut(frames: Sequence[int], fps: int = SCRIPT_FPS, max_s: int = SCRIPT_MAX_S) -> int:
-    """How many scenes fit in max_s once their speech is measured: walk the scenes adding what each keeps on the
-    timeline (its length minus SCRIPT_SEAM_S) and stop before the first that would pass max_s. At least one scene."""
-    total = 0.0
+    """How many scenes fit in max_s once their speech is measured: walk the scenes adding the frames each keeps on
+    the joined timeline (its frames minus the joins' trim at both ends, exactly as joins.plan_clips cuts them; a
+    dissolve only makes the timeline shorter) and stop before the first that would pass max_s x fps frames. At least
+    one scene."""
+    trim, _ = seam_frames(fps)
+    total = 0
     for k, f in enumerate(frames):
-        total += f / fps - SCRIPT_SEAM_S
-        if total > max_s + 1e-9:
+        total += f - 2 * trim
+        if total > max_s * fps:
             return max(1, k)
     return len(frames)
 

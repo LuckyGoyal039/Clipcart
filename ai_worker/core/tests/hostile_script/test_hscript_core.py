@@ -210,10 +210,17 @@ def test_keyframe_fallback_always_points_at_a_ready_picture_or_a_real_portrait()
 
 
 # ------------------------------------------------------------------ the 12-minute cut
+def _joined(frames):
+    """Frames of the real joined timeline when every seam is a cut (the longest it can be; dissolves shorten it)."""
+    return joins.total_frames(joins.plan_clips(frames, ["cut"] * len(frames), FPS))
+
+
 def test_real_cut_boundary_exactly_720_kept_one_frame_more_cut():
-    # two scenes: 9000/25 - 0.5 + 9025/25 - 0.5 = 720.00 s on the planned timeline -> both kept
-    assert script.real_cut([9000, 9025]) == 2
-    assert script.real_cut([9000, 9026]) == 1  # one frame (0.04 s) over -> the second is cut
+    # two scenes: (9000 - 12) + (9024 - 12) = 18000 frames on the joined timeline (720.00 s) -> both kept
+    # (expectation moved one frame from the first hostile round, which charged the buggy 0.5 s per seam)
+    assert _joined([9000, 9024]) == MAX_FRAMES
+    assert script.real_cut([9000, 9024]) == 2
+    assert script.real_cut([9000, 9025]) == 1  # one frame (0.04 s) over -> the second is cut
     assert script.real_cut([MAX_FRAMES * 3]) == 1  # never zero scenes
 
 
@@ -223,19 +230,17 @@ def test_real_cut_only_drops_a_suffix_and_never_grows_when_scenes_get_longer():
         frames = [script.scene_frames(rng.choice([0, 0, rng.randint(0, 45_000)])) for _ in range(rng.randint(1, 160))]
         keep = script.real_cut(frames)
         assert 1 <= keep <= len(frames)
-        kept_s = sum(f / FPS - script.SCRIPT_SEAM_S for f in frames[:keep])
-        assert keep == 1 or kept_s <= script.SCRIPT_MAX_S + 1e-6
+        assert keep == 1 or _joined(frames[:keep]) <= MAX_FRAMES
         if keep < len(frames):  # the next scene really did not fit
-            assert kept_s + frames[keep] / FPS - script.SCRIPT_SEAM_S > script.SCRIPT_MAX_S
+            assert _joined(frames[:keep + 1]) > MAX_FRAMES
         j = rng.randrange(len(frames))
         longer = list(frames)
         longer[j] += rng.randint(1, 400)
         assert script.real_cut(longer) <= keep  # measured speech longer than planned: the cut only moves earlier
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "REAL BUG: real_cut charges SCRIPT_SEAM_S=0.5 s per scene but at 25 fps the joins trim 2x6 frames = 0.48 s, so "
-    "the kept scenes run up to 0.02 s x scenes past 720 s and final_args silently chops the end of the last scene"))
+# Was a real bug: real_cut charged SCRIPT_SEAM_S = 0.5 s per scene while the joins trim 2 x 6 frames = 0.48 s at 25 fps,
+# so the kept scenes could run past 720 s; it now counts the joins' own frames.
 @pytest.mark.parametrize("frames", [
     [script.scene_frames(0)] * script.SCRIPT_MAX_SCENES,  # 160 short scenes, one place: keeps 154 = 720.72 s
     [133] + [132] * 149,  # 150 scenes whose real timeline is 18001 frames: one frame over must be cut
