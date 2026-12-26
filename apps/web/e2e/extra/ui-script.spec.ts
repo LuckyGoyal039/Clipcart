@@ -142,10 +142,12 @@ test("sidebar → Videos → New video → story → cast (AI portraits, a voice
   await expect(nav.getByTestId("nav-videos")).toHaveAttribute("aria-current", "page");
   await axeClean(page, "script video page");
 
-  // The list: the Story badge, no character name, the story on one line.
+  // The list: a story (the Story badge takes the status badge's corner once the video is done, as for every kind;
+  // queued, it shows the status and the spoken "Story:" prefix), no character name, the story on one line.
   await page.goto("/videos");
   const tile = page.locator(`[data-testid="video-item"][data-video-id="${videoId}"]`);
-  await expect(tile.getByTestId("video-story-badge")).toBeAttached();
+  await expect(tile).toHaveAttribute("data-status", "queued", { timeout: PAGE_LOAD });
+  await expect(tile.getByTestId("video-prompt")).toHaveText(/^Story: @ a small café, morning Anna \(a woman in her 30s\): /);
   await expect(tile).toContainText("Story video");
 
   // Generate cleared the draft.
@@ -161,7 +163,8 @@ test("a story longer than 12 minutes: the estimate stops at 12 min with no warni
   await page.getByTestId("script-story").fill(story);
   // Up to the 12-minute cap (the last scene that fits may end a few seconds short of 12:00), never above it.
   await expect(page.getByTestId("script-estimate")).toHaveText(/^about (11 min \d+ s|12 min) · \d+ scenes · 0 characters$/);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // No warning in the writer (the page-wide getByRole("alert") would also match Next.js's empty route announcer).
+  await expect(page.getByTestId("script-writer").getByRole("alert")).toHaveCount(0);
   await expect(page.getByTestId("script-narrator")).toBeDisabled();
   await page.getByTestId("script-next").click();
   await expect(page.getByTestId("script-cast-none")).toBeVisible();

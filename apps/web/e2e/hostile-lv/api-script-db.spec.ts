@@ -84,7 +84,12 @@ test("0021 CHECKs: a script row runs to 720 s, 720000 ms and 200 MiB; one past e
   // An animate row keeps 1..10 s and 50 MiB.
   await expect(sql`update videos set duration_s = 11 where id = ${animate}`).rejects.toThrow(/videos_duration_s_check/);
   await expect(sql`update videos set size_bytes = 52428801 where id = ${animate}`).rejects.toThrow(/videos_size_bytes_check/);
-  await expect(sql`update videos set kind = 'nope' where id = ${animate}`).rejects.toThrow(/videos_kind_check/);
+  // An unknown kind is refused. Postgres runs CHECKs in name order, so a per-kind CHECK (duration_s) may name it
+  // first; videos_kind_check itself lists the four kinds.
+  await expect(sql`update videos set kind = 'nope' where id = ${animate}`).rejects.toThrow(/violates check constraint "videos_\w+_check"/);
+  const [kindCheck] = await sql<{ def: string }[]>`
+    select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'videos_kind_check'`;
+  expect(kindCheck.def.match(/'(\w+)'/g)).toEqual(["'animate'", "'talking'", "'story'", "'script'"]);
 
   // A story row still stops at 180 s and 50 MiB, and cannot claim 720000 ms of audio.
   const [img1, img2] = [await seedImage(u, "s1"), await seedImage(u, "s2")];

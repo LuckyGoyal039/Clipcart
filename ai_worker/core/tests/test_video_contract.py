@@ -99,7 +99,11 @@ def test_openapi_matches() -> None:
     req = s["CreateVideoRequest"]["properties"]
     assert req["durationS"]["enum"] == list(api.DURATIONS)
     assert req["prompt"]["maxLength"] == 500
-    assert s["Video"]["properties"]["video"]["properties"]["sizeBytes"]["maximum"] == api.MAX_VIDEO_BYTES
+    # The Video schema covers every kind: its bound is the biggest cap (a story script's), and its description
+    # names both caps (every other kind stays at MAX_VIDEO_BYTES).
+    size = s["Video"]["properties"]["video"]["properties"]["sizeBytes"]
+    assert size["maximum"] == api.SCRIPT_MAX_VIDEO_BYTES > api.MAX_VIDEO_BYTES
+    assert str(api.MAX_VIDEO_BYTES) in size["description"] and str(api.SCRIPT_MAX_VIDEO_BYTES) in size["description"]
 
 
 def test_ts_stage_list_matches() -> None:
@@ -117,6 +121,12 @@ def test_ts_stage_list_matches() -> None:
 
 def test_key_layout_matches_storage_ts() -> None:
     storage_ts = (WEB / "src" / "server" / "storage.ts").read_text(encoding="utf-8")
-    assert "videoPrefix: (userId: string, characterId: string, videoId: string) => `u/${userId}/c/${characterId}/vid/${videoId}/`" in storage_ts
+    # A video with a character keeps u/{userId}/c/{characterId}/vid/{videoId}/; one with no character (a story
+    # script) drops the c/{characterId}/ part, like a generation with no character.
+    assert (
+        "videoPrefix: (userId: string, characterId: string | null, videoId: string) =>\n"
+        "    characterId ? `u/${userId}/c/${characterId}/vid/${videoId}/` : `u/${userId}/vid/${videoId}/`"
+    ) in storage_ts
     policy = (REPO / "ai_worker" / "local_gpu" / "src" / "clipcart_local" / "policy.py").read_text(encoding="utf-8")
     assert 'return f"u/{user_id}/c/{character_id}/vid/{video_id}/"' in policy
+    assert 'if character_id is None:\n        return f"u/{user_id}/vid/{video_id}/"' in policy

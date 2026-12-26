@@ -227,7 +227,7 @@ export function parseScript(raw: string): ParsedScript {
   const places: string[] = [];
   const placeIndex = new Map<string, number>();
   let place = -1;
-  const usePlace = (p: string) => {
+  const placeIndexOf = (p: string) => {
     const k = p.toLowerCase();
     if (!placeIndex.has(k)) {
       placeIndex.set(k, places.length);
@@ -235,7 +235,7 @@ export function parseScript(raw: string): ParsedScript {
     }
     return placeIndex.get(k)!;
   };
-  const here = () => (place >= 0 ? place : (place = usePlace("")));
+  const here = () => (place >= 0 ? place : (place = placeIndexOf("")));
 
   const characters: ParsedCharacter[] = [];
   const byKey = new Map<string, ParsedCharacter>();
@@ -267,7 +267,7 @@ export function parseScript(raw: string): ParsedScript {
     if (p !== null) {
       closeBlock();
       if (!WORD.test(p)) problems.push({ line: n, message: "Write a place after the @." });
-      else place = usePlace(cut(p, SCRIPT_LINE_MAX));
+      else place = placeIndexOf(cut(p, SCRIPT_LINE_MAX));
       return;
     }
     if (!WORD.test(line)) {
