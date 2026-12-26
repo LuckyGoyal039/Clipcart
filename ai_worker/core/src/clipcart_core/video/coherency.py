@@ -14,6 +14,9 @@ Across clips:
   seam_delta_e  CIE76 Delta-E between the mean Lab colour of the frame before a seam and the frame after it.
   story_score   0..100 (formula on story_score).
 
+Story scripts (kind "script") reuse the per-clip checks; cast_face_scores scores every cast member expected in a
+shot against their portrait (report and weak flag only) and script_coherency_json writes the script's report.
+
 The thresholds are first guesses (w600k_r50 cosines on 768 px video frames); the stored per-scene numbers in
 videos.coherency exist to calibrate them. Every number in the JSON is a float or int: no user text.
 """
@@ -243,6 +246,32 @@ def clip_verdict(motion: MotionStats, face: float | None) -> Verdict:
     return "ok"
 
 
+def cast_face_scores(frames: Sequence[np.ndarray], refs: Mapping[int, np.ndarray | None],
+                     faces: FaceAnalyzer) -> dict[int, float | None]:
+    """Story scripts (several people in one shot): for every expected cast member (index -> portrait embedding),
+    the best cosine among ALL faces detected in a frame, then the median over the frames that have a face. A member
+    without a portrait face, or no face in any frame, scores None. For the report and the weak flag only: the
+    retry decision stays face_score against the scene's own keyframe (a two-shot keyframe already has both)."""
+    wanted = {k: r for k, r in refs.items() if r is not None}
+    best: dict[int, list[float]] = {k: [] for k in wanted}
+    if wanted:
+        for rgb in frames:
+            embs = [faces.score_embedding_norm(rgb, f) for f in faces.detect(rgb)]
+            if not embs:
+                continue
+            for k, ref in wanted.items():
+                best[k].append(max(cosine(e, ref) for e in embs))
+    return {k: (float(np.median(best[k])) if best.get(k) else None) for k in refs}
+
+
+def identity_by_cast(scores: Sequence[Mapping[int, float | None]]) -> float | None:
+    """A script's identity: the mean of every (scene, cast member) portrait score that exists (cast_face_scores of
+    each scene). None when no scene scored a face. Replaces identity() (keyframe vs keyframe) for scripts, whose
+    keyframes show different people."""
+    found = [float(v) for s in scores for v in s.values() if v is not None]
+    return float(np.mean(found)) if found else None
+
+
 def identity(ref_embs: Sequence[np.ndarray | None]) -> float | None:
     """How alike the keyframe faces are: the mean cosine of every keyframe face vs the first keyframe that has a
     face (scene 1 in a normal story). None when fewer than two keyframes have a face."""
@@ -309,3 +338,45 @@ def coherency_json(scenes: Sequence[SceneResult], identity: float | None, *, fin
     """videos.coherency (camelCase, numbers only). `score` stays None until the final write."""
     return {"v": COHERENCY_VERSION, "score": story_score(scenes) if final else None, "identity": _r3(identity),
             "weak": sum(1 for s in scenes if s.status != "ok"), "scenes": [s.to_json() for s in scenes]}
+
+
+# ------------------------------------------------------------------ story scripts (videos.kind "script")
+LIPSYNC: Final[tuple[str, ...]] = ("synced", "plain", "none")  # synced; tried and kept plain; not tried
+
+
+@dataclass(frozen=True)
+class ScriptSceneResult:
+    """One rendered script scene: its clip checks (result; a weak cast face already folded into its status), the
+    lip-sync outcome, the segments it was rendered in and its cast face score (the speaker's, else the lowest)."""
+
+    index: int  # 0-based scene index in videos.scenes
+    result: SceneResult
+    lipsync: str
+    segments: int
+    face: float | None
+
+    def __post_init__(self) -> None:
+        if self.lipsync not in LIPSYNC:
+            raise ValueError("unknown lipsync state")
+
+    def to_json(self) -> dict[str, Any]:
+        r = self.result
+        return {"index": int(self.index), "ok": r.status == "ok", "fallback": r.status == "fallback",
+                "lipsync": self.lipsync, "segments": int(self.segments), "face": _r3(self.face),
+                "status": r.status, "tries": int(r.tries)}
+
+
+def script_coherency_json(scenes: Sequence[ScriptSceneResult], *, pictures: tuple[int, int],
+                          voices: tuple[int, int], identity: float | None, cut: Mapping[str, int] | None,
+                          final: bool) -> dict[str, Any]:
+    """videos.coherency of a story script (the CONTRACT shape; numbers, booleans and fixed words only):
+    {kind, v, pictures {done,total}, voices {done,total}, scenes [...], score, identity, weak, cut {line,lines}|null}.
+    `score` (story_score over the scenes' clip results) stays None until the final write."""
+    results = [s.result for s in scenes]
+    return {"kind": "script", "v": COHERENCY_VERSION,
+            "pictures": {"done": int(pictures[0]), "total": int(pictures[1])},
+            "voices": {"done": int(voices[0]), "total": int(voices[1])},
+            "scenes": [s.to_json() for s in scenes],
+            "score": story_score(results) if final else None, "identity": _r3(identity),
+            "weak": sum(1 for r in results if r.status != "ok"),
+            "cut": None if cut is None else {"line": int(cut["line"]), "lines": int(cut["lines"])}}

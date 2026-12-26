@@ -64,7 +64,8 @@ def test_duration_rule_matches():
 
 
 def test_schema_and_migrations_match():
-    assert re.findall(r'"([a-z_]+)"', re.search(r"export const VIDEO_KINDS = \[(.*?)\]", SCHEMA_TS).group(1))[-1] == "story"
+    kinds = re.findall(r'"([a-z_]+)"', re.search(r"export const VIDEO_KINDS = \[(.*?)\]", SCHEMA_TS).group(1))
+    assert kinds[2] == "story"  # 0021 added "script" after it (test_script_contract.py)
     # 0017 keeps its original text (old DBs applied it as is).
     assert "'animate','talking','story'" in MIGRATION_0017
     assert ",'generate_story'));" in MIGRATION_0017
@@ -85,7 +86,7 @@ def test_schema_and_migrations_match():
     # The drizzle schema says the same.
     assert f"${{t.kind}} = 'story' AND ${{t.durationS}} BETWEEN {story.MIN_DURATION_S} AND {story.MAX_DURATION_S})" in SCHEMA_TS
     assert f"${{t.kind}} = 'story' AND char_length(${{t.prompt}}) BETWEEN 0 AND {story.VOICEOVER_MAX})" in SCHEMA_TS
-    assert 'coherency: jsonb("coherency").$type<StoryCoherencyJson>(),' in SCHEMA_TS
+    assert 'coherency: jsonb("coherency").$type<StoryCoherencyJson | ScriptCoherency>(),' in SCHEMA_TS  # + 0021
     # The scene shape the web stores is the one parse_scenes reads (seq / join / place since 0020).
     assert 'join?: "cut" | "dissolve" | "continue";' in SCHEMA_TS
     assert "seq?: number;" in SCHEMA_TS and "place?: string;" in SCHEMA_TS

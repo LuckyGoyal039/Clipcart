@@ -15,6 +15,7 @@ import pytest
 
 from clipcart_core.talking import sapi as S
 from clipcart_core.talking import sapi_child
+from clipcart_core.talking import voices as V
 from clipcart_core.talking.api import RunContext, TtsSettings, VoiceUnavailable
 from clipcart_core.timing import Deadline
 from clipcart_core.video.api import EngineFailed, EngineUnavailable, VideoStopped, VideoTimeout
@@ -241,7 +242,7 @@ def test_check_finds_the_catalogue_voices(fake):
     make, _ = fake
     eng = make("list_all")
     eng.check()
-    assert [v.id for v in eng.voices()] == ["en_us_female", "en_us_male"]
+    assert [v.id for v in eng.voices()] == list(V.VOICES)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="check() needs Windows")
@@ -249,7 +250,7 @@ def test_check_with_one_voice_fails_only_the_other(fake):
     make, work = fake
     eng = make("list_one")
     eng.check()
-    assert [v.id for v in eng.voices()] == ["en_us_female"]
+    assert [v.id for v in eng.voices()] == [v for v in V.VOICES if V.GENDERS[v] == "female"]
     with pytest.raises(VoiceUnavailable):
         eng.speak("Hi", "en_us_male", TtsSettings(), work / "s.wav", _ctx(work))
 
@@ -295,6 +296,11 @@ def test_child_rejects_bad_input(tmp_path):
     assert sapi_child.SLOT_NATIVE == S.SLOT_NATIVE
 
 
+def test_every_catalogue_slot_maps_to_a_windows_voice_by_gender():
+    assert set(S.SLOT_NATIVE) == set(V.VOICES)
+    assert all(S.SLOT_NATIVE[v] == ("Zira" if V.GENDERS[v] == "female" else "David") for v in V.VOICES)
+
+
 def test_rate_mapping():
     assert S._sapi_rate(1.0) == 0 and S._sapi_rate(5) == 10 and S._sapi_rate(0) == -10
 
@@ -304,7 +310,7 @@ def test_rate_mapping():
 def test_real_voices_are_both_present():
     eng = S.SapiTts()
     eng.check()
-    assert [v.id for v in eng.voices()] == ["en_us_female", "en_us_male"]
+    assert [v.id for v in eng.voices()] == list(V.VOICES)
 
 
 @pytest.mark.sapi

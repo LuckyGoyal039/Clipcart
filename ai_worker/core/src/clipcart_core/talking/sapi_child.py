@@ -23,7 +23,13 @@ import json
 import sys
 from pathlib import Path
 
-SLOT_NATIVE = {"en_us_female": "Zira", "en_us_male": "David"}  # matched in SpObjectToken.GetDescription()
+# Matched in SpObjectToken.GetDescription(). == sapi.SLOT_NATIVE (every female slot -> Zira, every male -> David);
+# spelled out here so the child imports nothing of the worker.
+SLOT_NATIVE = {
+    "en_us_female": "Zira", "en_us_male": "David", "en_us_female_2": "Zira", "en_us_female_3": "Zira",
+    "en_gb_female": "Zira", "en_gb_female_2": "Zira", "en_us_male_2": "David", "en_us_male_3": "David",
+    "en_gb_male": "David", "en_gb_male_2": "David", "en_narrator": "David",
+}
 SVSF_IS_NOT_XML = 16
 SSFM_CREATE_FOR_WRITE = 3
 SAFT_22KHZ_16BIT_MONO = 22

@@ -12,11 +12,14 @@
  *      same price a new story pays), one for this video, and every in-flight LoRA training's reserve;
  *   6. insert the video and its job (payload {videoId, characterId}; a story's job gets maxAttempts 2, since a retry
  *      re-renders every clip) in one transaction, then wake the Modal worker (media pool) after the response.
+ * A story script (kind script) adds two hooks inside the same lock and transaction: `checks` (one script at a time)
+ * after the caps, and `beforeInsert` (its scene keyframe generations and their jobs, made before the video row because
+ * the video's source is its first keyframe); its row has no character (payload characterId null) and a pre-drawn id.
  */
 import { randomBytes } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { jobs, videos, type VIDEO_JOB_TYPES } from "@/db/schema";
-import { storyReserveUsdOf } from "@/lib/capacity-rule";
+import { scriptReserveUsdOf, storyReserveUsdOf } from "@/lib/capacity-rule";
 import { assertCapacity, talkingReserveUsd, videoReserveUsd } from "@/server/capacity";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -29,8 +32,11 @@ import { serializeVideos, type ResolvedSource, type VideoRow } from "@/server/vi
 import { scheduleQueueWake } from "@/server/wake";
 
 type VideoInsert = typeof videos.$inferInsert;
-/** The per-kind columns a route chooses; everything else (owner, source, status, key) is set here. */
+/** db.transaction's handle. */
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** The per-kind columns a route chooses; everything else (owner, source, status, key) is set here. `id`: a pre-drawn id (story scripts). */
 export type VideoValues = Pick<VideoInsert, "kind" | "prompt" | "durationS" | "motion" | "aspect" | "voice" | "settings" | "scenes"> & {
+  id?: string;
   seed?: number | null;
 };
 
@@ -45,6 +51,10 @@ export type QueueVideoInput = {
   reserveUsd?: number;
   /** jobs.max_attempts of the new job (default: the column's, 3). A story passes 2. */
   maxAttempts?: number;
+  /** Extra checks inside the per-user lock, after the active and daily caps (a story script: one at a time). */
+  checks?: (tx: Tx) => Promise<void>;
+  /** Rows to insert in the same transaction before the video (a story script's keyframe generations and jobs). */
+  beforeInsert?: (tx: Tx) => Promise<void>;
 };
 
 /** A UUID Idempotency-Key header, lower-cased, or null (any other value is ignored, as in V2). */
@@ -70,7 +80,22 @@ export function storyReserveUsd(scenes: number, voiced: boolean): number {
   return storyReserveUsdOf(env(), scenes, voiced);
 }
 
-export async function queueVideo({ userId, requestId, req, jobType, prepare, reserveUsd, maxAttempts }: QueueVideoInput): Promise<Response> {
+/** A story script's reserve (lib/capacity-rule.ts scriptReserveUsdOf), for a new script and every one in flight. */
+export function scriptReserveUsd(scenes: number, setups: number): number {
+  return scriptReserveUsdOf(env(), scenes, setups);
+}
+
+export async function queueVideo({
+  userId,
+  requestId,
+  req,
+  jobType,
+  prepare,
+  reserveUsd,
+  maxAttempts,
+  checks,
+  beforeInsert,
+}: QueueVideoInput): Promise<Response> {
   const idempotencyKey = idempotencyKeyOf(req);
   const findPrev = (exec: Pick<typeof db, "select">, withinDay = true) =>
     exec
@@ -127,38 +152,47 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare, res
           { "Retry-After": String(secondsUntilUtcMidnight()) },
         );
       }
+      if (checks) await checks(tx);
       // Videos run on the Modal media pool (and may call a real-model GPU): the cloud gate, with a reserve that
       // must still fit under today's and this month's budget: one per video that can still run (every user's:
       // running, or queued with its job due less than the 30-minute queue timeout ago: jobs.run_after, the lazy
       // expiry's own clock, so a queued retry keeps its reserve until it can really expire; talking videos at the
-      // talking reserve; a story at storyReserveUsd, its scene count and voiceover read per row), one for this
-      // video, and every in-flight LoRA training's reserve.
+      // talking reserve; a story at storyReserveUsd, its scene count and voiceover read per row; a story script at
+      // scriptReserveUsd, its scene and setup counts read per row), one for this video, and every in-flight LoRA
+      // training's reserve.
       const e = env();
       const inFlightRows = (await tx.execute(
         sql`select kind,
-                   (case when kind = 'story' and jsonb_typeof(scenes) = 'array' then jsonb_array_length(scenes) else 0 end)::int as scenes,
+                   (case when kind in ('story','script') and jsonb_typeof(scenes) = 'array' then jsonb_array_length(scenes) else 0 end)::int as scenes,
                    (kind = 'story' and char_length(prompt) > 0) as voiced,
+                   (case when kind = 'script' and jsonb_typeof(settings->'script'->'setups') = 'array'
+                         then jsonb_array_length(settings->'script'->'setups') else 0 end)::int as setups,
                    count(*)::int as n
               from videos
              where status = 'running'
                 or (status = 'queued' and exists (select 1 from jobs j
                                                    where j.payload->>'videoId' = videos.id::text
                                                      and j.run_after > now() - interval '30 minutes'))
-             group by 1, 2, 3`,
-      )) as unknown as { kind: string; scenes: number; voiced: boolean; n: number }[];
+             group by 1, 2, 3, 4`,
+      )) as unknown as { kind: string; scenes: number; voiced: boolean; setups: number; n: number }[];
       const count = (kind: string) => inFlightRows.filter((r) => r.kind === kind).reduce((sum, r) => sum + Number(r.n), 0);
       const clips = count("animate");
       const voices = count("talking");
       const stories = inFlightRows
         .filter((r) => r.kind === "story")
         .reduce((sum, r) => sum + Number(r.n) * storyReserveUsd(Number(r.scenes), r.voiced === true), 0);
+      const scripts = inFlightRows
+        .filter((r) => r.kind === "script")
+        .reduce((sum, r) => sum + Number(r.n) * scriptReserveUsd(Number(r.scenes), Number(r.setups)), 0);
       const trainings = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
-      const inFlight = videoReserveUsd(e) * clips + talkingReserveUsd(e) * voices + stories;
+      const inFlight = videoReserveUsd(e) * clips + talkingReserveUsd(e) * voices + stories + scripts;
       await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);
 
+      if (beforeInsert) await beforeInsert(tx);
       const [video] = await tx
         .insert(videos)
         .values({
+          ...(values.id ? { id: values.id } : {}),
           userId,
           characterId: source.characterId,
           sourceKind: source.kind,
@@ -182,7 +216,7 @@ export async function queueVideo({ userId, requestId, req, jobType, prepare, res
         })
         .returning();
       // characterId in the payload: the worker's --user-email-like filter and account erasure (by characterId)
-      // cover video jobs with no SQL change.
+      // cover video jobs with no SQL change. A story script has none (null): erasure also matches payload videoId.
       const [job] = await tx
         .insert(jobs)
         .values({

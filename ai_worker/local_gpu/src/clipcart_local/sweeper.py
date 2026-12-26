@@ -65,6 +65,10 @@ KEY_OWNERS: list[tuple[re.Pattern[str], str]] = [
     # A generation with no character (plain text-to-image): no `char` part, its row has character_id NULL.
     (re.compile(rf"^u/(?P<user>{UID})/gen/(?P<gen>{ID})/[0-3](-thumb)?\.webp$"), "generation"),
     (re.compile(rf"^u/(?P<user>{UID})/c/(?P<char>{ID})/vid/(?P<video>{ID})/(video\.mp4|poster(-thumb)?\.webp)$"), "video"),
+    # A video with no character (a story script): no `char` part, its row has character_id NULL. Its rendered
+    # scenes (parts/, kept for a retry to resume from) are deleted by the job; a deleted row's leftovers go here.
+    (re.compile(rf"^u/(?P<user>{UID})/vid/(?P<video>{ID})/"
+                r"(video\.mp4|poster(-thumb)?\.webp|parts/[0-9]{3}-[0-9a-f]{16}-[owf][spn]\.mp4)$"), "video"),
     # The Face match game's two uploads (apps/web/src/server/storage.ts keys.faceMatch): temporary, never looked up.
     (re.compile(rf"^u/(?P<user>{UID})/fm/(?P<compare>{ID})/[ab]\.(jpg|png|webp)$"), "face_match"),
 ]
@@ -215,6 +219,9 @@ class SweepRepo:
     def existing_videos(self, ids: list[str]) -> set[tuple[str, str]]:
         return {(r["id"], r["char"]) for r in self.conn.execute(Q.VIDEOS_EXIST_SQL, (ids,)).fetchall()}
 
+    def active_videos(self, ids: list[str]) -> set[str]:
+        return {r["id"] for r in self.conn.execute(Q.ACTIVE_VIDEOS_SQL, (ids,)).fetchall()}
+
 
 def _uuid_of(payload: Any, field_name: str) -> str | None:
     import uuid
@@ -337,13 +344,23 @@ def sweep_orphans(repo: Any, storage: Any, *, prefix: str = "u/", delete: bool =
     live_videos: set[tuple[str, str]] = set()
     for b in _batches(video_ids):
         live_videos |= repo.existing_videos(b)
+    # Scene parts of a finished (succeeded, failed, canceled) video are leftovers: the job deletes them itself, but a
+    # lost lock or an expiry can end the row without the job's cleanup. A repo without active_videos keeps them.
+    part_video_ids = sorted({parts["video"] for key, kind, parts in parsed if kind == "video" and "/parts/" in key})
+    active_videos: set[str] | None = None
+    if part_video_ids and hasattr(repo, "active_videos"):
+        active_videos = set()
+        for b in _batches(part_video_ids):
+            active_videos |= repo.active_videos(b)
 
     dead: list[tuple[str, str]] = []  # (key, category)
     for key, kind, parts in parsed:
         if kind == "photo":
             row_alive = (parts["photo"], parts["char"]) in live_photos
         elif kind == "video":  # explicit: a video key must never be looked up as a generation
-            row_alive = (parts["video"], parts["char"]) in live_videos
+            row_alive = (parts["video"], parts.get("char")) in live_videos  # no char part: character_id NULL
+            if row_alive and active_videos is not None and "/parts/" in key:
+                row_alive = parts["video"] in active_videos
         else:  # parts has no "char" for a no-character key; its row's char is None (character_id NULL)
             row_alive = (parts["gen"], parts.get("char")) in live_gens
         # A live row keeps its file even when the user in the key is gone: a guest who signed up had their rows

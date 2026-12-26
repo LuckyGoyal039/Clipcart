@@ -31,7 +31,8 @@ export const GET = authed(async ({ req, user, requestId }) => {
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
   return json({
-    data: await serializeVideos(page),
+    // A story script's prompt is its whole story: lists show its start (GET /videos/{id} has it all).
+    data: await serializeVideos(page, { previewPrompt: true }),
     nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
   });
 });

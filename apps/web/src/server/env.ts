@@ -57,13 +57,13 @@ const schema = z.object({
   CLIPCART_VIDEO_ENGINE: z.preprocess(trimToUndefined, z.string().optional()),
   // What one video may cost: a video is only queued while (videos already queued or running + 1) x this, plus the
   // reserve of every queued or running LoRA training, still fits under today's and this month's budget. Unset:
-  // 0.30 with ltx_modal (one worst-case clip on an L4), else 0.10. 0 turns the reserve off.
+  // 0.33 with ltx_modal (one worst-case clip on an L4), else 0.10. 0 turns the reserve off.
   VIDEO_RESERVE_USD: z.preprocess(emptyToUndefined, z.coerce.number().nonnegative().optional()),
   // The talking engine of the Modal media pool (the same value as the Secret's CLIPCART_TALKING_ENGINE): audiopulse
   // or ditto_modal. Here it only sets the default talking reserve below.
   CLIPCART_TALKING_ENGINE: z.preprocess(trimToUndefined, z.string().optional()),
   // The same as VIDEO_RESERVE_USD for one talking video (V4: Kokoro on a Modal CPU, then audiopulse on the media
-  // pool or a Ditto clip on an L4). Unset: 0.45 with ditto_modal (up to 180 s of speech: Ditto's 1260 s cap + idle
+  // pool or a Ditto clip on an L4). Unset: 0.46 with ditto_modal (up to 180 s of speech: Ditto's 1260 s cap + idle
   // tail on an L4 is about $0.39, plus Kokoro and the media pool), else 0.10. 0 turns it off.
   TALKING_RESERVE_USD: z.preprocess(emptyToUndefined, z.coerce.number().nonnegative().optional()),
   // WORKER_MODE, MODAL_WAKE_URL, MODAL_WAKE_TOKEN, the Modal proxy token pair and VERCEL_ENV (see modal-env.ts).

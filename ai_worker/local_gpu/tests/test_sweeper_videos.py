@@ -54,6 +54,40 @@ def test_video_files_alive_user_gone_and_orphan():
     assert not set(alive) & set(st.deleted)
 
 
+PART = "parts/007-0123456789abcdef-os.mp4"
+
+
+@pytest.mark.parametrize("name", ["video.mp4", "poster.webp", "poster-thumb.webp", PART])
+def test_characterless_video_keys_parse(name):
+    """A story script (character_id NULL): u/{user}/vid/{video}/..., its rendered scenes under parts/."""
+    kind, parts = S.parse_key(f"u/{U1}/vid/{uid(7)}/{name}")
+    assert kind == "video" and parts["video"] == uid(7) and parts.get("char") is None
+
+
+@pytest.mark.parametrize("key", [
+    f"u/{U1}/vid/{uid(7)}/parts/7-0123456789abcdef-os.mp4",
+    f"u/{U1}/vid/{uid(7)}/parts/007-0123456789ABCDEF-os.mp4",
+    f"u/{U1}/vid/{uid(7)}/parts/007-0123456789abcdef-os.wav",
+    f"u/{U1}/vid/{uid(7)}/parts/007-0123456789abcdef-xs.mp4",
+    f"u/{U1}/vid/{uid(7)}/parts/007-0123456789abcdef.mp4",
+    f"u/{U1}/vid/{uid(7)}/parts/x/007-0123456789abcdef-os.mp4",
+    f"u/{U1}/c/{C1}/vid/{uid(7)}/{PART}",  # parts only exist under the characterless prefix
+])
+def test_odd_part_keys_are_unknown(key):
+    assert S.parse_key(key) is None
+
+
+def test_characterless_video_files_alive_and_orphan():
+    repo, st = FakeSweepRepo(), FakeListStorage()
+    alive_vid, dead_vid = uid(1), uid(2)
+    repo.videos = {(alive_vid, None)}
+    alive = [st.add(f"u/{U1}/vid/{alive_vid}/{n}") for n in ("video.mp4", PART)]
+    orphan = [st.add(f"u/{U1}/vid/{dead_vid}/{n}") for n in ("video.mp4", PART)]
+    rep = S.sweep_orphans(repo, st, delete=True, mode="cli", now=NOW, force=True)
+    assert rep.alive == 2 and rep.orphan == 2
+    assert set(st.deleted) == set(orphan) and not set(alive) & set(st.deleted)
+
+
 def test_a_generation_row_never_keeps_a_video_file_alive():
     repo, st = FakeSweepRepo(), FakeListStorage()
     same = uid(5)
@@ -164,3 +198,21 @@ def test_videos_exist_sql():
 
 def test_old_key_constant_unchanged():
     assert OLD < NOW
+
+
+def test_parts_of_a_finished_video_are_swept_but_its_video_stays():
+    """A lost lock or an expiry can end a script row without the job's own part cleanup: parts of a row that is no
+    longer queued/running are leftovers; the finished video.mp4 of the same row stays."""
+    repo, st = FakeSweepRepo(), FakeListStorage()
+    running, finished = uid(1), uid(2)
+    repo.videos = {(running, None), (finished, None)}
+    repo.active_videos = lambda ids: {i for i in ids if i == running}
+    keep = [st.add(f"u/{U1}/vid/{running}/{PART}"), st.add(f"u/{U1}/vid/{finished}/video.mp4")]
+    gone = st.add(f"u/{U1}/vid/{finished}/{PART}")
+    rep = S.sweep_orphans(repo, st, delete=True, mode="cli", now=NOW, force=True)
+    assert rep.alive == 2 and rep.orphan == 1
+    assert st.deleted == [gone] and not set(keep) & set(st.deleted)
+
+
+def test_active_videos_sql_keeps_only_queued_and_running():
+    assert "status IN ('queued','running')" in Q.ACTIVE_VIDEOS_SQL

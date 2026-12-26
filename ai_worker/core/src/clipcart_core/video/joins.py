@@ -8,7 +8,8 @@ ever has more than 2 video inputs, and memory stays flat up to 36 clips:
     body, tail (the last 12, only before a dissolve).
   2 dissolve (one call per dissolve seam): blend(tail of clip k-1, head of clip k) -> one 12-frame piece.
   3 final (one call): the concat demuxer reads [body_1, x_2?, body_2, ...] as ONE input, new timestamps, the
-    voiceover, a bitrate from the real length (so 3 minutes stay under the 50 MiB limit), faststart.
+    voiceover, a bitrate from the real length (so 3 minutes stay under the 50 MiB limit; a script's 12 minutes
+    under its 200 MiB), faststart. Story scripts (kind "script") use the same three steps at 25 fps.
 
 Frame accounting (plan_clips, at 24 fps): every clip drops TRIM frames (6) at a cut/dissolve seam on either side
 (also at the very start and end of the story); across a `continue` seam the next clip drops only its first frame
@@ -297,12 +298,14 @@ def concat_list(pieces: Sequence[Path], frames: Sequence[int] | None = None, fps
     return "\n".join(lines) + "\n"
 
 
-def video_kbps(seconds: float) -> int:
-    """The final video bitrate for a story of this length: 85 % of the 50 MiB limit spread over the length, minus
-    the 128 kb/s audio, capped at 6000 and floored at 800 kb/s. 10 s -> 6000, 60 s -> 5813, 180 s -> 1852."""
+def video_kbps(seconds: float, max_bytes: int = MAX_VIDEO_BYTES) -> int:
+    """The final video bitrate for a video of this length: 85 % of the byte limit (`max_bytes`: a story's 50 MiB by
+    default, a script's 200 MiB) spread over the length, minus the 128 kb/s audio, capped at 6000 and floored at
+    800 kb/s. Story: 10 s -> 6000, 60 s -> 5813, 180 s -> 1852. Script (200 MiB): 720 s -> 1852."""
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError("seconds must be > 0")
-    budget = math.floor(MAX_VIDEO_BYTES * SIZE_HEADROOM * 8 / seconds / 1000) - AUDIO_KBPS
+    _pos_int("max_bytes", max_bytes)
+    budget = math.floor(max_bytes * SIZE_HEADROOM * 8 / seconds / 1000) - AUDIO_KBPS
     return max(MIN_KBPS, min(MAX_KBPS, budget))
 
 
@@ -318,8 +321,9 @@ def final_encoder_args(encoder: str, fps: int, kbps: int) -> list[str]:
 
 
 def final_args(list_file: Path, audio: Path | None, out: Path, frames: int, fps: int, kbps: int, encoder: str,
-               grain: int = 0) -> tuple[list[str], int]:
-    """ffmpeg arguments for the final encode, plus the frame count it writes (capped at MAX_DURATION_S * fps).
+               grain: int = 0, *, max_s: int = MAX_DURATION_S) -> tuple[list[str], int]:
+    """ffmpeg arguments for the final encode, plus the frame count it writes (capped at max_s * fps: a story's
+    MAX_DURATION_S by default, a script's SCRIPT_MAX_S).
 
     One video input (the concat list, read with `-f concat -safe 0`), timestamps rebuilt as N/fps, a constant
     `-r fps`. With `audio` (the voiceover wav): 48 kHz mono AAC 128k, padded with silence when shorter than the
@@ -327,9 +331,10 @@ def final_args(list_file: Path, audio: Path | None, out: Path, frames: int, fps:
     mapped. `grain` is kept only for the planned signature and must be 0 (no film grain, no grade: decision R9)."""
     _pos_int("frames", frames)
     _pos_int("fps", fps)
+    _pos_int("max_s", max_s)
     if grain != 0:
         raise ValueError("film grain is off for stories")
-    n = min(frames, MAX_DURATION_S * fps)
+    n = min(frames, max_s * fps)
     args = ["-f", "concat", "-safe", "0", "-i", str(list_file)]
     if audio is not None:
         args += ["-i", str(audio)]

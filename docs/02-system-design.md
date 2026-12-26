@@ -845,11 +845,11 @@ otherwise a DB that ran this one skips it silently. The next free number is 0009
 **Up to 3 minutes (0012).** `0012_talking_3min` widens three CHECKs (talking prompt 1-2500, talking `duration_s`
 1-180, `audio_duration_ms` 1-180 000); animate rows keep 1-500 and 1-10. Its `when` (1796870000000) sorts after
 0011's. The time limits that follow from 180 s of speech: a talking job's deadline is 1080 s (a video's stays 600 s)
-and the media pool's `MEDIA_JOB_MAX_S` was 1200 s then (it is now set by the long story, below); on `clipcart-real-models` Kokoro's timeout is 300 s and Ditto's
+and the media pool's `MEDIA_JOB_MAX_S` was 1200 s then (it is now set by the story script, section 17); on `clipcart-real-models` Kokoro's timeout is 300 s and Ditto's
 900 s (measured about 3.2x the audio length on a warm L4, so 180 s is about 580 s), with `REMOTE_CAP_S` 450 s and
 1260 s (startup + timeout + slack). Ditto writes a progress note every 15 s while it renders, so the job's heartbeat
 never waits on one long call. Both encoders cap the bitrate (audiopulse 2 Mb/s, Ditto 1.8 Mb/s), so a 180 s clip
-stays under the 50 MiB mp4 limit. The web's default Ditto reserve is $0.45.
+stays under the 50 MiB mp4 limit. The web's default Ditto reserve is $0.46.
 
 ## 16. Long story (up to 36 scenes, about 3 minutes)
 
@@ -863,4 +863,32 @@ Decisions locked for the long story (migration `0020_long_story`, journal `when`
 - **Coherency.** The worker writes `videos.coherency` (camelCase, `v` 1, `score` 0-100 at the end, per-scene status
   ok / weak / fallback); the web shows the score (80+ Good, 60-79 Fair, under 60 Poor) and the weak / fallback counts.
 - **Cost and retries.** One pricing helper (`storyReserveUsdOf`) for the new story's reserve and the in-flight sum;
-  story jobs get 2 attempts. The media pool's job limit is raised for 36 scenes by the worker package (`MEDIA_JOB_MAX_S`).
+  story jobs get 2 attempts. The media pool's job limit (`MEDIA_JOB_MAX_S`) covers 36 scenes; story scripts (section 17)
+  raised it again.
+
+## 17. Story scripts (a pasted story -> one lip-synced video of up to 12 minutes)
+
+Decisions for script videos (migration `0021_script_videos`; `videos.kind = 'script'`, job type `generate_story`):
+- **Shape.** The web parses the story (character names, descriptions, dialogue, action lines, `@ place` lines), casts a
+  voice per character, plans one scene per line (dialogue chunks of at most 280 characters) and one camera setup
+  (keyframe) per shot, at most 36. It stores ids only: `videos.scenes` (line, kind, speaker, text, place, shot, setup,
+  cast) and `videos.settings.script` (aspect, style, places, narrator, cast with a picture each, setups, plannedCut).
+  The row has no `character_id`; its keys live under `u/{user}/vid/{video}/` (`parts/` holds the rendered scenes).
+- **Length.** A scene lasts `max(5, 0.35 + speech + 0.45 + 2 x 0.25)` s; the web estimates the speech at 14 characters
+  a second, the worker measures it. A story longer than 720 s is cut at the scene that would pass it, with no warning
+  (the coherency report says where: `cut {line, lines}`). Largest mp4: 200 MiB.
+- **Worker** (`clipcart_local.script_job`, `clipcart_core.video.script`). Keyframes come from the GPU pool
+  (pack `video:scenes`); voices are spoken between the picture polls (one TTS call per scene, the voice engine fails
+  the job before any clip is paid for). Scenes render 3 at a time at 25 fps as LTX segments of at most 161 frames
+  (a later segment starts on the previous one's last frame), checked against the keyframe's face (new seed on drift,
+  Ken Burns when out of tries, time or engine), then the on-screen speaker's lips are synced (a failure keeps the plain
+  clip). Each finished scene is stored as a part, so a retry resumes from it. The story joins (cut inside a place,
+  dissolve between places, colour matched per place) and one 48 kHz voice track make the final video.
+- **Threads.** Only the main thread touches the DB and the lock (a touch at least every 60 s); a lost lock stops every
+  scene. A full Modal (`modal_limit`) or a call that timed out in the queue waits 15 / 30 / 60 / 120 s and tries again.
+- **Coherency.** `{kind: "script", v, pictures, voices, scenes [{index, ok, fallback, lipsync, segments, face, status,
+  tries}], score, identity, weak, cut}`; identity = each cast member's portrait vs every face in their scenes.
+- **Job limit.** The script deadline is `script_policy.script_deadline_s(n)` (about 5 h at 160 scenes); the media
+  pool's `MEDIA_JOB_MAX_S` is at least `script_policy.max_script_job_s()` (18220 s; Modal timeout 19180 s). The media
+  pool runs 3 containers with 8 GiB; the worst budget overshoot is now about $6.10 (3 media containers x a 5 h
+  script video + 3 parallel worst remote calls).

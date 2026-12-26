@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { decideCapacity, nextUtcMidnight, nextUtcMonth, OK, storyReserveUsdOf, talkingReserveUsd, videoReserveUsd } from "./capacity-rule";
+import {
+  decideCapacity,
+  nextUtcMidnight,
+  nextUtcMonth,
+  OK,
+  scriptReserveUsdOf,
+  storyReserveUsdOf,
+  talkingReserveUsd,
+  videoReserveUsd,
+} from "./capacity-rule";
 
 const NOW = new Date("2026-12-09T15:30:00Z");
 const B = { daily: 1.5, monthly: 10 };
@@ -50,20 +59,40 @@ describe("videoReserveUsd", () => {
   it("defaults to one worst-case LTX clip for ltx_modal and 0.10 otherwise; an explicit value wins", () => {
     expect(videoReserveUsd({})).toBe(0.1);
     expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "kenburns" })).toBe(0.1);
-    expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal" })).toBe(0.3);
+    expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal" })).toBe(0.33);
     expect(videoReserveUsd({ CLIPCART_VIDEO_ENGINE: "ltx_modal", VIDEO_RESERVE_USD: 0 })).toBe(0);
   });
 });
 
 describe("storyReserveUsdOf (long story: one video reserve, then a warm-clip reserve per scene, plus Kokoro)", () => {
-  it("prices a 36-scene ltx_modal story with a voiceover at $1.40, not 36 full clips", () => {
-    expect(storyReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal" }, 36, true)).toBeCloseTo(1.4, 9);
-    expect(storyReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal" }, 2, false)).toBeCloseTo(0.33, 9);
+  it("prices a 36-scene ltx_modal story with a voiceover at $1.43, not 36 full clips", () => {
+    expect(storyReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal" }, 36, true)).toBeCloseTo(1.43, 9);
+    expect(storyReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal" }, 2, false)).toBeCloseTo(0.36, 9);
     expect(storyReserveUsdOf({}, 6, false)).toBeCloseTo(0.1 + 5 * 0.005, 9);
     expect(storyReserveUsdOf({ VIDEO_RESERVE_USD: 0.01 }, 36, true)).toBeCloseTo(0.01 + 35 * 0.005 + 0.05, 9);
     // The owner's lower reserves cap a scene (a whole clip) and the voiceover (a talking video), as on CI.
     expect(storyReserveUsdOf({ VIDEO_RESERVE_USD: 0.001, TALKING_RESERVE_USD: 0.01 }, 36, true)).toBeCloseTo(0.001 + 35 * 0.001 + 0.01, 9);
-    expect(storyReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal", CLIPCART_TALKING_ENGINE: "ditto_modal" }, 2, true)).toBeCloseTo(0.3 + 0.03 + 0.05, 9);
+    expect(storyReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal", CLIPCART_TALKING_ENGINE: "ditto_modal" }, 2, true)).toBeCloseTo(0.33 + 0.03 + 0.05, 9);
+  });
+});
+
+describe("scriptReserveUsdOf (story script: a voiced story's reserve plus a pack image per setup)", () => {
+  it("prices 144 ltx_modal scenes with 36 setups at $5.03", () => {
+    expect(scriptReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal" }, 144, 36)).toBeCloseTo(0.33 + 143 * 0.03 + 0.05 + 36 * 0.01, 9);
+    expect(scriptReserveUsdOf({ CLIPCART_VIDEO_ENGINE: "ltx_modal" }, 144, 36)).toBeCloseTo(5.03, 9);
+  });
+
+  it("is the voiced story reserve plus min(scene, pack image) per setup, never negative setups", () => {
+    const e = { CLIPCART_VIDEO_ENGINE: "ltx_modal" };
+    expect(scriptReserveUsdOf(e, 10, 4)).toBeCloseTo(storyReserveUsdOf(e, 10, true) + 4 * 0.01, 9);
+    expect(scriptReserveUsdOf(e, 1, -3)).toBeCloseTo(storyReserveUsdOf(e, 1, true), 9);
+    // Tiny reserves cap a setup at a scene's reserve.
+    expect(scriptReserveUsdOf({ VIDEO_RESERVE_USD: 0.001, TALKING_RESERVE_USD: 0.01 }, 3, 2)).toBeCloseTo(0.001 + 2 * 0.001 + 0.01 + 2 * 0.001, 9);
+    expect(scriptReserveUsdOf({}, 2, 3)).toBeCloseTo(0.1 + 0.005 + 0.05 + 3 * 0.005, 9);
+  });
+
+  it("a 160-scene, 36-setup script fits CI's $1.00 daily budget with CI's reserves", () => {
+    expect(scriptReserveUsdOf({ VIDEO_RESERVE_USD: 0.01, TALKING_RESERVE_USD: 0.01 }, 160, 36)).toBeLessThan(1);
   });
 });
 
@@ -71,7 +100,7 @@ describe("talkingReserveUsd", () => {
   it("defaults to one worst-case Ditto clip for ditto_modal and 0.10 otherwise; an explicit value wins", () => {
     expect(talkingReserveUsd({})).toBe(0.1);
     expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "audiopulse" })).toBe(0.1);
-    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal" })).toBe(0.45);
+    expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal" })).toBe(0.46);
     expect(talkingReserveUsd({ CLIPCART_TALKING_ENGINE: "ditto_modal", TALKING_RESERVE_USD: 0 })).toBe(0);
   });
 });

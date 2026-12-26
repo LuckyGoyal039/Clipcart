@@ -359,7 +359,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: A job is running for this character (`CHARACTER_BUSY`).
+          description: A job is running for this character, or a story script in progress casts it (`CHARACTER_BUSY`).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -973,7 +973,7 @@ paths:
         steps as `POST /api/v1/videos`: Idempotency-Key replay (one key space with animate: a replay returns the
         original video, whatever its kind), source owned (404) and ready (409 `SOURCE_NOT_READY`), lazy expiry, and
         the caps, which animate and talking videos share (2 queued or running, 10 per UTC day), then the cloud gate
-        with `TALKING_RESERVE_USD` (unset: 0.45 with ditto_modal, else 0.10) of headroom under today's and this month's budgets
+        with `TALKING_RESERVE_USD` (unset: 0.46 with ditto_modal, else 0.10) of headroom under today's and this month's budgets
         (`GLOBAL_DAILY_BUDGET` / `GLOBAL_MONTHLY_BUDGET`) and the owner's pause (503 `SERVICE_PAUSED`). The video
         row has `kind: talking`, the script in `prompt`, motion `auto` and an estimated `durationS` (code points /
         14, 1-180); the worker records the real length when it is done. The Modal media pool is woken after the
@@ -1082,6 +1082,100 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/videos/script:
+    post:
+      tags: [videos]
+      summary: Make a video from a story (queues a generate_story job for a `script` video)
+      description: |
+        New video from a story: the user pastes a story or screenplay; the server parses it again (never trusting a
+        client plan). Line types: a place (`@ a kitchen` or a slugline `INT. KITCHEN - DAY`), a speaker line
+        (`ANNA (a tall woman in red): Hello.`; a name of 1-40 characters and at most 4 words, starting with a capital;
+        the first parenthetical is the character's description, later ones directions; with nothing after the colon the
+        next lines up to a blank line are the dialogue), or an action line (anything else). Emoji are removed; a line
+        with letters outside the Latin range is refused (English voices only). The first 8 speakers are on screen (a
+        picture each); later speakers talk off screen with the narrator's voice (that turns the narrator on). Every
+        dialogue line is a lip-synced single shot of its speaker (long lines split at sentence ends, about 20 s each);
+        every action line is a wide shot of the characters it names, read by the narrator when there is one. At most
+        36 camera setups (one keyframe picture each, made first on the image pool: pack `video:scenes`, hidden from
+        lists and the image cap) and 160 scenes; a story longer than 12 minutes (720 s) is cut at the scene that would
+        pass it, with no warning (`script.cut`). Checks, in order: signed in, kill switches (`GENERATION_DISABLED`,
+        `VIDEO_DISABLED`), body, the story's problems (422 at `story`, message `Line N: ...`), the cast rows name
+        exactly the story's on-screen characters (422 at `cast` / `cast.<i>.key`), every one has a picture (422 at
+        `cast.<i>.image`: "Make or pick a picture for ANNA first."), the frame shape against the live engines (422 at
+        `aspect`), then the same steps as `POST /api/v1/videos`: Idempotency-Key replay, each picture owned (404) and
+        ready (422 at `cast.<i>.image`), lazy expiry, the caps (one video: 2 queued or running, 10 per UTC day) and one
+        story script queued or running per user (429 `USER_QUEUE_LIMIT`), the cloud gate with the script reserve (the
+        story reserve of its scenes, voiced, plus a pack image reserve per setup, never more than a scene's). The video
+        row has `kind: script`, no character (`characterId` null), the story in `prompt`, the narrator's voice (or
+        null), its plan in `scenes` / settings, and `source` = setup 1's keyframe generation; its job gets 3 attempts.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateScriptVideoRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original video (of any kind).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '202':
+          description: Queued. Poll `GET /api/v1/videos/{id}`.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED` or `VIDEO_DISABLED`), or `SERVICE_PAUSED` (paused by the owner / cloud GPU unavailable).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/videos/script/portraits:
+    post:
+      tags: [videos]
+      summary: AI portraits for a story's cast (queues one image per member)
+      description: |
+        One head-and-shoulders picture per cast member from their description and gender ("portrait photo of
+        {description or 'a person'}, {woman|man|person}, head and shoulders, neutral expression, looking at camera,
+        soft plain background, {style}"), plain text-to-image (no character), as a pack named `video:cast`. A re-roll is
+        the same call with one member. Checks: signed in, `GENERATION_DISABLED`, body (1-8 members), Idempotency-Key
+        replay, lazy expiry, the daily image cap (one image per member, 429), the cloud gate with the pack image
+        reserve. The one-active-pack rule does not apply. Poll `GET /api/v1/generations?packId=...`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePortraitsRequest' }
+      responses:
+        '200':
+          description: Same Idempotency-Key seen in the last 24 h; returns the original pack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackCreated' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/LimitReached' }
+        '503':
+          description: Switched off (`GENERATION_DISABLED`) or `SERVICE_PAUSED`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   /api/v1/videos/{videoId}:
     parameters:
       - $ref: '#/components/parameters/VideoId'
@@ -1100,6 +1194,7 @@ paths:
     delete:
       tags: [videos]
       summary: Delete a finished video and its files
+      description: A story script's scene keyframes (pack `video:scenes`) are deleted with it.
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1116,7 +1211,7 @@ paths:
     post:
       tags: [videos]
       summary: Cancel a video that has not started yet
-      description: Only `queued` videos can be cancelled (like images). Running ones finish.
+      description: Only `queued` videos can be cancelled (like images). Running ones finish. Cancelling a story script also cancels its scene keyframes that have not started.
       responses:
         '200':
           description: Cancelled.
@@ -1465,7 +1560,7 @@ components:
         generations. `USER_QUEUE_LIMIT` covers 3 queued or running generations and also 8 queued or
         running images per user (a photoshoot pack's generations are not counted there: a pack has its own
         limit of 1 pack queued or running per user, also `USER_QUEUE_LIMIT`). For videos (separate caps): `USER_QUEUE_LIMIT` is 2 queued or running videos
-        (`Retry-After: 60`) and `USER_DAILY_LIMIT` is 10 videos per UTC day.
+        (`Retry-After: 60`), or 1 story script queued or running, and `USER_DAILY_LIMIT` is 10 videos per UTC day.
       headers:
         Retry-After: { schema: { type: integer }, description: Seconds until the limit resets. }
       content:
@@ -2006,12 +2101,12 @@ components:
       description: '`speaking` (making the voice) belongs to talking videos and a story with a voiceover.'
     VideoKind:
       type: string
-      enum: [animate, talking, story]
-      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4). story: 2-36 scenes joined into one video of up to 3 minutes.'
+      enum: [animate, talking, story, script]
+      description: 'animate: a still image animated from a prompt (V2). talking: a still image speaking a script (V4). story: 2-36 scenes joined into one video of up to 3 minutes. script: a pasted story, one scene per line, voiced and lip-synced per character, up to 12 minutes.'
     VoiceId:
       type: string
-      enum: [en_us_female, en_us_male]
-      description: An engine-neutral voice slot (each voice engine maps it to its own voice).
+      enum: [en_us_female, en_us_male, en_us_female_2, en_us_female_3, en_gb_female, en_gb_female_2, en_us_male_2, en_us_male_3, en_gb_male, en_gb_male_2, en_narrator]
+      description: An engine-neutral voice slot (each voice engine maps it to its own voice). V4's two come first; `en_narrator` is the story script narrator's default.
     VideoMotion:
       type: string
       enum: [auto, zoom_in, zoom_out, pan_left, pan_right]
@@ -2222,12 +2317,133 @@ components:
               black: { type: boolean }
               join: { $ref: '#/components/schemas/StoryJoin' }
               seam: { type: [number, 'null'], description: "Colour step (Lab Delta-E) from the previous clip's last frame; null for scene 1." }
+    CreateScriptVideoRequest:
+      type: object
+      additionalProperties: false
+      required: [story]
+      properties:
+        story: { type: string, minLength: 1, maxLength: 30000, description: 'Code points; at most 2000 lines. Stored (normalised) as the video''s `prompt`.' }
+        cast:
+          type: array
+          maxItems: 8
+          description: One row per on-screen character of the story (its first 8 speakers), any order.
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, gender, voice]
+            properties:
+              key: { type: string, minLength: 1, maxLength: 160, description: 'The character''s name, case-folded with spaces collapsed ("anna").' }
+              description: { type: string, minLength: 0, maxLength: 200, description: 'Who they are ("a tall woman in a red coat"); goes into every picture of them.' }
+              gender: { type: string, enum: [female, male, neutral] }
+              voice: { $ref: '#/components/schemas/VoiceId' }
+              image:
+                anyOf: [{ $ref: '#/components/schemas/ScriptImageRef' }, { type: 'null' }]
+                description: Their picture; null is refused (422 at `cast.<i>.image`).
+        narrator:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [voice]
+          description: Reads the action lines (null = silent action scenes; off-screen speakers still turn it on).
+          properties:
+            voice: { $ref: '#/components/schemas/VoiceId' }
+        aspect: { type: string, enum: [landscape, portrait, square], default: landscape }
+        style: { type: string, minLength: 0, maxLength: 200, description: 'The look added to every picture ("cinematic, 35mm film").' }
+        seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+    ScriptImageRef:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, generationId, imageId]
+          properties:
+            kind: { type: string, enum: [generation_image] }
+            generationId: { type: string, format: uuid }
+            imageId: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [kind, characterId, photoId]
+          properties:
+            kind: { type: string, enum: [character_photo] }
+            characterId: { type: string, format: uuid }
+            photoId: { type: string, format: uuid, description: An accepted photo of that character. }
+    CreatePortraitsRequest:
+      type: object
+      additionalProperties: false
+      required: [cast]
+      properties:
+        cast:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, gender]
+            properties:
+              name: { type: string, minLength: 1, maxLength: 40 }
+              description: { type: string, minLength: 0, maxLength: 200 }
+              gender: { type: string, enum: [female, male, neutral] }
+        style: { type: string, minLength: 0, maxLength: 200 }
+    VideoScript:
+      type: object
+      description: A story script's cast, plan and live counters (`script` videos only).
+      required: [cast, narrator, places, scenes, setups, cut, pictures, voices, scenesDone, lipsync, score, weak]
+      properties:
+        cast:
+          type: array
+          items:
+            type: object
+            required: [name, description, gender, voice, voiceLabel, characterId, thumbnailUrl]
+            properties:
+              name: { type: string }
+              description: { type: string }
+              gender: { type: string, enum: [female, male, neutral] }
+              voice: { $ref: '#/components/schemas/VoiceId' }
+              voiceLabel: { type: string }
+              characterId: { type: [string, 'null'], format: uuid, description: The character the picture is a photo of (null for a generated picture). }
+              thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the picture was deleted }
+        narrator:
+          type: [object, 'null']
+          required: [voice, voiceLabel]
+          properties:
+            voice: { $ref: '#/components/schemas/VoiceId' }
+            voiceLabel: { type: string }
+        places: { type: array, items: { type: string } }
+        scenes: { type: integer, minimum: 0, maximum: 160, description: Planned scenes. }
+        setups: { type: integer, minimum: 0, maximum: 36, description: Camera setups (one keyframe picture each). }
+        cut:
+          type: [object, 'null']
+          description: 'Where a story longer than 12 minutes was cut: the first story line left out, of how many (the worker''s measured cut once known, else the planned one). Shown as "Story cut at line N (12-minute limit)".'
+          required: [line, lines]
+          properties:
+            line: { type: integer, minimum: 1 }
+            lines: { type: integer, minimum: 1 }
+        pictures:
+          type: object
+          description: Keyframe pictures finished / planned.
+          required: [done, total]
+          properties: { done: { type: integer }, total: { type: integer } }
+        voices:
+          type: [object, 'null']
+          description: Spoken scenes voiced / to voice (null until the worker starts).
+          required: [done, total]
+          properties: { done: { type: integer }, total: { type: integer } }
+        scenesDone:
+          type: object
+          required: [done, total]
+          properties: { done: { type: integer }, total: { type: integer } }
+        lipsync:
+          type: object
+          description: 'Finished scenes by lip-sync outcome: synced, plain (no face found / engine failed: the clip as made), none (no speech or no lip-sync engine).'
+          required: [synced, plain, none]
+          properties: { synced: { type: integer }, plain: { type: integer }, none: { type: integer } }
+        score: { type: [integer, 'null'], minimum: 0, maximum: 100, description: null until finished }
+        weak: { type: integer, minimum: 0 }
     Video:
       type: object
       required: [id, characterId, source, kind, prompt, durationS, motion, camera, intensity, endFrame, aspect, seed, status, stage, progress, video, talking, story, error, createdAt]
       properties:
         id: { type: string, format: uuid }
-        characterId: { type: string, format: uuid }
+        characterId: { type: [string, 'null'], format: uuid, description: null for a story script (its cast is in `script.cast`). }
         characterName: { type: string }
         source:
           type: object
@@ -2239,8 +2455,8 @@ components:
             photoId: { type: [string, 'null'], format: uuid }
             thumbnailUrl: { type: [string, 'null'], format: uri, description: null once the source was deleted }
         kind: { $ref: '#/components/schemas/VideoKind' }
-        prompt: { type: string, description: "The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none)." }
-        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up. Story: the planned length (2-180) until done, then the real one rounded up.' }
+        prompt: { type: string, description: "The text the clip was made from: the animate prompt, the talking script, a story's voiceover ('' = none), or a story script's story (lists and the share page show its first 300 code points + '…')." }
+        durationS: { type: integer, description: 'Seconds. Talking: an estimate until the video is done, then the audio length rounded up. Story: the planned length (2-180) until done, then the real one rounded up. Script: the planned length (2-720), then the real one.' }
         motion:
           allOf: [{ $ref: '#/components/schemas/VideoMotion' }]
           description: The legacy column, the nearest V2 motion to `camera` (kept for V2 readers).
@@ -2275,7 +2491,7 @@ components:
             height: { type: [integer, 'null'] }
             fps: { type: [integer, 'null'] }
             durationMs: { type: [integer, 'null'] }
-            sizeBytes: { type: [integer, 'null'], maximum: 52428800 }
+            sizeBytes: { type: [integer, 'null'], maximum: 209715200, description: 'At most 52428800 (50 MiB), 209715200 (200 MiB) for a story script.' }
             contentType: { type: string, enum: [video/mp4] }
         engine: { type: [string, 'null'], example: kenburns@2, description: The animator (talking videos too, e.g. audiopulse@1). }
         talking:
@@ -2313,6 +2529,9 @@ components:
             coherency:
               anyOf: [{ $ref: '#/components/schemas/StoryCoherency' }, { type: 'null' }]
               description: 'null for stories made before the long story. Otherwise the worker writes it as the story starts: the empty report {v: 1, score: null, identity: null, weak: 0, scenes: []} while the first scene renders (also again when a retry starts), then one more scene after every scene, and the score at the end.'
+        script:
+          anyOf: [{ $ref: '#/components/schemas/VideoScript' }, { type: 'null' }]
+          description: Story script videos only (null otherwise).
         timings:
           type: object
           properties:

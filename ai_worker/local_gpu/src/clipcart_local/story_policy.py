@@ -120,6 +120,7 @@ def final_progress(f: float) -> int:
     return joining_progress(PIECES_SHARE + (1.0 - PIECES_SHARE) * _clamp01(f))
 
 
-def duration_s(seconds: float) -> int:
-    """videos.duration_s of a finished story: the real length rounded up, within the CHECK's 2..180."""
-    return max(story.MIN_DURATION_S, min(story.MAX_DURATION_S, math.ceil(float(seconds) - 1e-6)))
+def duration_s(seconds: float, max_s: int = story.MAX_DURATION_S) -> int:
+    """videos.duration_s of a finished video: the real length rounded up, within the CHECK's 2..max_s (a story's
+    180 by default; a script passes SCRIPT_MAX_S, 720)."""
+    return max(story.MIN_DURATION_S, min(int(max_s), math.ceil(float(seconds) - 1e-6)))

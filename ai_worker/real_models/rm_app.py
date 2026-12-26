@@ -3,13 +3,17 @@
 Separate from the cloud worker (ai_worker/worker, app `clipcart-worker`), which this file never imports or
 changes. It uses its own opt-in, CLIPCART_REAL_MODELS=1, and never reads the cloud worker's paid gate.
 
-Classes (each: max 1 container, no min_containers / keep-warm, no schedule, short scaledown, strict timeout):
+Classes (no min_containers / keep-warm, no schedule, short scaledown, strict timeout; max 1 container each,
+except LtxVideo and LipSync: up to PARALLEL_CONTAINERS, because a story video (kind "script") renders up to
+3 scenes at once per job and up to 2 such jobs run side by side):
 - LtxVideo    L4 GPU   LTX-Video 0.9.8 2B distilled, image -> video (and start + end frame)
 - KokoroTts   CPU      Kokoro-82M (kokoro-onnx), text -> 24 kHz wav
 - DittoTalker L4 GPU   Ditto talking head (PyTorch backend), image + wav -> mp4   (see DITTO_* below)
+- LipSync     L4 GPU   LatentSync 1.5, silent clip + speech wav -> the same clip with the speaker's mouth synced
 
 Setup functions (CPU, the only ones that download; each is idempotent and writes READY.json last):
-- fetch_ltx, fetch_kokoro, fetch_ditto -> the Volume `clipcart-rm-weights` (pinned revisions + sha256).
+- fetch_ltx, fetch_kokoro, fetch_ditto, fetch_latentsync -> the Volume `clipcart-rm-weights` (pinned revisions
+  + sha256).
 
 Usage (from the repo root, with the Modal CLI that is already logged in):
     set CLIPCART_REAL_MODELS=1
@@ -60,7 +64,20 @@ KOKORO_FILES = {
     "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
 }
 KOKORO_DIR = f"{MOUNT}/kokoro-v1.0"
-KOKORO_VOICES = {"en_us_female": "af_heart", "en_us_male": "am_michael"}  # V4 slots -> Kokoro voices
+# Catalogue slots (clipcart_core.talking.voices.VOICES, same order) -> Kokoro voices. A "b" voice is British English.
+KOKORO_VOICES = {
+    "en_us_female": "af_heart",
+    "en_us_male": "am_michael",
+    "en_us_female_2": "af_bella",
+    "en_us_female_3": "af_nicole",
+    "en_gb_female": "bf_emma",
+    "en_gb_female_2": "bf_isabella",
+    "en_us_male_2": "am_adam",
+    "en_us_male_3": "am_eric",
+    "en_gb_male": "bm_george",
+    "en_gb_male_2": "bm_lewis",
+    "en_narrator": "bm_fable",
+}
 SCRIPT_MAX = 2500  # == clipcart_core.talking.api.SCRIPT_MAX
 
 DITTO_GIT = "https://github.com/antgroup/ditto-talkinghead"
@@ -87,6 +104,38 @@ DITTO_FPS = 25
 MAX_TALK_FRAMES = 4500  # 180 s of speech (clipcart_core.realtalk.ditto_modal.MAX_TALK_FRAMES)
 MAX_WAV_BYTES = 16 * 2**20
 
+# LatentSync 1.5 (code Apache-2.0, weights openrail++). Code: the last commit before the 1.6 release (2025-06-11),
+# so the stage2.yaml config (256 px, whisper tiny) matches the 1.5 UNet. Weights: the HF repo at its pinned
+# revision; sha256 from the HF LFS pointers. The VAE is sd-vae-ft-mse (MIT), as in LatentSync's inference script.
+# The face models are InsightFace buffalo_l (the same zip and sha256 as clipcart_core.weights; non-commercial
+# research licence, see THIRD_PARTY_NOTICES.md), unpacked where LatentSync's own FaceDetector looks for them.
+LATENTSYNC_GIT = "https://github.com/bytedance/LatentSync"
+LATENTSYNC_COMMIT = "7b380d6adde7aa23cba4a53bb15cd5cfb3c168e7"
+LATENTSYNC_REPO = "ByteDance/LatentSync-1.5"
+LATENTSYNC_REV = "32a20d29aead0498e3e885e90dbbe8027da1b61b"
+LATENTSYNC_FILES = {
+    "latentsync_unet.pt": "6440b49a8ccceff56cdc001f5f17605216337f5bbd66fa360139768926e23f51",
+    "whisper/tiny.pt": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9",
+}
+SD_VAE_REPO = "stabilityai/sd-vae-ft-mse"
+SD_VAE_REV = "31f26fdeee1355a5c34592e401dd41e45d25a493"
+SD_VAE_FILES = {
+    "config.json": "56c2b275de670c41e7cc5e260205758045f40e25df472ce3354193d3a52f879a",
+    "diffusion_pytorch_model.safetensors": "a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815",
+}
+BUFFALO_L_URL = "https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip"
+BUFFALO_L_SHA256 = "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f"
+LATENTSYNC_DIR = f"{MOUNT}/latentsync-1.5"
+LATENTSYNC_CODE = "/opt/latentsync"
+LIPSYNC_FPS = 25
+LIPSYNC_STEPS = 20
+LIPSYNC_GUIDANCE = 1.5  # LatentSync's range 1.0-3.0: higher syncs harder but may jitter
+LIPSYNC_MATCH_MIN = 0.3  # cosine to the speaker's embedding to count as the speaker
+LIPSYNC_MIN_FACE_PX = 80  # LatentSync's own detector skips faces under 80 px tall
+LIPSYNC_PAD = 1.8  # the crop around the speaker's tracked face, as a multiple of its union box
+MAX_SYNC_FRAMES = 1500  # 60 s at 25 fps; a script scene is at most about 30 s
+MAX_CLIP_BYTES = 50 * 2**20  # == clipcart_core.video.api.MAX_VIDEO_BYTES
+
 # ---------------------------------------------------------------------------------------------- limits
 LTX_GPU = "L4"
 LTX_TIMEOUT_S = 420
@@ -100,6 +149,14 @@ DITTO_TIMEOUT_S = 900
 KOKORO_TIMEOUT_S = 300
 MUX_TIMEOUT_S = 300  # ffmpeg over up to 4500 frames
 MAX_IMAGE_BYTES = 8 * 2**20
+# LTX at 161 frames (6.4 s at 25 fps, the story-video segment) is about 1.4x the 121-frame clip measured at 18 s
+# warm on an L4: well inside LTX_SOFT_S, so the LTX timeouts stay. LatentSync: a 30 s scene is 47 chunks of 16
+# frames x 20 steps; 600 s leaves headroom for a cold load and the face pass.
+LIPSYNC_TIMEOUT_S = 600
+LIPSYNC_SOFT_S = LIPSYNC_TIMEOUT_S - 45
+# LtxVideo and LipSync: 3 scenes at once per story video x 2 story videos (worker MEDIA_MAX_CONTAINERS 3, the 3rd
+# job gets modal_limit and backs off). Containers start only when called and scale down after SCALEDOWN_S.
+PARALLEL_CONTAINERS = 6
 OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
 
 app = modal.App(APP_NAME)
@@ -143,6 +200,30 @@ ditto_image = (
         " && rm -rf .git example",
         "sed -i 's/, \"-march=native\"//' /opt/ditto/core/utils/blend/blend.pyxbld",
         "cd /opt/ditto && python -c 'import core.utils.blend; from stream_pipeline_offline import StreamSDK'",
+    )
+)
+
+# LatentSync's tested stack (its requirements.txt at LATENTSYNC_COMMIT) minus training, Gradio and data-prep
+# packages, on Python 3.11. insightface builds from source (Cython), so it goes in after numpy without build
+# isolation. The import line at the end fails the image build if anything the inference path needs is missing.
+lipsync_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "git", "build-essential", "libgl1", "libglib2.0-0")
+    .uv_pip_install(
+        "torch==2.5.1", "torchvision==0.20.1", "diffusers==0.32.2", "transformers==4.48.0", "accelerate==0.26.1",
+        "huggingface-hub==0.30.2", "einops==0.7.0", "omegaconf==2.3.0", "opencv-python-headless==4.9.0.80",
+        "decord==0.6.0", "librosa==0.10.1", "python_speech_features==0.6", "ffmpeg-python==0.2.0",
+        "imageio==2.31.1", "imageio-ffmpeg==0.5.1", "numpy==1.26.4", "kornia==0.8.0", "onnxruntime-gpu==1.21.0",
+        "DeepCache==0.1.1", "soundfile==0.13.0", "matplotlib==3.9.2", "tqdm==4.67.1", "cython==3.0.11",
+        "setuptools==75.1.0", "scikit-image==0.24.0", "pillow==11.0.0",
+    )
+    .pip_install("insightface==0.7.3", extra_options="--no-build-isolation")
+    .run_commands(
+        f"git clone --quiet {LATENTSYNC_GIT} {LATENTSYNC_CODE} && cd {LATENTSYNC_CODE}"
+        f" && git checkout --quiet {LATENTSYNC_COMMIT} && rm -rf .git assets checkpoints",
+        f"cd {LATENTSYNC_CODE} && python -c 'from latentsync.pipelines.lipsync_pipeline import LipsyncPipeline;"
+        " from latentsync.whisper.audio2feature import Audio2Feature; from latentsync.models.unet import"
+        " UNet3DConditionModel; from DeepCache import DeepCacheSDHelper; from insightface.app import FaceAnalysis'",
     )
 )
 
@@ -275,7 +356,8 @@ def fetch_ltx(force: bool = False) -> dict:
 
 # ---------------------------------------------------------------------------------------------- LTX runtime
 @app.cls(image=ltx_image, gpu=LTX_GPU, cpu=4, memory=32768, timeout=LTX_TIMEOUT_S, startup_timeout=STARTUP_TIMEOUT_S,
-         scaledown_window=SCALEDOWN_S, max_containers=1, retries=0, volumes={MOUNT: weights}, env=OFFLINE_ENV)
+         scaledown_window=SCALEDOWN_S, max_containers=PARALLEL_CONTAINERS, retries=0, volumes={MOUNT: weights},
+         env=OFFLINE_ENV)
 class LtxVideo:
     @modal.enter()
     def load(self) -> None:
@@ -455,7 +537,8 @@ class KokoroTts:
         speed = min(2.0, max(0.5, float(rate)))
         _note(progress_token, "speaking", 0.0)
         try:
-            samples, sr = self.tts.create(text, voice=native, speed=speed, lang="en-us")
+            lang = "en-gb" if native.startswith("b") else "en-us"
+            samples, sr = self.tts.create(text, voice=native, speed=speed, lang=lang)
         except Exception as exc:  # noqa: BLE001
             return _fail("INTERNAL", f"tts_failed:{type(exc).__name__}", timings=timings)
         pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0) * 32767.0).astype("<i2")
@@ -630,3 +713,338 @@ class DittoTalker:
         except Exception as exc:  # noqa: BLE001
             self.sdk = None
             self.load_error = f"reload_failed:{type(exc).__name__}"
+
+
+# ---------------------------------------------------------------------------------------------- LatentSync
+@app.function(image=ltx_image, cpu=2, memory=4096, timeout=1800, max_containers=1, retries=0,
+              volumes={MOUNT: weights})
+def fetch_latentsync(force: bool = False) -> dict:
+    """LatentSync 1.5 UNet + whisper tiny, the sd-vae-ft-mse VAE and InsightFace buffalo_l, each sha256-checked,
+    into LATENTSYNC_DIR (buffalo_l unpacked to auxiliary/models/buffalo_l, where LatentSync's detector looks)."""
+    import json
+    import shutil
+    import urllib.request
+    import zipfile
+
+    from huggingface_hub import hf_hub_download
+
+    out = Path(LATENTSYNC_DIR)
+    if (out / "READY.json").is_file() and not force:
+        return {"status": "already_ready"}
+    t0 = time.time()
+    got: dict[str, int] = {}
+    for repo, rev, files, sub in ((LATENTSYNC_REPO, LATENTSYNC_REV, LATENTSYNC_FILES, ""),
+                                  (SD_VAE_REPO, SD_VAE_REV, SD_VAE_FILES, "sd-vae-ft-mse/")):
+        for rel, sha in files.items():
+            src = Path(hf_hub_download(repo, rel, revision=rev, cache_dir="/tmp/hf"))
+            digest = _sha256(src)
+            if digest != sha:
+                return {"status": "sha_mismatch", "file": rel, "got": digest}
+            dest = out / (sub + rel)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            got[sub + rel] = dest.stat().st_size
+    zpath = Path("/tmp/buffalo_l.zip")
+    with urllib.request.urlopen(BUFFALO_L_URL, timeout=300) as r, open(zpath, "wb") as f:
+        while chunk := r.read(4 * 2**20):
+            f.write(chunk)
+    digest = _sha256(zpath)
+    if digest != BUFFALO_L_SHA256:
+        return {"status": "sha_mismatch", "file": "buffalo_l.zip", "got": digest}
+    face_dir = out / "auxiliary" / "models" / "buffalo_l"
+    face_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zpath) as zf:
+        for info in zf.infolist():
+            name = Path(info.filename).name
+            if info.is_dir() or not name.endswith(".onnx"):
+                continue
+            with zf.open(info) as src_f, open(face_dir / name, "wb") as dst_f:
+                shutil.copyfileobj(src_f, dst_f)
+            got[f"auxiliary/models/buffalo_l/{name}"] = (face_dir / name).stat().st_size
+    (out / "READY.json").write_text(json.dumps({
+        "weights": {"repo": LATENTSYNC_REPO, "revision": LATENTSYNC_REV},
+        "vae": {"repo": SD_VAE_REPO, "revision": SD_VAE_REV},
+        "faces": {"url": BUFFALO_L_URL, "sha256": BUFFALO_L_SHA256},
+        "code": {"git": LATENTSYNC_GIT, "commit": LATENTSYNC_COMMIT},
+        "files": got, "total_s": round(time.time() - t0, 1)}, indent=1))
+    weights.commit()
+    return {"status": "ready", "bytes": sum(got.values())}
+
+
+class _SoftDeadline(Exception):
+    """Raised from LatentSync's step callback when the soft deadline passed."""
+
+
+def _probe_size(path: Path) -> tuple[int, int]:
+    import json
+    import subprocess
+
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "json", str(path)], capture_output=True, timeout=60, check=False)
+    s = json.loads(r.stdout or b"{}").get("streams") or [{}]
+    return int(s[0].get("width") or 0), int(s[0].get("height") or 0)
+
+
+def _decode_frames(path: Path, w: int, h: int, limit: int) -> Any:
+    """Every frame of an mp4 as uint8 (N, h, w, 3) RGB, at most `limit` + 1 frames (so too long is visible)."""
+    import subprocess
+
+    import numpy as np
+
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path),
+                        "-frames:v", str(limit + 1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-"],
+                       capture_output=True, timeout=300, check=False)
+    if r.returncode != 0:
+        raise ValueError("decode_failed")
+    n = len(r.stdout) // (w * h * 3)
+    return np.frombuffer(r.stdout[: n * w * h * 3], dtype=np.uint8).reshape(n, h, w, 3)
+
+
+def _feather(cw: int, ch: int) -> Any:
+    """(ch, cw, 1) float32 alpha: 1 inside, a linear ramp to 0 over the outer 8% of the box (min 4 px)."""
+    import numpy as np
+
+    f = max(4, int(0.08 * min(cw, ch)))
+    rx = np.clip(np.minimum(np.arange(cw), np.arange(cw)[::-1]) / f, 0.0, 1.0)
+    ry = np.clip(np.minimum(np.arange(ch), np.arange(ch)[::-1]) / f, 0.0, 1.0)
+    return (ry[:, None] * rx[None, :]).astype(np.float32)[..., None]
+
+
+@app.cls(image=lipsync_image, gpu=LTX_GPU, cpu=4, memory=16384, timeout=LIPSYNC_TIMEOUT_S,
+         startup_timeout=STARTUP_TIMEOUT_S, scaledown_window=SCALEDOWN_S, max_containers=PARALLEL_CONTAINERS,
+         retries=0, volumes={MOUNT: weights}, env=OFFLINE_ENV)
+class LipSync:
+    @modal.enter()
+    def load(self) -> None:
+        """Never raises: a failure is kept and returned by every call."""
+        t0 = time.perf_counter()
+        self.pipe: Any = None
+        self.faces: Any = None
+        self.load_error: str | None = None
+        self.cold = True
+        try:
+            if not (Path(LATENTSYNC_DIR) / "READY.json").is_file():
+                self.load_error = "weights_missing"
+                return
+            import sys
+
+            if LATENTSYNC_CODE not in sys.path:
+                sys.path.insert(0, LATENTSYNC_CODE)
+            os.chdir(LATENTSYNC_CODE)  # LatentSync reads configs/, checkpoints/auxiliary and its mask by relative path
+            ck = Path(LATENTSYNC_CODE) / "checkpoints"
+            if not ck.exists():
+                ck.symlink_to(LATENTSYNC_DIR)
+            import torch
+
+            try:  # onnxruntime-gpu 1.21 finds the CUDA / cuDNN libraries that torch's wheels bring
+                import onnxruntime
+
+                onnxruntime.preload_dlls()
+            except Exception:  # noqa: BLE001 - CPU face detection still works
+                pass
+            from DeepCache import DeepCacheSDHelper
+            from diffusers import AutoencoderKL, DDIMScheduler
+            from insightface.app import FaceAnalysis
+            from latentsync.models.unet import UNet3DConditionModel
+            from latentsync.pipelines.lipsync_pipeline import LipsyncPipeline
+            from latentsync.whisper.audio2feature import Audio2Feature
+            from omegaconf import OmegaConf
+
+            config = OmegaConf.load("configs/unet/stage2.yaml")
+            self.config = config
+            dtype = torch.float16
+            audio_encoder = Audio2Feature(model_path=f"{LATENTSYNC_DIR}/whisper/tiny.pt", device="cuda",
+                                          num_frames=config.data.num_frames,
+                                          audio_feat_length=config.data.audio_feat_length)
+            vae = AutoencoderKL.from_pretrained(f"{LATENTSYNC_DIR}/sd-vae-ft-mse", torch_dtype=dtype)
+            vae.config.scaling_factor = 0.18215
+            vae.config.shift_factor = 0
+            unet, _ = UNet3DConditionModel.from_pretrained(OmegaConf.to_container(config.model),
+                                                           f"{LATENTSYNC_DIR}/latentsync_unet.pt", device="cpu")
+            pipe = LipsyncPipeline(vae=vae, audio_encoder=audio_encoder, unet=unet.to(dtype=dtype),
+                                   scheduler=DDIMScheduler.from_pretrained("configs")).to("cuda")
+            pipe.set_progress_bar_config(disable=True)
+            helper = DeepCacheSDHelper(pipe=pipe)
+            helper.set_params(cache_interval=3, cache_branch_id=0)
+            helper.enable()
+            self.pipe = pipe
+            faces = FaceAnalysis(name="buffalo_l", root=f"{LATENTSYNC_DIR}/auxiliary",
+                                 allowed_modules=["detection", "recognition"],
+                                 providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+            faces.prepare(ctx_id=0, det_size=(640, 640))
+            self.faces = faces
+        except Exception as exc:  # noqa: BLE001
+            self.load_error = f"load_failed:{type(exc).__name__}"
+        finally:
+            self.load_ms = int((time.perf_counter() - t0) * 1000)
+
+    def _track(self, frames: Any, speaker: Any) -> tuple[list[list[float]], float | None]:
+        """The speaker's face box on every 2nd frame: with an embedding, the best-matching face per frame when the
+        median match reaches LIPSYNC_MATCH_MIN; otherwise (or without one) the largest face. Returns the boxes
+        and the median cosine of the chosen faces to the embedding (None without one)."""
+        import numpy as np
+
+        picks: list[tuple[Any, Any]] = []  # per sampled frame: (largest face, (best-matching face, its cosine))
+        best_cos: list[float] = []
+        for i in range(0, len(frames), 2):
+            found = self.faces.get(np.ascontiguousarray(frames[i][..., ::-1]))  # InsightFace wants BGR
+            if not found:
+                continue
+            largest = max(found, key=lambda f: float((f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])))
+            best, cos = None, None
+            if speaker is not None:
+                scored = [(float(np.dot(f.normed_embedding, speaker)), f) for f in found]
+                cos, best = max(scored, key=lambda t: t[0])
+                best_cos.append(cos)
+            picks.append((largest, (best, cos)))
+        if not picks:
+            return [], None
+        use_match = speaker is not None and float(np.median(best_cos)) >= LIPSYNC_MATCH_MIN
+        boxes, cosines = [], []
+        for largest, (best, cos) in picks:
+            face = best if use_match else largest
+            boxes.append([float(v) for v in face.bbox[:4]])
+            if speaker is not None:
+                cosines.append(cos if use_match else float(np.dot(largest.normed_embedding, speaker)))
+        return boxes, (round(float(np.median(cosines)), 4) if cosines else None)
+
+    @modal.method()
+    def sync(self, video_mp4: bytes, wav: bytes, speaker_emb: list[float] | None = None, fps: int = LIPSYNC_FPS,
+             seed: int = 0, progress_token: str | None = None) -> dict:
+        import subprocess
+        import tempfile
+
+        t0 = time.perf_counter()
+        cold, self.cold = self.cold, False
+        timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
+        if self.load_error is not None or self.pipe is None:
+            return _fail("ENGINE_UNAVAILABLE", self.load_error or "not_loaded", timings=timings)
+        import numpy as np
+        import torch
+
+        try:
+            if int(fps) != LIPSYNC_FPS:
+                return _fail("VALIDATION_FAILED", "bad_fps")
+            if not isinstance(video_mp4, (bytes, bytearray)) or not 64 <= len(video_mp4) <= MAX_CLIP_BYTES:
+                return _fail("VALIDATION_FAILED", "bad_video")
+            if not isinstance(wav, (bytes, bytearray)) or not 44 < len(wav) <= MAX_WAV_BYTES:
+                return _fail("VALIDATION_FAILED", "bad_wav")
+            speaker = None
+            if speaker_emb is not None:
+                speaker = np.asarray([float(x) for x in speaker_emb], dtype=np.float32)
+                norm = float(np.linalg.norm(speaker))
+                if speaker.shape != (512,) or not np.isfinite(norm) or norm == 0.0:
+                    return _fail("VALIDATION_FAILED", "bad_embedding")
+                speaker = speaker / norm
+        except Exception:  # noqa: BLE001
+            return _fail("VALIDATION_FAILED", "bad_input")
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            src, speech, crop_mp4, sync_wav, synced = (tdp / "src.mp4", tdp / "speech.wav", tdp / "crop.mp4",
+                                                       tdp / "sync.wav", tdp / "synced.mp4")
+            src.write_bytes(bytes(video_mp4))
+            speech.write_bytes(bytes(wav))
+            _note(progress_token, "rendering", 0.02)
+            try:
+                w, h = _probe_size(src)
+                if not (64 <= w <= 2048 and 64 <= h <= 2048):
+                    return _fail("VALIDATION_FAILED", "bad_size", timings=timings)
+                frames = _decode_frames(src, w, h, MAX_SYNC_FRAMES)
+            except Exception:  # noqa: BLE001
+                return _fail("VALIDATION_FAILED", "bad_video", timings=timings)
+            n = int(frames.shape[0])
+            if not 2 <= n <= MAX_SYNC_FRAMES:
+                return _fail("VALIDATION_FAILED", "bad_frames", timings=timings)
+            # 1. the speaker's face, tracked on every 2nd frame
+            t_face = time.perf_counter()
+            try:
+                boxes, match = self._track(frames, speaker)
+            except Exception as exc:  # noqa: BLE001
+                return _fail("INTERNAL", f"face_failed:{type(exc).__name__}", timings=timings)
+            timings["face_ms"] = int((time.perf_counter() - t_face) * 1000)
+            if not boxes:
+                return _fail("NO_FACE", "no_face", timings=timings)
+            b = np.asarray(boxes)
+            if float(np.median(b[:, 3] - b[:, 1])) < LIPSYNC_MIN_FACE_PX:
+                return _fail("NO_FACE", "face_too_small", timings=timings)
+            # 2. one fixed crop for the whole clip: the union of the tracked boxes, padded, even-sized
+            ux1, uy1, ux2, uy2 = float(b[:, 0].min()), float(b[:, 1].min()), float(b[:, 2].max()), float(b[:, 3].max())
+            cx, cy = (ux1 + ux2) / 2, (uy1 + uy2) / 2
+            half_w, half_h = (ux2 - ux1) * LIPSYNC_PAD / 2, (uy2 - uy1) * LIPSYNC_PAD / 2
+            x1, y1 = max(0, int(cx - half_w)), max(0, int(cy - half_h))
+            x2, y2 = min(w, int(cx + half_w)), min(h, int(cy + half_h))
+            x2 -= (x2 - x1) % 2
+            y2 -= (y2 - y1) % 2
+            cw, ch = x2 - x1, y2 - y1
+            if cw < LIPSYNC_MIN_FACE_PX or ch < LIPSYNC_MIN_FACE_PX:
+                return _fail("NO_FACE", "face_too_small", timings=timings)
+            crop = np.ascontiguousarray(frames[:, y1:y2, x1:x2])
+            dur = f"{n / LIPSYNC_FPS:.3f}"
+            try:
+                encode_mp4(crop, LIPSYNC_FPS, crop_mp4, crf=16)
+                # the speech padded / cut to exactly the clip's length, so LatentSync makes n frames
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(speech),
+                                    "-af", f"apad=whole_dur={dur}", "-t", dur, "-ar", "16000", "-ac", "1",
+                                    str(sync_wav)], capture_output=True, timeout=120, check=False)
+                if r.returncode != 0 or not sync_wav.is_file():
+                    return _fail("VALIDATION_FAILED", "bad_wav", timings=timings)
+            except Exception as exc:  # noqa: BLE001
+                return _fail("INTERNAL", f"prepare_failed:{type(exc).__name__}", timings=timings)
+            _note(progress_token, "rendering", 0.1)
+            # 3. LatentSync on the crop only
+            steps_total = max(1, -(-n // int(self.config.data.num_frames))) * LIPSYNC_STEPS
+            deadline = time.monotonic() + LIPSYNC_SOFT_S - (time.perf_counter() - t0)
+            seen = {"steps": 0}
+
+            def on_step(_i: int, _t: Any, _latents: Any) -> None:
+                seen["steps"] += 1
+                _note(progress_token, "rendering", 0.1 + 0.8 * min(1.0, seen["steps"] / steps_total))
+                if time.monotonic() > deadline:
+                    raise _SoftDeadline()
+
+            try:
+                t_inf = time.perf_counter()
+                torch.manual_seed(int(seed))
+                np.random.seed(int(seed) % (2**32))
+                self.pipe(video_path=str(crop_mp4), audio_path=str(sync_wav), video_out_path=str(synced),
+                          num_frames=self.config.data.num_frames, num_inference_steps=LIPSYNC_STEPS,
+                          guidance_scale=LIPSYNC_GUIDANCE, weight_dtype=torch.float16,
+                          width=self.config.data.resolution, height=self.config.data.resolution,
+                          mask_image_path=self.config.data.mask_image_path,
+                          generator=torch.Generator(device="cuda").manual_seed(int(seed)), callback=on_step)
+                timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
+                timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
+            except _SoftDeadline:
+                return _fail("TIMEOUT", "remote_soft_deadline", timings=timings)
+            except torch.cuda.OutOfMemoryError:
+                torch.cuda.empty_cache()
+                return _fail("GPU_OUT_OF_MEMORY", "cuda_oom", timings=timings)
+            except RuntimeError as exc:
+                if "Face not detected" in str(exc):  # LatentSync lost the face on some frame of the crop
+                    return _fail("NO_FACE", "face_lost", timings=timings)
+                return _fail("INTERNAL", f"sync_failed:{type(exc).__name__}", timings=timings)
+            except Exception as exc:  # noqa: BLE001
+                return _fail("INTERNAL", f"sync_failed:{type(exc).__name__}", timings=timings)
+            _note(progress_token, "rendering", 0.92)
+            # 4. paste the synced crop back with a soft edge; exactly n frames, no audio
+            try:
+                t_enc = time.perf_counter()
+                out = _decode_frames(synced, cw, ch, n) if synced.is_file() else crop[:0]
+                if out.shape[0] < n:  # LatentSync stops at the speech's last chunk: keep the plain tail
+                    out = np.concatenate([out, crop[out.shape[0]:]], axis=0)
+                out = out[:n].astype(np.float32)
+                alpha = _feather(cw, ch)
+                merged = frames.copy()
+                merged[:, y1:y2, x1:x2] = (alpha * out + (1.0 - alpha) * crop.astype(np.float32) + 0.5).astype(np.uint8)
+                result_path = tdp / "out.mp4"
+                encode_mp4(merged, LIPSYNC_FPS, result_path, crf=18)
+                mp4 = result_path.read_bytes()
+                timings["encode_ms"] = int((time.perf_counter() - t_enc) * 1000)
+            except Exception as exc:  # noqa: BLE001
+                return _fail("INTERNAL", f"encode_failed:{type(exc).__name__}", timings=timings)
+        if len(mp4) > MAX_CLIP_BYTES:
+            return _fail("VALIDATION_FAILED", "video_too_large", timings=timings)
+        timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
+        _note(progress_token, "rendering", 1.0)
+        return {"ok": True, "mp4": mp4, "frames": n, "width": w, "height": h, "fps": LIPSYNC_FPS, "gpu": LTX_GPU,
+                "face": {"found": True, "match": match, "box": [x1, y1, x2, y2]}, "timings": timings}

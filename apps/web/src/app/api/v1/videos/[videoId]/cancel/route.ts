@@ -1,12 +1,17 @@
 import { and, eq, sql } from "drizzle-orm";
-import { jobs, VIDEO_JOB_TYPES_SQL, videos } from "@/db/schema";
+import { generations, jobs, VIDEO_JOB_TYPES_SQL, videos } from "@/db/schema";
+import { SCRIPT_KEYFRAME_PACK } from "@/lib/script-schemas";
 import { db } from "@/server/db";
 import { ApiError, authed, json, uuidParam } from "@/server/http";
 import { log } from "@/server/log";
 import { deletePrefix, keys } from "@/server/storage";
 import { getOwnedVideo, serializeVideos } from "@/server/videos";
 
-/** Cancel a video that has not started. Only possible while its job is still waiting (same as images). */
+/**
+ * Cancel a video that has not started. Only possible while its job is still waiting (same as images). A story script's
+ * scene keyframes that have not started are canceled with it (a running one finishes; the worker never reads it).
+ * A running script cannot be cancelled (v1).
+ */
 export const POST = authed(async ({ user, params, requestId }) => {
   const v = await getOwnedVideo(user.id, uuidParam(params.videoId, "Video"));
   const notCancellable = () =>
@@ -29,6 +34,25 @@ export const POST = authed(async ({ user, params, requestId }) => {
       .set({ status: "canceled", errorCode: null, completedAt: new Date() })
       .where(and(eq(videos.id, v.id), eq(videos.status, "queued")))
       .returning();
+    if (row && v.kind === "script") {
+      const frames = sql`select id::text from generations
+                          where user_id = ${user.id} and pack_id = ${v.id} and pack_name = ${SCRIPT_KEYFRAME_PACK} and status = 'queued'`;
+      await tx.execute(sql`
+        update jobs set status = 'failed', last_error = 'video canceled', finished_at = now(), updated_at = now()
+         where status = 'waiting' and type = 'generate' and payload->>'generationId' in (${frames})`);
+      await tx
+        .update(generations)
+        .set({ status: "canceled", errorCode: null, completedAt: new Date() })
+        .where(
+          and(
+            eq(generations.userId, user.id),
+            eq(generations.packId, v.id),
+            eq(generations.packName, SCRIPT_KEYFRAME_PACK),
+            eq(generations.status, "queued"),
+            sql`not exists (select 1 from jobs j where j.payload->>'generationId' = ${generations.id}::text and j.status = 'running')`,
+          ),
+        );
+    }
     return row ?? null;
   });
   if (!updated) throw notCancellable();

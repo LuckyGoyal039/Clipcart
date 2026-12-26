@@ -1,6 +1,7 @@
 /** App-level cost guards (design §8). The kill switch and the global daily budget come from env. */
 import { and, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { faceCompares, generations, jobs, videos } from "@/db/schema";
+import { SCRIPT_CAST_PACK, SCRIPT_KEYFRAME_PACK } from "@/lib/script-schemas";
 import type { db } from "@/server/db";
 
 export const MAX_ACTIVE_GENERATIONS = 3; // queued + running per user (outside photoshoot packs)
@@ -29,18 +30,29 @@ export async function activeLoad(exec: Exec, userId: string): Promise<{ generati
   return { generations: row?.generations ?? 0, images: row?.images ?? 0 };
 }
 
-/** Photoshoot packs of a user with at least one generation still queued or running. */
+/**
+ * Photoshoot packs of a user with at least one generation still queued or running. A story script's keyframes
+ * (SCRIPT_KEYFRAME_PACK) and cast portraits (SCRIPT_CAST_PACK) are packs too, but never take this slot.
+ */
 export async function activePacks(exec: Exec, userId: string): Promise<number> {
   const [row] = await exec
     .select({ n: sql<number>`count(distinct ${generations.packId})::int` })
     .from(generations)
-    .where(and(eq(generations.userId, userId), inArray(generations.status, ["queued", "running"]), isNotNull(generations.packId)));
+    .where(
+      and(
+        eq(generations.userId, userId),
+        inArray(generations.status, ["queued", "running"]),
+        isNotNull(generations.packId),
+        sql`coalesce(${generations.packName}, '') not in (${SCRIPT_KEYFRAME_PACK}, ${SCRIPT_CAST_PACK})`,
+      ),
+    );
   return row?.n ?? 0;
 }
 
 /**
  * Images requested today (UTC) by a user: queued, running and succeeded generations (a partial one
- * counts fully). The day start is computed in the DB and does not depend on the session TimeZone.
+ * counts fully). The day start is computed in the DB and does not depend on the session TimeZone. A story script's
+ * scene keyframes (SCRIPT_KEYFRAME_PACK) do not count (the video counts once, against the video cap).
  */
 export async function imagesUsedToday(exec: Exec, userId: string): Promise<number> {
   const [row] = await exec
@@ -51,10 +63,14 @@ export async function imagesUsedToday(exec: Exec, userId: string): Promise<numbe
         eq(generations.userId, userId),
         inArray(generations.status, ["queued", "running", "succeeded"]),
         gte(generations.createdAt, sql`date_trunc('day', now() at time zone 'utc') at time zone 'utc'`),
+        notKeyframe,
       ),
     );
   return row?.n ?? 0;
 }
+
+/** SQL condition: the generation is not a story script's scene keyframe (lists, galleries, pickers and caps leave them out). */
+export const notKeyframe = sql`${generations.packName} IS DISTINCT FROM ${SCRIPT_KEYFRAME_PACK}`;
 
 /** Seconds until the next 00:00 UTC (at least 1), for Retry-After. */
 export function secondsUntilUtcMidnight(now: Date = new Date()): number {
@@ -66,6 +82,18 @@ export function secondsUntilUtcMidnight(now: Date = new Date()): number {
 export const MAX_ACTIVE_VIDEOS = 2; // queued + running per user
 /** Videos per UTC day per user: today's queued, running and succeeded videos (failed and canceled do not count). */
 export const DAILY_VIDEO_LIMIT_PER_USER = 10;
+
+/** Story script videos queued or running at once, per user (each holds a media container for up to an hour). */
+export const MAX_ACTIVE_SCRIPTS = 1;
+
+/** Queued + running story script videos of a user. */
+export async function activeScripts(exec: Exec, userId: string): Promise<number> {
+  const [row] = await exec
+    .select({ n: sql<number>`count(*)::int` })
+    .from(videos)
+    .where(and(eq(videos.userId, userId), eq(videos.kind, "script"), inArray(videos.status, ["queued", "running"])));
+  return row?.n ?? 0;
+}
 
 /** Queued + running videos of a user. */
 export async function activeVideos(exec: Exec, userId: string): Promise<number> {

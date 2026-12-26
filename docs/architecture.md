@@ -204,6 +204,24 @@ flowchart TD
 }
 ```
 
+**Story scripts (a pasted story, up to 12 minutes).** `kind = 'script'` reuses the `generate_story` job. The user
+pastes a story with characters, dialogue and action lines; the web casts a voice and a picture per character and plans
+one scene per line and one keyframe per camera setup (at most 36). The worker speaks every line, renders the scenes
+three at a time (LTX segments of at most 161 frames at 25 fps, Ken Burns when the AI fails), moves the speaker's lips
+to their line, stores each scene under `parts/` so a retry resumes, and joins them with one voice track. A story longer
+than 12 minutes is cut at the last scene that fits.
+
+```mermaid
+flowchart TD
+  T["POST /api/v1/videos/script<br/>scenes + cast + setups (ids only)"] --> K["Keyframes from the GPU pool<br/>(pack video:scenes)"]
+  T --> A["Voices, one TTS call per line<br/>(between the picture polls)"]
+  K --> X["Real cut: measured speech, at most 720 s"]
+  A --> X
+  X --> R["3 scenes at a time: LTX segments -> face check<br/>-> lip-sync of the speaker -> part stored"]
+  R --> J["Joins (cut / dissolve per place) + one 48 kHz voice track"]
+  J --> U["Upload, videos.coherency (kind script), parts deleted"]
+```
+
 ---
 
 ## 5. The real-model path
@@ -259,7 +277,7 @@ sequenceDiagram
 | Reserves | A video needs $0.10 of headroom (`VIDEO_RESERVE_USD`). A LoRA training reserves its worst case (quick $0.508, standard $0.827) before it is queued |
 | Kill switch | `ops pause --env …`: waiting jobs fail with `SERVICE_PAUSED`, the API answers 503 |
 | Pools | At most 1 container each, no keep-warm, 60 s (GPU) or 30 s (CPU) scale-down, strict timeouts |
-| Real-model classes | No retries, timeouts of 420 s (LTX), 900 s (Ditto) and 300 s (Kokoro); the caller cancels on a deadline, a stop or Ctrl-C |
+| Real-model classes | No retries, timeouts of 420 s (LTX), 900 s (Ditto), 300 s (Kokoro) and 600 s (LipSync); LtxVideo and LipSync run up to 6 containers (the others 1); the caller cancels on a deadline, a stop or Ctrl-C |
 | Environments | A container refuses a Secret whose `CLIPCART_ENV` does not match its environment, so dev can never use production credentials |
 | Paid commands | Deploys and weight fetches need `CLIPCART_ALLOW_PAID=1` in the shell and `--confirm`; production also needs `--i-mean-prod` |
 | Web app | Kill switches `GENERATION_ENABLED`, `VIDEO_ENABLED` (and `TALKING_ENABLED`, `LORA_ENABLED` from the open PRs); 50 images and 10 videos per user per UTC day; 5 characters per user; input caps |

@@ -103,6 +103,33 @@ describe("migrations journal", () => {
     for (const m of body.matchAll(/DROP CONSTRAINT IF EXISTS "([a-z_]+)"/g)) expect(body).toContain(`ADD CONSTRAINT "${m[1]}"`);
   });
 
+  it("keeps the story-script migration's reserved slot (0021): two DROP NOT NULLs and wider CHECKs, every old branch kept", () => {
+    const sv = journal.entries.find((e) => e.tag === "0021_script_videos");
+    expect(sv).toEqual(expect.objectContaining({ idx: 21, when: 1796960000000 }));
+    expect(sv!.when).toBeGreaterThan(journal.entries.find((e) => e.tag === "0020_long_story")!.when);
+    const body = fs.readFileSync(path.join(dir, "0021_script_videos.sql"), "utf8");
+    expect(body).toContain('ALTER TABLE "videos" ALTER COLUMN "character_id" DROP NOT NULL;');
+    expect(body).toContain('ALTER TABLE "videos" ALTER COLUMN "source_storage_key" DROP NOT NULL;');
+    expect(body).toContain(`("videos"."kind" = 'script' AND char_length("videos"."prompt") BETWEEN 1 AND 30000)`);
+    expect(body).toContain(`("videos"."kind" = 'script' AND "videos"."duration_s" BETWEEN 2 AND 720)`);
+    expect(body).toContain(`("videos"."kind" = 'script' AND "videos"."audio_duration_ms" BETWEEN 1 AND 720000)`);
+    expect(body).toContain(`("videos"."kind" = 'script' AND "videos"."size_bytes" BETWEEN 1 AND 209715200)`);
+    expect(body).toContain(`"videos"."kind" IN ('animate','talking','story','script')`);
+    expect(body).toContain(`"videos"."kind" = 'script' OR ("videos"."character_id" IS NOT NULL AND "videos"."source_storage_key" IS NOT NULL)`);
+    // 0020's animate / talking / story branches unchanged.
+    expect(body).toContain(`("videos"."kind" = 'story' AND char_length("videos"."prompt") BETWEEN 0 AND 2500)`);
+    expect(body).toContain(`("videos"."kind" = 'story' AND "videos"."duration_s" BETWEEN 2 AND 180)`);
+    expect(body).toContain(`("videos"."kind" <> 'script' AND "videos"."size_bytes" BETWEEN 1 AND 52428800)`);
+    expect(body).not.toMatch(/SET NOT NULL|DROP COLUMN|DROP TABLE/);
+    for (const m of body.matchAll(/DROP CONSTRAINT IF EXISTS "([a-z_]+)"/g)) expect(body).toContain(`ADD CONSTRAINT "${m[1]}"`);
+    // The snapshot says the same: both columns nullable, the new CHECK present.
+    const snap = JSON.parse(fs.readFileSync(path.join(dir, "meta", "0021_snapshot.json"), "utf8"));
+    const v = snap.tables["public.videos"];
+    expect(v.columns.character_id.notNull).toBe(false);
+    expect(v.columns.source_storage_key.notNull).toBe(false);
+    expect(v.checkConstraints.videos_character_required_check).toBeDefined();
+  });
+
   it("has a .sql file and a snapshot for every tag", () => {
     for (const e of journal.entries) {
       expect(fs.existsSync(path.join(dir, `${e.tag}.sql`)), e.tag).toBe(true);

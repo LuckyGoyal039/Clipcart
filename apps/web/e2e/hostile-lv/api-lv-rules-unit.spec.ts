@@ -192,10 +192,10 @@ test("keyframe prompts always fit a generation prompt (1000 code points), even a
 });
 
 // ------------------------------------------------------------------ the story reserve (one helper, new + in flight)
-test("story reserve: $1.40 for 36 LTX scenes with a voice, rising with n, never above the old per-scene price", () => {
+test("story reserve: $1.43 for 36 LTX scenes with a voice, rising with n, never above the old per-scene price", () => {
   const ltx = { CLIPCART_VIDEO_ENGINE: "ltx_modal", CLIPCART_TALKING_ENGINE: "ditto_modal" };
-  expect(storyReserveUsdOf(ltx, 36, true)).toBeCloseTo(0.3 + 35 * 0.03 + STORY_VOICE_RESERVE_USD, 9);
-  expect(storyReserveUsdOf(ltx, 36, true)).toBeCloseTo(1.4, 9);
+  expect(storyReserveUsdOf(ltx, 36, true)).toBeCloseTo(0.33 + 35 * 0.03 + STORY_VOICE_RESERVE_USD, 9);
+  expect(storyReserveUsdOf(ltx, 36, true)).toBeCloseTo(1.43, 9);
   let prev = 0;
   for (let n = 2; n <= 36; n++) {
     for (const voiced of [false, true]) {
@@ -210,7 +210,7 @@ test("story reserve: $1.40 for 36 LTX scenes with a voice, rising with n, never 
     prev = r;
   }
   // Rows with a broken scene list read 0 scenes in the in-flight SQL: still one clip reserve, never negative.
-  expect(storyReserveUsdOf(ltx, 0, false)).toBeCloseTo(0.3, 9);
+  expect(storyReserveUsdOf(ltx, 0, false)).toBeCloseTo(0.33, 9);
 });
 
 // ------------------------------------------------------------------ the stored draft (localStorage, hostile values)

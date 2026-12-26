@@ -4,8 +4,9 @@
 - every scene's real-model clip and the voiceover each become their own remote row, charged with the attempt
   (the story's cost is the sum of its clips plus the voice); back-to-back clips share one warm container, so the
   scaledown tail is charged once per warm stretch, not once per clip;
-- the media pool's job budget covers the longest story (MEDIA_JOB_MAX_S, the Modal timeout and the stale rule);
-- the media pool runs up to two containers and mounts the weights Volume for the story's face check.
+- the media pool's job budget covers the longest story and the longest story video (MEDIA_JOB_MAX_S, the Modal
+  timeout and the stale rule);
+- the media pool runs up to three containers and mounts the weights Volume for the story's face check.
 """
 
 from __future__ import annotations
@@ -46,9 +47,14 @@ def test_the_media_job_budget_covers_the_longest_story():
 
     from clipcart_core.video import story
 
+    from clipcart_local import script_policy
+
     assert c.MEDIA_JOB_MAX_S >= story_policy.max_story_job_s()
     assert story_policy.max_story_job_s() == story_policy.story_deadline_s(story.MAX_SCENES, True) + 120
-    assert c.MEDIA_JOB_MAX_S == story_policy.story_deadline_s(36, True) + 120 == 6630  # 36 scenes is the web's max
+    assert c.STORY_JOB_MAX_S == story_policy.story_deadline_s(36, True) + 120 == 6630  # 36 scenes is the web's max
+    # a story video (kind "script"): 160 scenes / 12 minutes, SCENE_PARALLEL at a time
+    assert c.SCRIPT_JOB_MAX_S == script_policy.max_script_job_s()
+    assert c.MEDIA_JOB_MAX_S == max(c.STORY_JOB_MAX_S, c.SCRIPT_JOB_MAX_S) == c.SCRIPT_JOB_MAX_S
     # one video or talking job (the claim reserve)
     assert c.MEDIA_JOB_MAX_S >= c.MEDIA_CLIP_JOB_S >= max(DEFAULT_VIDEO_DEADLINE_S, DEFAULT_TALKING_DEADLINE_S) + 120
     assert c.MEDIA_TIMEOUT_S == c.MEDIA_DRAIN_STOP_S + c.MEDIA_JOB_MAX_S + 60
@@ -62,8 +68,9 @@ def test_the_media_job_budget_covers_the_longest_story():
     assert story_policy.join_budget_s(36) < c.STALE_AFTER_S
 
 
-def test_the_media_pool_runs_two_containers_and_reads_the_face_models():
-    assert c.MEDIA_MAX_CONTAINERS == c.MEDIA_POOL.max_containers == 2
+def test_the_media_pool_runs_three_containers_and_reads_the_face_models():
+    assert c.MEDIA_MAX_CONTAINERS == c.MEDIA_POOL.max_containers == 3
+    assert c.MEDIA_MEMORY_MIB == c.MEDIA_POOL.memory_mib == 8192
     assert c.GPU_POOL.max_containers == c.ANALYZE_POOL.max_containers == c.RUN_WORKER_MAX_CONTAINERS == 1
 
 
