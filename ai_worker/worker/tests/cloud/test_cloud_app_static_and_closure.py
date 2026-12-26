@@ -122,9 +122,9 @@ def test_function_kwargs_come_from_the_constants():
     fns = _functions()
     rg, ra, wk, sw, hk = (_app_function_kwargs(fns[n]) for n in ("run_gpu", "run_analyze", "wake", "sweep", "housekeep"))
     rm = _app_function_kwargs(fns["run_media"])
-    # the media pool: two containers (a long story never blocks every other video), the weights Volume read only for
-    # the story's face check (CLIPCART_MODELS_DIR), never a GPU
-    assert rm["max_containers"] == "c.MEDIA_MAX_CONTAINERS" and c.MEDIA_MAX_CONTAINERS == 2
+    # the media pool: three containers (two story videos at full width + one for everything else), the weights
+    # Volume read only for the story's face check (CLIPCART_MODELS_DIR), never a GPU
+    assert rm["max_containers"] == "c.MEDIA_MAX_CONTAINERS" and c.MEDIA_MAX_CONTAINERS == 3
     assert rm["volumes"] == "{c.WEIGHTS_MOUNT: weights}" and "gpu" not in rm
     assert "CLIPCART_MODELS_DIR" in rm["env"] and "c.WEIGHTS_MOUNT" in rm["env"] and "CLIPCART_REAL_MODELS" in rm["env"]
     assert rm["timeout"] == "c.MEDIA_TIMEOUT_S" and rm["cpu"] == "c.MEDIA_CPU" and rm["memory"] == "c.MEDIA_MEMORY_MIB"

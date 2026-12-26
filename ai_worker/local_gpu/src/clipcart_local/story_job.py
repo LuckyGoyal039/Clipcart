@@ -214,6 +214,10 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
         repo.finish_skipped(job, f"video_{video['status']}")
         jlog.info("job_skipped", videoStatus=video["status"])
         return JobResult("skipped")
+    if video.get("kind") == "script":  # a story script (videos.kind "script") reuses the generate_story job type
+        from clipcart_local import script_job
+
+        return script_job.process_script(rt, job, repo, video, jlog)
     if video.get("kind") != "story":  # an animate or talking row on a story job: never render it as a story
         return fail(rt, repo, job, vid, policy.video_payload_failure(), jlog)
     engine = rt.video_engine
@@ -540,8 +544,9 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
 
         out = tmp / "story.mp4"
         try:
-            total, results = _join(repo, job, vid, progress, jlog, tools, encoder, clips, results, scenes,
-                                   width, height, fps, audio.path if audio else None, out, tmp / "join", ctx_for)
+            total, results = _join(repo, job, vid, progress, jlog, tools, encoder, clips, results,
+                                   [s.seq for s in scenes], width, height, fps, audio.path if audio else None, out,
+                                   tmp / "join", ctx_for)
         except vapi.VideoStopped:
             raise LostLock(job["id"]) from None
         except LostLock:
@@ -619,38 +624,47 @@ def process_story(rt: Runtime, job: dict[str, Any]) -> JobResult:
     return JobResult("succeeded")
 
 
-def _problems(out: Path, width: int, height: int, fps: int, frames_n: int, voiced: bool) -> list[str] | None:
-    """Why the joined story is not a valid output (empty = valid; None = it could not even be probed)."""
+def _problems(out: Path, width: int, height: int, fps: int, frames_n: int, voiced: bool,
+              max_bytes: int = vapi.MAX_VIDEO_BYTES) -> list[str] | None:
+    """Why the joined story is not a valid output (empty = valid; None = it could not even be probed). `max_bytes`:
+    the kind's size limit (a story's 50 MiB; a script passes SCRIPT_MAX_VIDEO_BYTES)."""
     try:
         info = ffmpeg.probe(out)
         faststart = ffmpeg.moov_before_mdat(out)
         ainfo = av.probe_audio(out) if voiced else None
     except (vapi.VideoError, OSError):
         return None
-    problems = ffmpeg.output_problems(info, width, height, fps, frames_n / fps, faststart, vapi.MAX_VIDEO_BYTES)
+    problems = ffmpeg.output_problems(info, width, height, fps, frames_n / fps, faststart, max_bytes)
     if voiced:
         problems += av.audio_problems(ainfo, frames_n / fps)
     return problems
 
 
 def _join(repo: Any, job: dict[str, Any], vid: Any, progress: ProgressWriter, jlog: Any,
-          tools: ffmpeg.Tools, encoder: str, clips: list[_Clip], results: list[Any], scenes: list[Any],
+          tools: ffmpeg.Tools, encoder: str, clips: list[_Clip], results: list[Any], seqs: list[int],
           width: int, height: int, fps: int, audio: Path | None, out: Path, jdir: Path,
-          ctx_for: Any) -> tuple[int, list[Any]]:
-    """Phase 2: colour gains, trims and pieces per clip, one xfade per dissolve, the final encode (re-run once at a
-    lower bitrate when only the 50 MiB rule fails). Returns the final frame count and the scene results with the
-    joins as made and the seams measured. Touches the lock after every piece and before the final encode."""
+          ctx_for: Any, *, bar: Any = story_policy, max_s: int = story.MAX_DURATION_S,
+          max_bytes: int = vapi.MAX_VIDEO_BYTES, plans: list[Any] | None = None) -> tuple[int, list[Any]]:
+    """Phase 2: colour gains (toward the first clip of each `seqs` value), trims and pieces per clip, one blend per
+    dissolve, the final encode (re-run once at a lower bitrate when only the size rule fails). Returns the final
+    frame count and the scene results with the joins as made and the seams measured. Touches the lock after every
+    piece and before the final encode.
+
+    Shared with story scripts (clipcart_local.script_job): `bar` is the progress/budget module (story_policy or
+    script_policy: pieces_progress, final_progress, join_budget_s), `max_s` / `max_bytes` the kind's length and
+    size limits, `plans` the clip plans when the caller already made them (the script lays its audio on them)."""
     n = len(clips)
 
     def piece_ctx(name: str) -> vapi.RunContext:
         return ctx_for(lambda _s, _f: None, jdir / name, PIECE_CAP_S)
 
     made = [r.join for r in results]
-    plans = joins.plan_clips([c.frames for c in clips], made, fps)
+    if plans is None:
+        plans = joins.plan_clips([c.frames for c in clips], made, fps)
     # plan_clips turns a dissolve next to a too-short body into a cut: ClipPlan.join is the seam as really made.
     final_joins = [p.join for p in plans]
     gains = coherency.plan_gains([coherency.color_stats(list(c.samples.values())) for c in clips],
-                                 [s.seq for s in scenes], final_joins)
+                                 list(seqs), final_joins)
     seams: list[float | None] = [None]
     for i in range(1, n):  # the last frame kept of clip i-1 against the first frame kept of clip i, both corrected
         last = coherency.apply_gains(_nearest(clips[i - 1].samples, plans[i - 1].last_kept), gains[i - 1])
@@ -665,7 +679,7 @@ def _join(repo: Any, job: dict[str, Any], vid: Any, progress: ProgressWriter, jl
         args = joins.normalise_args(clip.path, plan, width, height, fps, gains[i], outs[i], encoder)
         ffmpeg.run_ffmpeg(args, plan.kept, piece_ctx(f"c{i}"), tools=tools, cap_s=PIECE_CAP_S)
         repo.touch(job, vid)  # after every piece: phase 2 can take minutes
-        video_job._safe_progress(progress, "rendering", jlog, story_policy.pieces_progress(i + 1, n))
+        video_job._safe_progress(progress, "rendering", jlog, bar.pieces_progress(i + 1, n))
     dissolves: dict[int, Path] = {}
     for i, plan in enumerate(plans):
         if plan.head_d:
@@ -679,16 +693,15 @@ def _join(repo: Any, job: dict[str, Any], vid: Any, progress: ProgressWriter, jl
     # bytes: never CRLF on Windows; the frame counts become duration lines (no frame lost at a join)
     list_file.write_bytes(joins.concat_list(order, joins.concat_frames(plans), fps).encode("ascii"))
     total = int(joins.total_frames(plans))
-    kbps = int(joins.video_kbps(total / fps))
+    kbps = int(joins.video_kbps(total / fps, max_bytes))
     for attempt in range(2):
         repo.touch(job, vid)  # before the final encode (the longest single step of phase 2)
-        ctx = ctx_for(lambda _s, f: video_job._safe_progress(progress, "rendering", jlog,
-                                                             story_policy.final_progress(f)),
-                      jdir / f"final-{attempt}", story_policy.join_budget_s(n))
-        args, total = joins.final_args(list_file, audio, out, total, fps, kbps, encoder)
-        ffmpeg.run_ffmpeg(args, total, ctx, tools=tools, cap_s=story_policy.join_budget_s(n))
+        ctx = ctx_for(lambda _s, f: video_job._safe_progress(progress, "rendering", jlog, bar.final_progress(f)),
+                      jdir / f"final-{attempt}", bar.join_budget_s(n))
+        args, total = joins.final_args(list_file, audio, out, total, fps, kbps, encoder, max_s=max_s)
+        ffmpeg.run_ffmpeg(args, total, ctx, tools=tools, cap_s=bar.join_budget_s(n))
         if attempt == 0:
-            problems = _problems(out, width, height, fps, total, audio is not None)
+            problems = _problems(out, width, height, fps, total, audio is not None, max_bytes)
             if problems and all(p.startswith("bytes=") for p in problems) and out.stat().st_size > 0:
                 jlog.warning("story_too_big", bytes=out.stat().st_size, kbps=kbps)
                 kbps = max(1, int(kbps * SIZE_RETRY_FACTOR))

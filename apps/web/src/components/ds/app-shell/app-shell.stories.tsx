@@ -48,8 +48,8 @@ export const Desktop: Story = {
     // /generations/42 lights up Gallery (nav config matcher).
     await expect(within(nav).getByRole("link", { name: "Gallery" })).toHaveAttribute("aria-current", "page");
     await expect(within(nav).getByRole("link", { name: "Characters" })).not.toHaveAttribute("aria-current");
-    // Home, Create, Characters, Gallery; no How it works, Account or Leaderboard.
-    await expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Create", "Characters", "Gallery"]);
+    // Home, Create, Characters, Videos, Gallery; no How it works, Account or Leaderboard.
+    await expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Create", "Characters", "Videos", "Gallery"]);
     await expect(c.getByTestId("user-name")).toHaveTextContent("Ana Lopez");
     // Skip link is the first Tab stop and targets <main>.
     await userEvent.tab();

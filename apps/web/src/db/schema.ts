@@ -9,6 +9,8 @@
  * face_compares (the Face match game) is created by migration 0016_face_compare and written by the worker too.
  */
 import { sql } from "drizzle-orm";
+// Type-only (erased): the stored shapes of a story script's scenes and coherency report.
+import type { ScriptCoherency, ScriptScene } from "../lib/script-schemas";
 import {
   bigint,
   boolean,
@@ -214,6 +216,8 @@ export type GenerationSettingsJson = {
   height: number;
   identityStrength: number;
   loraStrength: number;
+  /** A story script's keyframe: the generated image whose face InstantID copies (no character; lib/script-schemas.ts). */
+  referenceImageId?: string;
 };
 
 export const generations = pgTable(
@@ -380,8 +384,12 @@ export const MAX_VIDEO_BYTES = 52_428_800;
  * its script in `prompt` (1-2500 code points since 0012; an animate prompt stays 1-500), stores motion 'auto', and
  * adds voice, audio_duration_ms and tts_engine (`engine` keeps the animator, e.g. audiopulse@1). Voice ids are checked for
  * format only; the catalogue (src/lib/voices.ts) is enforced by the API and the worker.
+ *
+ * Story scripts (0021): a `script` row is made from a pasted story (lib/script-schemas.ts). It has no single character
+ * (character_id and source_storage_key are null; its cast lives in settings.script), its prompt is the story (1-30000
+ * code points), it runs 2-720 s, its mp4 may be up to 200 MiB and its voice is the narrator's (or null).
  */
-export const VIDEO_KINDS = ["animate", "talking", "story"] as const;
+export const VIDEO_KINDS = ["animate", "talking", "story", "script"] as const;
 /** Longest talking clip (seconds); clipcart_core.talking.api.MAX_AUDIO_MS / 1000. */
 export const MAX_TALKING_S = 180;
 /**
@@ -430,9 +438,8 @@ export const videos = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    characterId: uuid("character_id")
-      .notNull()
-      .references(() => characters.id, { onDelete: "cascade" }),
+    // Null only on a `script` row (0021; videos_character_required_check).
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
     sourceKind: text("source_kind", { enum: VIDEO_SOURCE_KINDS }).notNull(),
     sourceGenerationId: uuid("source_generation_id").references(() => generations.id, {
       onDelete: "set null",
@@ -440,7 +447,8 @@ export const videos = pgTable(
     sourceImageId: uuid("source_image_id").references(() => generationImages.id, { onDelete: "set null" }),
     sourcePhotoId: uuid("source_photo_id").references(() => characterPhotos.id, { onDelete: "set null" }),
     // A copy of the source key: the worker needs no join, and a null FK above tells it the source was deleted.
-    sourceStorageKey: text("source_storage_key").notNull(),
+    // Null only on a `script` row (its source is its first keyframe generation, made after the row).
+    sourceStorageKey: text("source_storage_key"),
     prompt: text("prompt").notNull(),
     durationS: smallint("duration_s").notNull(),
     motion: text("motion", { enum: VIDEO_MOTIONS }).notNull(),
@@ -474,9 +482,9 @@ export const videos = pgTable(
     voice: text("voice"),
     audioDurationMs: integer("audio_duration_ms"),
     ttsEngine: text("tts_engine"),
-    scenes: jsonb("scenes").$type<StorySceneJson[]>(),
-    // Long story (0020): the worker's coherency report, story rows only.
-    coherency: jsonb("coherency").$type<StoryCoherencyJson>(),
+    scenes: jsonb("scenes").$type<StorySceneJson[] | ScriptScene[]>(),
+    // Long story (0020): the worker's coherency report, story and script rows only.
+    coherency: jsonb("coherency").$type<StoryCoherencyJson | ScriptCoherency>(),
     // Public share link (0014), as on generations.
     shareToken: text("share_token"),
     sharedAt: tz("shared_at"),
@@ -495,22 +503,29 @@ export const videos = pgTable(
       sql`(${t.sourceKind} = 'generation_image' AND ${t.sourcePhotoId} IS NULL) OR (${t.sourceKind} = 'character_photo' AND ${t.sourceImageId} IS NULL AND ${t.sourceGenerationId} IS NULL)`,
     ),
     check(
+      "videos_character_required_check",
+      sql`${t.kind} = 'script' OR (${t.characterId} IS NOT NULL AND ${t.sourceStorageKey} IS NOT NULL)`,
+    ),
+    check(
       "videos_prompt_check",
-      sql`(${t.kind} = 'animate' AND char_length(${t.prompt}) BETWEEN 1 AND 500) OR (${t.kind} = 'talking' AND char_length(${t.prompt}) BETWEEN 1 AND 2500) OR (${t.kind} = 'story' AND char_length(${t.prompt}) BETWEEN 0 AND 2500)`,
+      sql`(${t.kind} = 'animate' AND char_length(${t.prompt}) BETWEEN 1 AND 500) OR (${t.kind} = 'talking' AND char_length(${t.prompt}) BETWEEN 1 AND 2500) OR (${t.kind} = 'story' AND char_length(${t.prompt}) BETWEEN 0 AND 2500) OR (${t.kind} = 'script' AND char_length(${t.prompt}) BETWEEN 1 AND 30000)`,
     ),
     check(
       "videos_duration_s_check",
-      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 180) OR (${t.kind} = 'story' AND ${t.durationS} BETWEEN 2 AND 180)`,
+      sql`(${t.kind} = 'animate' AND ${t.durationS} BETWEEN 1 AND 10) OR (${t.kind} = 'talking' AND ${t.durationS} BETWEEN 1 AND 180) OR (${t.kind} = 'story' AND ${t.durationS} BETWEEN 2 AND 180) OR (${t.kind} = 'script' AND ${t.durationS} BETWEEN 2 AND 720)`,
     ),
-    check("videos_kind_check", sql`${t.kind} IN ('animate','talking','story')`),
+    check("videos_kind_check", sql`${t.kind} IN ('animate','talking','story','script')`),
     check("videos_voice_check", sql`${t.voice} IS NULL OR ${t.voice} ~ '^[a-z][a-z0-9_]{0,39}$'`),
-    check("videos_audio_duration_ms_check", sql`${t.audioDurationMs} IS NULL OR ${t.audioDurationMs} BETWEEN 1 AND 180000`),
+    check(
+      "videos_audio_duration_ms_check",
+      sql`${t.audioDurationMs} IS NULL OR (${t.kind} <> 'script' AND ${t.audioDurationMs} BETWEEN 1 AND 180000) OR (${t.kind} = 'script' AND ${t.audioDurationMs} BETWEEN 1 AND 720000)`,
+    ),
     check(
       "videos_kind_fields_check",
-      sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL) OR (${t.kind} = 'story' AND ${t.scenes} IS NOT NULL AND (${t.voice} IS NOT NULL OR char_length(${t.prompt}) = 0))`,
+      sql`(${t.kind} = 'animate' AND ${t.voice} IS NULL AND ${t.audioDurationMs} IS NULL AND ${t.ttsEngine} IS NULL) OR (${t.kind} = 'talking' AND ${t.voice} IS NOT NULL) OR (${t.kind} = 'story' AND ${t.scenes} IS NOT NULL AND (${t.voice} IS NOT NULL OR char_length(${t.prompt}) = 0)) OR (${t.kind} = 'script' AND ${t.scenes} IS NOT NULL)`,
     ),
-    check("videos_scenes_check", sql`${t.scenes} IS NULL OR (${t.kind} = 'story' AND jsonb_typeof(${t.scenes}) = 'array')`),
-    check("videos_coherency_check", sql`${t.coherency} IS NULL OR (${t.kind} = 'story' AND jsonb_typeof(${t.coherency}) = 'object')`),
+    check("videos_scenes_check", sql`${t.scenes} IS NULL OR (${t.kind} IN ('story','script') AND jsonb_typeof(${t.scenes}) = 'array')`),
+    check("videos_coherency_check", sql`${t.coherency} IS NULL OR (${t.kind} IN ('story','script') AND jsonb_typeof(${t.coherency}) = 'object')`),
     check("videos_motion_check", sql`${t.motion} IN ('auto','zoom_in','zoom_out','pan_left','pan_right')`),
     check("videos_aspect_check", sql`${t.aspect} IN ('source','landscape','portrait','square')`),
     check(
@@ -518,7 +533,10 @@ export const videos = pgTable(
       sql`${t.status} IN ('queued','running','succeeded','failed','canceled')`,
     ),
     check("videos_progress_check", sql`${t.progress} BETWEEN 0 AND 100`),
-    check("videos_size_bytes_check", sql`${t.sizeBytes} IS NULL OR ${t.sizeBytes} BETWEEN 1 AND 52428800`),
+    check(
+      "videos_size_bytes_check",
+      sql`${t.sizeBytes} IS NULL OR (${t.kind} <> 'script' AND ${t.sizeBytes} BETWEEN 1 AND 52428800) OR (${t.kind} = 'script' AND ${t.sizeBytes} BETWEEN 1 AND 209715200)`,
+    ),
     check(
       "videos_succeeded_has_files_check",
       sql`${t.status} <> 'succeeded' OR (${t.storageKey} IS NOT NULL AND ${t.posterKey} IS NOT NULL AND ${t.thumbKey} IS NOT NULL)`,

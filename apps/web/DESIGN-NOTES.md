@@ -148,3 +148,31 @@ link from 640px. `PUBLIC_NAV` drives the landing header link (`public-nav-leader
 leaderboard's own public header; the landing hero has `landing-leaderboard-link`.
 
 The ds `AppShell` stories `WithSlots` and `WithSlotsMobile` show both slots filled.
+
+## New video from a story (Dec 2026)
+
+"Videos" is a sidebar item now (`nav-videos`, Clapperboard; it also owns `/videos/*` and the storyboard `/story`, which
+the Gallery item no longer claims). The list keeps its look; "New video" (`videos-new`) is the page's primary action.
+
+`/videos/new` is one page in two steps (the old `?generationId/imageId/characterId/photoId` links still go to Create >
+Video). Kept simple on purpose: one form, one estimate line, no extra settings.
+
+- **Write** (`components/video/script-writer.tsx`): "Add your story" (a monospace Textarea with a sample placeholder and a
+  collapsible "Format tips"), the live line `about 4 min 20 s · 52 scenes · 3 characters` (`script-estimate`, never
+  above 12 min and never a warning: a longer story is cut), problems listed by line number, "Add images (optional)" (ds
+  Dropzone + UploadGrid, up to 8, kept in memory only) with the face-use ConsentCheckbox once an image is added, the
+  Narrator Switch (locked on when nobody speaks), Shape (SegmentedControl) and an optional Style. A small link offers
+  the storyboard (`/story`) to pick every shot by hand.
+- **Cast** (`components/video/script-cast.tsx`): one Card per on-screen character: the picture (ImageFrame) with a
+  source SegmentedControl (AI portrait with Make / Re-roll, My image, My character), the description (shapes the
+  portrait), a gender chip (Woman / Man / Neutral) and a native voice Select (that gender's voices first). An uploaded
+  image becomes the character "<Name> (story)" through the normal character and photo APIs, one at a time, and only in a
+  free character slot; a refused photo or a full slot switches the row to an AI portrait and says why in a warn Alert.
+  A Narrator row picks its voice. "Generate video" is on once every picture is ready.
+- **Video page**: the story scrolls in its own focusable box; `ScriptProgress` (`script-progress.tsx`) shows Pictures /
+  Voices / Scenes counters while it is made (voices and pictures are one "Preparing" step), a chip per character with its
+  picture and voice, the coherency score once finished, and "Story cut at line N (12-minute limit)" when it was cut. No
+  character link and no Source button (the video has no single character or source image). Tiles say "Story" and
+  "Story video" and cut the story to one line.
+- The draft (story, choices, portraits, the Generate idempotency key) lives in localStorage per user
+  (`hooks/use-script-draft.ts`), cleared after Generate and on sign-out.

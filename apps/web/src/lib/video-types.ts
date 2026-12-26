@@ -7,10 +7,11 @@ export type VideoStatus = GenerationStatus;
 /** Every stage, in order. `speaking` (V4) belongs to talking videos (and a story's voiceover); stagesFor(kind) gives one kind's list. */
 export const VIDEO_STAGES = ["queued", "preparing", "speaking", "loading_model", "rendering", "uploading", "done"] as const;
 export type VideoStage = (typeof VIDEO_STAGES)[number];
-export type VideoKind = "animate" | "talking" | "story";
+export type VideoKind = "animate" | "talking" | "story" | "script";
 /**
  * The stages one kind of video goes through (animate never speaks, so its stepper is V2's). A story's stepper is
- * animate's too: its optional voiceover is made during "Preparing" (the `speaking` stage shows as that step).
+ * animate's too: its optional voiceover is made during "Preparing" (the `speaking` stage shows as that step). A story
+ * script makes its voices and scene pictures in that one "Preparing" step too (its counters are in `script`).
  */
 export const stagesFor = (kind: VideoKind): readonly VideoStage[] =>
   kind === "talking" ? VIDEO_STAGES : VIDEO_STAGES.filter((s) => s !== "speaking");
@@ -31,7 +32,8 @@ export type VideoFile = {
 
 export type Video = {
   id: string;
-  characterId: string;
+  /** null for a story script (its cast is in `script.cast`). */
+  characterId: string | null;
   characterName?: string;
   source: {
     kind: VideoSourceKind;
@@ -43,10 +45,14 @@ export type Video = {
   };
   /**
    * animate (V2: a still image animated from a prompt), talking (V4: a still image speaking a script) or story
-   * (2-36 scenes joined into one video of up to 3 minutes, with an optional voiceover; `source` is scene 1).
+   * (2-36 scenes joined into one video of up to 3 minutes, with an optional voiceover; `source` is scene 1) or script
+   * (a pasted story: one scene per line, voiced per character, up to 12 minutes; `source` is its first scene picture).
    */
   kind: VideoKind;
-  /** The text the clip was made from: the animate prompt, the talking script, or a story's voiceover ('' = none). */
+  /**
+   * The text the clip was made from: the animate prompt, the talking script, a story's voiceover ('' = none), or a
+   * story script's story (in lists cut to SCRIPT_PROMPT_PREVIEW code points + "…"; the full text on GET /videos/{id}).
+   */
   prompt: string;
   durationS: number;
   /** The legacy column (V2 readers): the nearest of the five motions to `camera`. */
@@ -69,6 +75,8 @@ export type Video = {
   talking: { voice: VoiceId; voiceLabel: string; audioDurationMs: number | null; ttsEngine: string | null } | null;
   /** Story videos only (null otherwise). */
   story: VideoStory | null;
+  /** Story script videos only (null otherwise; optional so older fixtures still type-check). */
+  script?: VideoScript | null;
   timings: { queueMs: number | null; runMs: number | null; totalMs: number | null };
   gpuType: string | null;
   error: { code: string; message: string; retryable: boolean } | null;
@@ -137,6 +145,44 @@ export type VideoStory = {
    * `{ v: 1, score: null, identity: null, weak: 0, scenes: [] }` while the first scene renders (a retry starts from it
    * again); then one more scene after every scene, and the score at the end. */
   coherency: StoryCoherency | null;
+};
+
+/** One cast member of a story script as the API shows it. `thumbnailUrl` is null once the picture was deleted. */
+export type VideoScriptCast = {
+  name: string;
+  description: string;
+  gender: "female" | "male" | "neutral";
+  voice: VoiceId;
+  voiceLabel: string;
+  /** The character the picture is a photo of (null for a generated portrait or image). */
+  characterId: string | null;
+  thumbnailUrl: string | null;
+};
+
+/** done / total of one kind of work (null total = not known yet). */
+export type VideoScriptCounter = { done: number; total: number };
+
+/**
+ * A story script: its cast, narrator, places, plan and live counters. `cut` is where the story was cut to fit 12
+ * minutes (the worker's measured cut once it has one, else the planned one; null = nothing cut).
+ */
+export type VideoScript = {
+  cast: VideoScriptCast[];
+  narrator: { voice: VoiceId; voiceLabel: string } | null;
+  places: string[];
+  /** Planned scenes and camera setups (one picture each). */
+  scenes: number;
+  setups: number;
+  cut: { line: number; lines: number } | null;
+  /** Live counters from the worker's report (pictures and voices while preparing, scenes while rendering). */
+  pictures: VideoScriptCounter;
+  voices: VideoScriptCounter | null;
+  scenesDone: VideoScriptCounter;
+  /** Lip-sync outcome per kind, counted over the finished scenes. */
+  lipsync: { synced: number; plain: number; none: number };
+  /** 0-100 once finished (null before), with the weak scene count. */
+  score: number | null;
+  weak: number;
 };
 
 /** Score bands of a story's coherency: 80+ Good, 60-79 Fair, under 60 Poor. */

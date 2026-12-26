@@ -7,6 +7,7 @@
  * image cap (the pack counts one image per prompt), the cloud gate with a reserve of PACK_IMAGE_RESERVE_USD per image.
  * Inserts the generations and their jobs in one transaction, then wakes the cloud worker once.
  * Face method: like Create's Auto, LoRA + InstantID when the character has a ready LoRA (and LoRA is on), else InstantID.
+ * Without a character (a story script's AI cast portraits): plain text-to-image (prompt_only), no photo check.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
@@ -36,7 +37,8 @@ export type PackInput = {
   req: Request;
   requestId: string;
   userId: string;
-  characterId: string;
+  /** null = no character: prompt_only images (a story script's cast portraits). */
+  characterId: string | null;
   /** One generation per entry, in order (entry 1 is the pack's first image). No seed = a new random one. */
   prompts: { prompt: string; seed?: number }[];
   packName: string;
@@ -49,6 +51,8 @@ export type PackInput = {
   noun?: string;
   /** Extra fields for the pack_queued log line (ids and numbers only). */
   logFields?: Record<string, string | number>;
+  /** Apply the one-active-pack rule (default true). Cast portraits skip it: a re-roll must never wait on it. */
+  onePack?: boolean;
 };
 
 export async function createPackGenerations({
@@ -63,6 +67,7 @@ export async function createPackGenerations({
   staggerS = 0,
   noun = "photoshoot pack",
   logFields = {},
+  onePack = true,
 }: PackInput): Promise<Response> {
   const e = env();
   // The key is stored on the pack's first generation (the column is unique per user), and a replay returns the pack.
@@ -99,11 +104,11 @@ export async function createPackGenerations({
   }
 
   // Every image copies the face, so the character needs an accepted photo (409 PHOTOS_STILL_ANALYZING / NOT_ENOUGH_PHOTOS).
-  await assertReadyForMethod(characterId, "instantid");
+  if (characterId) await assertReadyForMethod(characterId, "instantid");
   await expireOverdueForUser(userId, requestId);
 
-  const loraId = e.LORA_ENABLED ? ((await readyLoraIds(db, [characterId])).get(characterId) ?? null) : null;
-  const faceMethod = effectiveFaceMethod("character", "auto", Boolean(loraId));
+  const loraId = e.LORA_ENABLED && characterId ? ((await readyLoraIds(db, [characterId])).get(characterId) ?? null) : null;
+  const faceMethod = effectiveFaceMethod(characterId ? "character" : "nobody", "auto", Boolean(loraId));
   const size = layoutSize(layout);
   const settings = {
     steps: LIMITS.steps.default,
@@ -123,7 +128,7 @@ export async function createPackGenerations({
         const prev = await findPrev(tx);
         if (prev?.packId) return { replayOf: prev.packId };
       }
-      if ((await activePacks(tx, userId)) >= MAX_ACTIVE_PACKS) {
+      if (onePack && (await activePacks(tx, userId)) >= MAX_ACTIVE_PACKS) {
         throw new ApiError(
           429,
           "USER_QUEUE_LIMIT",

@@ -136,3 +136,36 @@ export const storyVideo = (over: Partial<Video> = {}) =>
     },
     ...over,
   });
+
+/** A story video made from a written story (kind "script"): two characters and the narrator, cut at line 214. */
+export const scriptVideo = (over: Partial<Video> = {}) =>
+  sampleVideo({
+    kind: "script",
+    characterId: null,
+    characterName: undefined,
+    source: { kind: "generation_image", generationId: "5c5c5c5c-1111-4222-8333-444455556666", imageId: null, photoId: null, thumbnailUrl: posterUrl },
+    prompt: "@ a small café, morning\nAnna (a woman in her 30s, red coat) waits at a table by the window.\nANNA: You're late again.\nBEN: The train stopped twice. I'm sorry.",
+    durationS: 720,
+    motion: "auto",
+    camera: "auto",
+    aspect: "landscape",
+    engine: "ltx@1",
+    script: {
+      cast: [
+        { name: "Anna", description: "a woman in her 30s, red coat", gender: "female", voice: "en_us_female", voiceLabel: "Female", characterId: null, thumbnailUrl: posterUrl },
+        { name: "Ben", description: "", gender: "neutral", voice: "en_us_male", voiceLabel: "Male", characterId: "c0ffee00-1111-4222-8333-444455556666", thumbnailUrl: null },
+      ],
+      narrator: { voice: "en_narrator", voiceLabel: "Narrator" },
+      places: ["a small café, morning"],
+      scenes: 144,
+      setups: 36,
+      cut: { line: 214, lines: 380 },
+      pictures: { done: 36, total: 36 },
+      voices: { done: 144, total: 144 },
+      scenesDone: { done: 144, total: 144 },
+      lipsync: { synced: 120, plain: 4, none: 20 },
+      score: 78,
+      weak: 6,
+    },
+    ...over,
+  });

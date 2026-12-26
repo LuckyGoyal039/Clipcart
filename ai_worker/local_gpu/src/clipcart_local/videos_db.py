@@ -83,6 +83,28 @@ SELECT gi.id::text AS id, gi.storage_key FROM generation_images gi JOIN generati
  WHERE gi.id = ANY(%(ids)s::uuid[]) AND g.user_id = %(user)s AND g.character_id IS NOT NULL
 """
 
+# Story scripts (videos.kind "script", run by generate_story jobs): no character on the video, so the story SQL above
+# (which needs a character) is never reused. Everything is scoped to the video's user.
+# The keyframes: the generations the web queued in the video's own pack (pack_id = video id), with image 0 when made.
+SCRIPT_KEYFRAMES_SQL = """
+SELECT g.id::text AS id, g.status, gi.id::text AS image_id, gi.storage_key
+  FROM generations g LEFT JOIN generation_images gi ON gi.generation_id = g.id AND gi.position = 0
+ WHERE g.pack_id = %(vid)s AND g.user_id = %(user)s AND g.pack_name = 'video:scenes'
+"""
+# A cast member's picture: any generation image of this user (an AI portrait has no character) ...
+SCRIPT_CAST_IMAGE_SQL = """
+SELECT gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
+ WHERE gi.id = %(id)s AND g.id = %(gen)s AND g.user_id = %(user)s
+"""
+# ... or an accepted photo of one of this user's characters.
+SCRIPT_CAST_PHOTO_SQL = """
+SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
+ WHERE p.id = %(id)s AND p.character_id = %(char)s AND c.user_id = %(user)s AND p.status = 'accepted'
+"""
+# A script's finish: the story's columns (audio length up to 720000 ms, the voice engine, the final duration up to
+# 720 s and the coherency report; the 0021 CHECKs hold the script limits).
+FINISH_SCRIPT_SQL = FINISH_STORY_SQL
+
 END_PHOTO_SQL = """
 SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
  WHERE p.id = %(id)s AND c.user_id = %(user)s AND p.character_id = %(char)s
@@ -112,6 +134,23 @@ class VideoRepo:
         """{image id (lower case): storage key} of the scene images that still exist and are this user's."""
         rows = self.conn.execute(SCENE_IMAGES_SQL, {"ids": list(image_ids), "user": video["user_id"]}).fetchall()
         return {str(r["id"]).lower(): r["storage_key"] for r in rows}
+
+    def load_script_keyframes(self, video: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """A script's keyframe generations: {generation id (lower case): {status, image_id, storage_key}}; the
+        image fields are None until the generation saved its image 0."""
+        rows = self.conn.execute(SCRIPT_KEYFRAMES_SQL, {"vid": video["id"], "user": video["user_id"]}).fetchall()
+        return {str(r["id"]).lower(): {"status": r["status"], "image_id": r["image_id"],
+                                       "storage_key": r["storage_key"]} for r in rows}
+
+    def load_cast_image(self, video: dict[str, Any], ref: Any) -> str | None:
+        """A cast member's picture (clipcart_core.video.script.ImageRef): its storage key, or None when the row is
+        gone or not this user's."""
+        if ref.kind == "generation_image":
+            sql, params = SCRIPT_CAST_IMAGE_SQL, {"id": ref.image_id, "gen": ref.generation_id}
+        else:
+            sql, params = SCRIPT_CAST_PHOTO_SQL, {"id": ref.photo_id, "char": ref.character_id}
+        row = self.conn.execute(sql, {**params, "user": video["user_id"]}).fetchone()
+        return row["storage_key"] if row else None
 
     def mark_started(self, video_id: Any, stage: str, progress: int, engine: str, gpu_type: str) -> None:
         self.conn.execute(

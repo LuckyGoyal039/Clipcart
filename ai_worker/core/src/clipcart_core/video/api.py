@@ -70,6 +70,7 @@ STATUSES: Final[tuple[str, ...]] = ("queued", "running", "succeeded", "failed", 
 DURATIONS: Final[tuple[int, ...]] = (3, 4, 5)
 
 MAX_VIDEO_BYTES: Final[int] = 52_428_800  # == the videos_size_bytes_check CHECK
+SCRIPT_MAX_VIDEO_BYTES: Final[int] = 209_715_200  # == its script branch (a 12-minute story video, 200 MiB)
 MIN_SIDE: Final[int] = 256
 MAX_SIDE: Final[int] = 1280
 MAX_FRAMES: Final[int] = 300

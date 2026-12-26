@@ -113,8 +113,23 @@ describe("estimateSpeechSeconds", () => {
 
 describe("talking constants", () => {
   it("voices", () => {
-    expect(VOICE_IDS).toEqual(["en_us_female", "en_us_male"]);
-    expect(VOICES.map((v) => v.label)).toEqual(["Female", "Male"]);
+    // V4's two voices stay first (stored talking videos keep their ids); story scripts added the rest.
+    expect(VOICE_IDS).toEqual([
+      "en_us_female",
+      "en_us_male",
+      "en_us_female_2",
+      "en_us_female_3",
+      "en_gb_female",
+      "en_gb_female_2",
+      "en_us_male_2",
+      "en_us_male_3",
+      "en_gb_male",
+      "en_gb_male_2",
+      "en_narrator",
+    ]);
+    expect(VOICES.slice(0, 2).map((v) => v.label)).toEqual(["Female", "Male"]);
+    expect(new Set(VOICES.map((v) => v.label)).size).toBe(VOICES.length);
+    expect(VOICE_IDS.every((id) => /^[a-z][a-z0-9_]{0,39}$/.test(id))).toBe(true);
     expect(DEFAULT_VOICE).toBe("en_us_female");
     expect(voiceLabel("en_us_male")).toBe("Male");
     expect(voiceLabel("other")).toBe("other");
@@ -125,11 +140,13 @@ describe("talking constants", () => {
     expect([...VIDEO_STAGES]).toEqual([...TALKING_STAGES]);
     expect(stagesFor("talking")).toEqual([...TALKING_STAGES]);
     expect(stagesFor("animate")).toEqual(["queued", "preparing", "loading_model", "rendering", "uploading", "done"]);
+    // A story script makes its voices and pictures in one "Preparing" step.
+    expect(stagesFor("script")).toEqual(stagesFor("animate"));
     expect(STAGE_LABEL.speaking).toBe("Making the voice");
   });
 
   it("video kinds and job types, and the SQL list built from them", () => {
-    expect(VIDEO_KINDS).toEqual(["animate", "talking", "story"]);
+    expect(VIDEO_KINDS).toEqual(["animate", "talking", "story", "script"]);
     expect(VIDEO_JOB_TYPES).toEqual(["generate_video", "generate_talking", "generate_story"]);
     expect(VIDEO_JOB_TYPES_SQL).toBe("('generate_video','generate_talking','generate_story')");
     expect(EXPIRE_OVERDUE_VIDEOS_SQL).toContain("j.type in ('generate_video','generate_talking','generate_story')");

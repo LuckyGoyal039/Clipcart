@@ -341,8 +341,9 @@ def test_media_claim_reserve_covers_the_larger_of_a_video_and_a_talking_clip():
     assert costs.media_reserve_usd("kenburns", "tones", "audiopulse") == base
     assert costs.media_reserve_usd("kenburns", "kokoro_modal", "ditto_modal") == base + kok + dit
     assert costs.media_reserve_usd("ltx_modal", "kokoro_modal", "audiopulse") == base + max(ltx, kok)
-    # One worst-case Ditto clip (180 s of speech); the web's DITTO_TALKING_RESERVE_USD (0.45) covers it.
-    assert Decimal("0.40") < base + kok + dit <= Decimal("0.45")
+    # One worst-case Ditto clip (180 s of speech) + the 8 GiB media job; the web's DITTO_TALKING_RESERVE_USD (0.46)
+    # covers it.
+    assert Decimal("0.40") < base + kok + dit <= Decimal("0.46")
 
 
 def test_media_job_max_covers_a_three_minute_talking_job():

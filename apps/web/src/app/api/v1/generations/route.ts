@@ -15,6 +15,7 @@ import {
   MAX_ACTIVE_IMAGES,
   activeLoad,
   imagesUsedToday,
+  notKeyframe,
   secondsUntilUtcMidnight,
 } from "@/server/guards";
 import {
@@ -47,6 +48,8 @@ export const GET = authed(async ({ req, user, requestId }) => {
         q.characterId ? eq(generations.characterId, q.characterId) : undefined,
         q.status ? eq(generations.status, q.status) : undefined,
         q.packId ? eq(generations.packId, q.packId) : undefined,
+        // A story script's scene keyframes belong to their video: never in the feed, gallery, pickers or character page.
+        notKeyframe,
         olderThan(generations.createdAt, generations.id, cur),
       ),
     )

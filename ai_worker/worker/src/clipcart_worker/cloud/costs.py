@@ -13,6 +13,7 @@ from __future__ import annotations
 from decimal import ROUND_CEILING, Decimal
 
 from clipcart_core import pricing
+from clipcart_core.video.script import SCENE_PARALLEL
 
 from clipcart_worker.cloud import constants as c
 
@@ -38,14 +39,15 @@ def worst_call_usd(pool: c.Pool = c.GPU_POOL) -> Decimal:
 
 def worst_budget_overshoot_usd() -> Decimal:
     """How far past a budget the ledger can go: one job per pool container (with its tail; the media pool runs up
-    to MEDIA_MAX_CONTAINERS), one real-model call of the media job at its cap, and one LoRA training that started
-    just before the budget ran out.
+    to MEDIA_MAX_CONTAINERS), the dearest real-model call at its cap once per scene a story video renders at the
+    same time (SCENE_PARALLEL), and one LoRA training that started just before the budget ran out.
 
     The budget is checked between jobs only. The media part counts the CPU container of a whole long story but only
-    one of its remote calls: a 36-scene LTX story that starts just under the budget can still spend its own clips
-    (about $1) past it. The web's enqueue reserve (a story is priced per scene) is the real guard for that."""
+    its in-flight remote calls: a 36-scene LTX story or a 160-scene story video that starts just under the budget
+    can still spend its own clips (several dollars) past it. The web's enqueue reserve (a story is priced per scene)
+    is the real guard for that."""
     pools = sum((worst_rate(p) * (p.job_max_s + p.scaledown_s) * p.max_containers for p in c.POOLS), Decimal(0))
-    remote = max((remote_call_worst_usd(s) for s in c.REMOTE_ENGINES.values()), default=Decimal(0))
+    remote = max((remote_call_worst_usd(s) for s in c.REMOTE_ENGINES.values()), default=Decimal(0)) * SCENE_PARALLEL
     return pools + remote + train_worst_call_usd()
 
 
@@ -106,7 +108,8 @@ def lines() -> list[str]:
             f"worst single call ({p.timeout_s}s timeout + {p.scaledown_s}s idle) {pricing.money(worst_call_usd(p))} USD"
         )
     out.append(
-        f"worst overshoot past the budget (one job per pool container + idle tails + one real-model call + one training): "
+        f"worst overshoot past the budget (one job per pool container + idle tails + {SCENE_PARALLEL} parallel "
+        f"real-model calls + one training): "
         f"{pricing.money(worst_budget_overshoot_usd())} USD"
     )
     containers = ", ".join(f"{p.name} {p.max_containers}" for p in c.POOLS)

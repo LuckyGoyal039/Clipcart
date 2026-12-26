@@ -26,6 +26,7 @@ gives the current job back (attempt restored), charges it, charges overhead, and
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -58,6 +59,7 @@ class Loaded:
     ms: int
     tts: Any = None  # media pool: the TTS engine of generate_talking
     talker: Any = None  # media pool: the talking engine of generate_talking
+    lipsync: Any = None  # media pool: the lip-sync engine of a story video (kind "script")
 
 
 @dataclass(frozen=True)
@@ -108,43 +110,64 @@ def safe_load_faces() -> Loaded | LoadError:
 VIDEO_METHODS: tuple[str, ...] = ("make_video", "make_keyframe_video")
 TTS_METHODS: tuple[str, ...] = ("speak",)
 TALKING_METHODS: tuple[str, ...] = ("animate_talking",)
+LIPSYNC_METHODS: tuple[str, ...] = ("sync",)
 
 
 class MeteredEngine:
     """An engine whose remote calls (`methods`: make_video / make_keyframe_video for a video engine, speak for a
-    TTS engine, animate_talking for a talking engine) report their wall time to `sink.add_remote(...)`: for a
-    real-model engine that time is a container on Modal, charged to the job as its own ledger row.
+    TTS engine, animate_talking for a talking engine, sync for a lip-sync engine) report their wall time to
+    `sink.add_remote(...)`: for a real-model engine that time is a container on Modal, charged to the job as its
+    own ledger row.
 
     The remote container's scaledown tail is charged once per warm stretch, as Modal bills it: a call that starts
     more than tail_s after the previous call ended (or the first call) is charged its wall time + tail_s; a call
     that starts inside that tail found the container still warm and is charged its wall time + the idle gap since
     the previous call ended. The sum then equals the real container time plus one tail (a 36-clip story is no longer
-    charged 36 tails). The end time is recorded even when the call raises."""
+    charged 36 tails). The end time is recorded even when the call raises.
+
+    Calls from several threads at once (a story video renders SCENE_PARALLEL scenes) run in separate remote
+    containers, each with its own tail: a call that overlapped another call in any way is charged its wall time +
+    the full tail (an upper bound). The bookkeeping is under a lock."""
 
     def __init__(self, inner: Any, spec: dict[str, Any], methods: tuple[str, ...] = VIDEO_METHODS) -> None:
         self.inner = inner
         self.spec = dict(spec)
         self.methods = tuple(methods)
         self.sink: Any = None
-        self._last_end: float | None = None  # monotonic end of the previous metered call
+        self._last_end: float | None = None  # monotonic end of the latest metered call
+        self._lock = threading.Lock()
+        self._active: dict[int, bool] = {}  # in-flight call id -> it overlapped another call
+        self._next_id = 0
 
     def _timed(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        t0 = time.monotonic()
+        with self._lock:
+            t0 = time.monotonic()
+            call_id = self._next_id
+            self._next_id += 1
+            overlapped = bool(self._active)
+            for other in self._active:
+                self._active[other] = True
+            self._active[call_id] = overlapped
         try:
             return fn(*args, **kwargs)
         finally:
-            end = time.monotonic()
-            tail = float(self.spec.get("tail_s") or 0)
-            gap = None if self._last_end is None else t0 - self._last_end
-            self._last_end = end
-            idle = max(0.0, gap) if gap is not None and gap <= tail else tail
-            secs = max(0.0, end - t0) + idle
-            sink = self.sink
-            if sink is not None:
-                try:
-                    sink.add_remote(secs, self.spec)
-                except Exception as exc:  # noqa: BLE001 - metering never fails a job
-                    emit("remote_meter_failed", level="warning", error=type(exc).__name__)
+            with self._lock:
+                end = time.monotonic()
+                overlapped = self._active.pop(call_id, True)
+                tail = float(self.spec.get("tail_s") or 0)
+                gap = None if self._last_end is None else t0 - self._last_end
+                self._last_end = end if self._last_end is None else max(self._last_end, end)
+                if overlapped:
+                    idle = tail
+                else:
+                    idle = max(0.0, gap) if gap is not None and gap <= tail else tail
+                secs = max(0.0, end - t0) + idle
+                sink = self.sink
+                if sink is not None:
+                    try:
+                        sink.add_remote(secs, self.spec)
+                    except Exception as exc:  # noqa: BLE001 - metering never fails a job
+                        emit("remote_meter_failed", level="warning", error=type(exc).__name__)
 
     def __getattr__(self, name: str) -> Any:  # the metered methods, then name, version, needs_gpu, plan, check, ...
         if name.startswith("_") or name in ("inner", "spec", "sink", "methods"):
@@ -162,11 +185,14 @@ def _metered(engine: Any, name: str, methods: tuple[str, ...]) -> Any:
 
 
 def safe_load_media(environ: Any = None) -> Loaded | LoadError:
-    """The media pool's three engines, from the Secret, each checked (ffmpeg present; a *_modal engine's
-    real-models app reachable) and loaded. Never raises; any failure is one LoadError (the pool's breaker):
+    """The media pool's engines, from the Secret, each checked (ffmpeg present; a *_modal engine's real-models app
+    reachable) and loaded. Never raises; a failure of the first three is one LoadError (the pool's breaker):
     - video   CLIPCART_VIDEO_ENGINE   kenburns (default) | ltx_modal
     - voice   CLIPCART_TTS_ENGINE     tones (default) | kokoro_modal   (never sapi: Windows-only, not on Modal)
-    - talking CLIPCART_TALKING_ENGINE audiopulse (default) | ditto_modal"""
+    - talking CLIPCART_TALKING_ENGINE audiopulse (default) | ditto_modal
+    - lip-sync: no setting of its own; it follows the video engine (ltx_modal -> latentsync_modal, else none).
+      When it cannot be loaded the pool logs lipsync_unavailable and uses "none" (story videos come out without
+      lip-sync); it never opens the breaker."""
     import os
 
     from clipcart_worker.cloud.constants import (
@@ -204,8 +230,26 @@ def safe_load_media(environ: Any = None) -> Loaded | LoadError:
         talker.load()
     except Exception as exc:  # noqa: BLE001 - EngineUnavailable, ValueError (unknown name), missing ffmpeg, ...
         return LoadError("load_failed", f"{current}: {type(exc).__name__}: {getattr(exc, 'reason', '')}"[:300])
+    lip_name, lipsync = safe_load_lipsync(name)
     return Loaded(_metered(engine, name, VIDEO_METHODS), None, int((time.perf_counter() - t0) * 1000),
-                  tts=_metered(tts, tts_name, TTS_METHODS), talker=_metered(talker, talk_name, TALKING_METHODS))
+                  tts=_metered(tts, tts_name, TTS_METHODS), talker=_metered(talker, talk_name, TALKING_METHODS),
+                  lipsync=_metered(lipsync, lip_name, LIPSYNC_METHODS))
+
+
+def safe_load_lipsync(video_engine_name: str) -> tuple[str, Any]:
+    """(name, engine) of the lip-sync engine that goes with this video engine, checked. Any failure: log
+    lipsync_unavailable and return the pass-through "none" engine. Never raises, never opens the breaker."""
+    from clipcart_core.lipsync import registry as lipsync_registry
+
+    name = lipsync_registry.engine_for_video_engine(video_engine_name)
+    try:
+        engine = lipsync_registry.load_engine(name)
+        engine.check()
+        return name, engine
+    except Exception as exc:  # noqa: BLE001 - LipSyncError (engine_unavailable, modal_limit), import errors, ...
+        emit("lipsync_unavailable", level="warning", engine=name, error=type(exc).__name__,
+             code=str(getattr(exc, "code", ""))[:40])
+        return "none", lipsync_registry.load_engine("none")
 
 
 def engine_label(engine: Any, default: str) -> str:
@@ -225,6 +269,7 @@ class Warm:
     storage: Any
     tts: Any = None
     talker: Any = None
+    lipsync: Any = None
 
 
 _WARM: Warm | None = None  # models + storage of THIS container (module state survives between inputs)
@@ -441,7 +486,7 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
                 out.update(status="load_failed", reason=res.kind)
                 return out
             _WARM = Warm(res.engine, res.faces, CachingStorage(deps.make_storage(settings), REFERENCE_CACHE),
-                         tts=res.tts, talker=res.talker)
+                         tts=res.tts, talker=res.talker, lipsync=res.lipsync)
             repo.pending_load_s = load_s
             cold_start_ms = res.ms
             out["loaded"] = True
@@ -450,14 +495,15 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
             hb.set("idle")
 
         if pool.name == "media":
-            engine, tts, talker = _WARM.engine, _WARM.tts, _WARM.talker
-            for eng in (engine, tts, talker):
+            engine, tts, talker, lipsync = _WARM.engine, _WARM.tts, _WARM.talker, _WARM.lipsync
+            for eng in (engine, tts, talker, lipsync):
                 if isinstance(eng, MeteredEngine):
                     eng.sink = repo  # this call's ledger gets the remote GPU / CPU rows
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=None, faces=None, cold_start_ms=cold_start_ms,
                          gpu_type=engine_label(engine, pool.label), clock=deps.clock, alive=getattr(hb, "touch", None),
                          video_engine=engine, video_repo=lambda _rt: repo.video_repo(), tts_engine=tts,
-                         talking_engine=talker, talking_gpu_type=engine_label(talker, pool.label))
+                         talking_engine=talker, talking_gpu_type=engine_label(talker, pool.label),
+                         lipsync_engine=lipsync)
         else:
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
                          cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,

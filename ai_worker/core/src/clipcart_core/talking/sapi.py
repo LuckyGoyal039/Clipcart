@@ -34,7 +34,8 @@ from clipcart_core.video.api import EngineFailed, EngineUnavailable, VideoStoppe
 
 log = get_logger(component="clipcart-tts")
 
-SLOT_NATIVE = {"en_us_female": "Zira", "en_us_male": "David"}  # == sapi_child.SLOT_NATIVE
+# Every female slot -> Zira, every male slot (the narrator included) -> David. == sapi_child.SLOT_NATIVE
+SLOT_NATIVE = {v: ("Zira" if V.GENDERS[v] == "female" else "David") for v in V.VOICES}
 CHILD_MODULE = "clipcart_core.talking.sapi_child"
 SPEAK_CAP_S = 90.0  # Speak() returned in under 1.5 s in every measured case; this is for a hung COM call
 LIST_TIMEOUT_S = 30.0

@@ -35,7 +35,7 @@ manifest and `READY.json` are never touched). Pinned in `ai_worker/bench/src/cli
 
 ## Real-model plug-ins on Modal (TEST ONLY, `CLIPCART_REAL_MODELS=1`)
 
-Downloaded by `ai_worker/real_models/rm_app.py` (`fetch_ltx`, `fetch_kokoro`, `fetch_ditto`) **inside Modal**
+Downloaded by `ai_worker/real_models/rm_app.py` (`fetch_ltx`, `fetch_kokoro`, `fetch_ditto`, `fetch_latentsync`) **inside Modal**
 into the Volume `clipcart-rm-weights`; never downloaded to the laptop and never redistributed.
 
 | Part | Source (pinned) | Files used | Licence |
@@ -44,6 +44,12 @@ into the Volume `clipcart-rm-weights`; never downloaded to the laptop and never 
 | LTX-Video configs | `Lightricks/LTX-Video-0.9.5` @ `e58e28c39631af4d1468ee57a853764e11c1d37e` (`transformer/config.json`, `vae/config.json`); `Lightricks/LTX-Video-0.9.8-13B-distilled` @ `7c64400e1861cc0d7b98d570a1926d5408ec60cd` (`scheduler/*`) | config JSON only | same licence as above |
 | Ditto talking head (PyTorch backend, v0.4 HuBERT) | code `antgroup/ditto-talkinghead` @ `c3e47eee2e626500017a0556b470d6d4182f85e8`; weights `digital-avatar/ditto-talkinghead` @ `e4a2f60328ee7c32af585ac4b3cce299e4c8e254` | `ditto_cfg/v0.4_hubert_cfg_pytorch.pkl`, `ditto_pytorch/models/*.pth`, `ditto_pytorch/aux_models/*` (sha256-pinned in `ai_worker/real_models/rm_app.py`) | Ditto code and weights Apache-2.0. Its aux face detector `det_10g.onnx` and `2d106det.onnx` come from insightface: **non-commercial research purposes only**. Runs only inside the Modal container. |
 | Kokoro-82M (ONNX export) | `thewh1teagle/kokoro-onnx` release `model-files-v1.1` | `kokoro-v1.0.onnx` (sha256 `beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a`), `voices-v1.0.bin` (sha256 `bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d`) | Kokoro-82M weights Apache-2.0; kokoro-onnx MIT. Its G2P (phonemizer-fork + espeak-ng via espeakng-loader) is **GPL-3.0**; it runs only inside the Modal container (not linked into or shipped with ClipCart). |
+| LatentSync 1.5 (lip-sync of story videos) | code `bytedance/LatentSync` @ `7b380d6adde7aa23cba4a53bb15cd5cfb3c168e7` (cloned into the Modal image); weights `ByteDance/LatentSync-1.5` @ `32a20d29aead0498e3e885e90dbbe8027da1b61b` | `latentsync_unet.pt` (sha256 `6440b49a8ccceff56cdc001f5f17605216337f5bbd66fa360139768926e23f51`), `whisper/tiny.pt` (sha256 `65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9`) | Code **Apache-2.0**. Weights **CreativeML Open RAIL++-M** (openrail++): use restrictions apply, among them no generating or spreading content that impersonates or deceives about a real person without consent, and no harmful or illegal use; the restrictions must be passed on to anyone the weights or outputs are shared with. ClipCart only lip-syncs pictures the user uploaded with the upload consent (which covers these clauses) or AI portraits it made. The bundled whisper tiny weights are MIT (OpenAI Whisper). |
+| sd-vae-ft-mse (LatentSync's VAE) | `stabilityai/sd-vae-ft-mse` @ `31f26fdeee1355a5c34592e401dd41e45d25a493` | `config.json`, `diffusion_pytorch_model.safetensors` (sha256 `a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815`) | MIT |
+| InsightFace buffalo_l (LatentSync's face detector + the speaker match) | `deepinsight/insightface` release `model-zoo`, `buffalo_l.zip` (sha256 `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`, the same zip as the worker's face models) | `det_10g.onnx`, `2d106det.onnx`, `w600k_r50.onnx` (unpacked inside Modal) | **Non-commercial research purposes only** (as for the worker's own face models): ClipCart is a non-commercial portfolio project and must never be monetised while these are used. |
+| DeepCache (LatentSync speed-up, pip `DeepCache==0.1.1`) | PyPI | library | Apache-2.0 |
+
+Not used: Wav2Lip (non-commercial licence) and MuseTalk (MIT code, but the weights' commercial terms are unclear). MuseTalk is the fallback to consider if LatentSync falls short (not wired in).
 
 ## Python libraries (runtime)
 

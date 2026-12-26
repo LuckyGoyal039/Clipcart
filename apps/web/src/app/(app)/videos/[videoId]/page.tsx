@@ -11,10 +11,11 @@ import { useLiveResource } from "@/hooks/use-live-resource";
 import { api, toastError } from "@/lib/api";
 import { isActiveVideo, type Video } from "@/lib/video-types";
 
-/** The first n code points (never half an emoji: slicing UTF-16 units could leave a lone surrogate). */
+/** The first n code points on one line (never half an emoji: slicing UTF-16 units could leave a lone surrogate; a
+ * story video's prompt is the whole story, many lines long). */
 const short = (s: string, n: number) => {
-  const cps = [...s];
-  return cps.length > n ? `${cps.slice(0, n).join("")}…` : s;
+  const cps = [...s.replace(/\s+/g, " ").trim()];
+  return cps.length > n ? `${cps.slice(0, n).join("")}…` : cps.join("");
 };
 
 export default function VideoPage() {

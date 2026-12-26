@@ -2,7 +2,8 @@
 
 The script (plain text) and the voice slot go to the Modal class `KokoroTts` (kokoro-onnx, pinned model
 files); the 24 kHz mono 16-bit wav comes back and is written to out_path. The script is never logged.
-Voice slots (V4's catalogue) -> Kokoro voices: en_us_female -> af_heart, en_us_male -> am_michael.
+Voice slots (the catalogue in clipcart_core.talking.voices) -> Kokoro voices: see VOICE_TABLE (US "a" voices,
+British "b" voices; the story narrator is bm_fable).
 """
 
 from __future__ import annotations
@@ -28,9 +29,19 @@ from clipcart_core.video.api import EngineFailed, RunContext
 
 CLS_NAME: Final[str] = "KokoroTts"
 REMOTE_CAP_S: Final[float] = 120.0 + 300.0 + 30.0  # startup + timeout (rm_app KOKORO_TIMEOUT_S) + slack
+# Same slots and order as clipcart_core.talking.voices.VOICES and rm_app.KOKORO_VOICES (a contract test checks).
 VOICE_TABLE: Final[tuple[Voice, ...]] = (
     Voice("en_us_female", "Female (US)", "en-US", "female", "af_heart"),
     Voice("en_us_male", "Male (US)", "en-US", "male", "am_michael"),
+    Voice("en_us_female_2", "Female 2 (US)", "en-US", "female", "af_bella"),
+    Voice("en_us_female_3", "Female 3 (US)", "en-US", "female", "af_nicole"),
+    Voice("en_gb_female", "Female (UK)", "en-GB", "female", "bf_emma"),
+    Voice("en_gb_female_2", "Female 2 (UK)", "en-GB", "female", "bf_isabella"),
+    Voice("en_us_male_2", "Male 2 (US)", "en-US", "male", "am_adam"),
+    Voice("en_us_male_3", "Male 3 (US)", "en-US", "male", "am_eric"),
+    Voice("en_gb_male", "Male (UK)", "en-GB", "male", "bm_george"),
+    Voice("en_gb_male_2", "Male 2 (UK)", "en-GB", "male", "bm_lewis"),
+    Voice("en_narrator", "Narrator (UK)", "en-GB", "male", "bm_fable"),
 )
 ERRORS: Final[calls.ErrorMap] = {
     "NO_SPEECH": lambda r: NoSpeech(r),
