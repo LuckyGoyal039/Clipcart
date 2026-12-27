@@ -3,8 +3,9 @@
 Per clip (in the worker, on CPU, after each render):
   motion_stats  from every frame decoded as a small grey picture: frozen (the model made a still), black (a dark
                 failed render), flicker (share of frame-to-frame jumps far above the clip's own median).
-  face_score    the lowest ArcFace cosine of a few sampled frames vs this scene's keyframe face. A missing face is
-                never a failure (a turn-away is a valid shot): no face anywhere -> None.
+  face_score    the median ArcFace cosine of a few sampled frames vs this scene's keyframe face (one turned head
+                or a hand over the face no longer sinks a good clip). A missing face is never a failure (a turn-away
+                is a valid shot): no face anywhere -> None.
   clip_verdict  retry (frozen, black or face < FACE_FAIL), weak (face < FACE_WEAK or flicker > FLICKER_WEAK) or ok.
 
 Across clips:
@@ -32,7 +33,7 @@ import numpy as np
 from clipcart_core.face import FaceAnalyzer
 from clipcart_core.scoring import cosine, primary_face, score_image
 
-FACE_FAIL: Final[float] = 0.30  # below this on any sampled frame: the face drifted to someone else -> retry
+FACE_FAIL: Final[float] = 0.30  # median of the sampled frames below this: the face drifted to someone else -> retry
 FACE_WEAK: Final[float] = 0.45  # below this: kept, but marked weak
 FROZEN_DIFF: Final[float] = 0.6  # median mean-abs grey difference (0..255) between frames below this -> frozen
 BLACK_LUMA: Final[float] = 16.0  # a frame darker than this on average is black; more than half black -> black
@@ -228,12 +229,14 @@ def reference_embedding(rgb: np.ndarray, faces: FaceAnalyzer) -> np.ndarray | No
 
 
 def face_score(frames: Sequence[np.ndarray], ref: np.ndarray | None, faces: FaceAnalyzer) -> float | None:
-    """The lowest cosine of the sampled frames' largest face vs `ref` (this scene's keyframe face). Frames without
-    a face are skipped; no keyframe face or no face in any frame -> None (never a failure)."""
+    """The median cosine of the sampled frames' largest face vs `ref` (this scene's keyframe face). The median, not
+    the lowest: on the first real runs (2026-12-23, 2026-12-27) one frame with the head turned or a cup over the face
+    scored 0.05-0.25 and sent good clips to the Ken Burns fallback. Frames without a face are skipped; no keyframe
+    face or no face in any frame -> None (never a failure)."""
     if ref is None:
         return None
     found = [r.arcface for r in (score_image(f, [ref], faces) for f in frames) if r.arcface is not None]
-    return min(found) if found else None
+    return float(np.median(found)) if found else None
 
 
 def clip_verdict(motion: MotionStats, face: float | None) -> Verdict:

@@ -188,9 +188,15 @@ def test_reference_embedding_and_face_score_with_the_fake_analyzer():
     assert ref is not None and float(np.linalg.norm(ref)) == pytest.approx(1.0, abs=1e-3)
     assert co.face_score([key, key], ref, faces) == pytest.approx(1.0, abs=1e-3)
     other = np.random.default_rng(7).integers(0, 256, size=(96, 160, 3), dtype=np.uint8)  # "someone else"
-    s_other = co.face_score([key, other], ref, faces)
-    assert s_other is not None and s_other < co.FACE_FAIL  # the lowest frame counts
-    assert s_other == pytest.approx(co.face_score([other], ref, faces))
+    s_other = co.face_score([other], ref, faces)
+    assert s_other is not None and s_other < co.FACE_FAIL  # someone else fails
+    # The median counts, not the lowest frame: one bad frame among good ones keeps the clip ...
+    assert co.face_score([key, other, key], ref, faces) == pytest.approx(1.0, abs=1e-3)
+    # ... but a face that is someone else in most frames still fails.
+    s_most = co.face_score([other, key, other], ref, faces)
+    assert s_most is not None and s_most < co.FACE_FAIL
+    # Two frames: the middle of the two.
+    assert co.face_score([key, other], ref, faces) == pytest.approx((1.0 + s_other) / 2, abs=1e-3)
 
 
 def test_no_face_is_none_never_a_failure():
