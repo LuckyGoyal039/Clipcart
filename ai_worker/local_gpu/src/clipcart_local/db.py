@@ -98,6 +98,13 @@ SELECT id, storage_key, content_type, size_bytes FROM character_photos
  ORDER BY {REFERENCE_ORDER} LIMIT 1
 """
 
+# A story script's keyframe of an AI-portrait cast member (generations.settings.referenceImageId, no character): the
+# reference face is that generation image, looked up by id and scoped to the generation's own user.
+REFERENCE_IMAGE_SQL = """
+SELECT gi.id, gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
+ WHERE gi.id = %s AND g.user_id = %s
+"""
+
 
 # A dead TCP connection (laptop sleep, Wi-Fi change, Neon closing an idle connection) must fail a query in
 # about a minute instead of hanging it: libpq otherwise uses the OS keepalive (2 hours on Windows), so a claim
@@ -261,6 +268,12 @@ class PgRepo:
 
     def reference_photo(self, character_id: Any) -> dict[str, Any] | None:
         return self.conn.execute(REFERENCE_SQL, (character_id,)).fetchone()
+
+    def reference_image(self, user_id: Any, image_id: str) -> dict[str, Any] | None:
+        """A generation image of this user used as the reference face (REFERENCE_IMAGE_SQL), or None."""
+        if not is_uuid(image_id):
+            return None
+        return self.conn.execute(REFERENCE_IMAGE_SQL, (image_id, user_id)).fetchone()
 
     def mark_started(self, generation_id: Any, stage: str, progress: int) -> None:
         self.conn.execute(

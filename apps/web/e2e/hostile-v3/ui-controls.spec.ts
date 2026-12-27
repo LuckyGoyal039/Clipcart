@@ -7,7 +7,7 @@
  * POSTs that would make a row with a value the test is checking are answered by a route mock (no row is made);
  * real POSTs are cancelled through the API right after.
  */
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { fmtAxe, noHorizontalScroll, seriousAxe, setTheme } from "../leaderboard-hardening/ui/h3-helpers";
 import {
   ALL_CAMERAS,
@@ -360,6 +360,23 @@ test("detail: camera badge, '-' intensity for static, a deleted end frame says s
 });
 
 // -------------------------------------------------------------------------------------------------- axe
+/**
+ * Wait until a just-picked segmented tab has settled: it paints its own fill again once the thumb has arrived (a
+ * timer in SegmentedControl; until then it is clear), and every finite CSS animation / transition has ended. axe
+ * must never read a colour mid-fade.
+ */
+async function motionSettled(page: Page, picked: Locator) {
+  await expect.poll(() => picked.evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 5000 }).not.toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+}
+
 for (const theme of ["light", "dark"] as const) {
   test(`axe (${theme}, 1280x800): the form, the open picker, a legacy-engine form`, async ({ page, baseURL }) => {
     await setTheme(page.context(), baseURL!, theme);
@@ -369,7 +386,10 @@ for (const theme of ["light", "dark"] as const) {
     expect(v, `form\n${fmtAxe(v)}`).toEqual([]);
     await page.getByTestId("animate-end-choose").click();
     await page.getByTestId("end-picker-tab-generated").click();
+    await expect(page.getByTestId("end-picker-tab-generated")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("end-picker-tab-photos")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("end-picker-item").first()).toBeVisible();
+    await motionSettled(page, page.getByTestId("end-picker-tab-generated"));
     v = await seriousAxe(page);
     expect(v, `picker\n${fmtAxe(v)}`).toEqual([]);
     await page.keyboard.press("Escape");

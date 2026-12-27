@@ -186,7 +186,32 @@ def decide_retry(failure: Failure, attempts: int, max_attempts: int) -> RetryDec
 
 # ---------------------------------------------------------------------------- videos (generate_video)
 def video_prefix(user_id: str, character_id: Any, video_id: Any) -> str:
+    """The web's keys.videoPrefix (apps/web/src/server/storage.ts): a video with no character (a story script)
+    has no c/{characterId}/ part, like _gen_prefix."""
+    if character_id is None:
+        return f"u/{user_id}/vid/{video_id}/"
     return f"u/{user_id}/c/{character_id}/vid/{video_id}/"
+
+
+def video_parts_prefix(user_id: str, character_id: Any, video_id: Any) -> str:
+    """Where a story script keeps its rendered scenes until the final mp4 is made (resume after a retry)."""
+    return video_prefix(user_id, character_id, video_id) + "parts/"
+
+
+def video_part_stem(user_id: str, character_id: Any, video_id: Any, index: int, sha16: str) -> str:
+    """One rendered scene's key without its outcome: parts/{index:03d}-{sha16}- (index 0-based; sha16 =
+    clipcart_core.video.script.part_hash). A retry finds the part by this stem."""
+    if not isinstance(sha16, str) or len(sha16) != 16 or any(c not in "0123456789abcdef" for c in sha16):
+        raise ValueError("sha16 must be 16 lower-case hex digits")
+    return f"{video_parts_prefix(user_id, character_id, video_id)}{int(index):03d}-{sha16}-"
+
+
+def video_part_key(user_id: str, character_id: Any, video_id: Any, index: int, sha16: str, outcome: str) -> str:
+    """parts/{index:03d}-{sha16}-{outcome}.mp4; `outcome` = two letters (script.PART_STATUS + script.PART_LIPSYNC:
+    o|w|f then s|p|n), so a resumed part keeps its status and lip-sync state without a second file."""
+    if len(outcome) != 2 or outcome[0] not in "owf" or outcome[1] not in "spn":
+        raise ValueError("outcome must be [owf][spn]")
+    return f"{video_part_stem(user_id, character_id, video_id, index, sha16)}{outcome}.mp4"
 
 
 def video_key(user_id: str, character_id: Any, video_id: Any) -> str:

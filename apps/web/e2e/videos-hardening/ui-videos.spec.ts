@@ -138,7 +138,8 @@ test("/videos/new: axe clean; the 500 limit shows; empty prompt disables submit;
   await page.goto(`/videos/new?characterId=${other.charId}&photoId=${other.photoId}`);
   await expect(page.getByTestId("animate-submit")).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: /not found|does not exist/i }).or(page.getByTestId("animate-notice")).first()).toBeVisible();
-  for (const q of ["", "?characterId=x&photoId=y", `?generationId=${u.charId}`, "?characterId=../../etc&photoId=%00"]) {
+  // (A bare /videos/new is the "New video from a story" form now; any old source query still goes to Create > Video.)
+  for (const q of ["?characterId=x&photoId=y", `?generationId=${u.charId}`, "?characterId=../../etc&photoId=%00"]) {
     // No valid source: Create > Video asks for an image instead.
     await page.goto(`/videos/new${q}`);
     await expect(page.getByTestId("source-picker"), q).toBeVisible();

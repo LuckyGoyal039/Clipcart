@@ -10,6 +10,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { generationImages, generations, videos } from "@/db/schema";
+import { scriptPromptPreview } from "@/lib/script-schemas";
 import { db } from "./db";
 import { ApiError } from "./http";
 import { getOwnedGeneration } from "./generations";
@@ -120,7 +121,8 @@ export async function findShared(token: string): Promise<SharedItem | null> {
   if (!v || !v.storageKey || !v.posterKey) return null;
   return {
     kind: "video",
-    prompt: v.prompt,
+    // A story script's prompt is its whole story (up to 30000 characters): the page shows its start.
+    prompt: v.kind === "script" ? scriptPromptPreview(v.prompt) : v.prompt,
     createdAt: v.createdAt,
     talking: v.kind === "talking",
     width: v.width,

@@ -1,7 +1,8 @@
 """Static cost guards for ai_worker/real_models/rm_app.py (parsed with ast; never imported, no Modal call).
 
-Every function/class: at most 1 container, no retries, a strict timeout, no keep-warm, no schedule, no
-web endpoint, no secret; GPU classes use a cheap 24 GB GPU and a short scaledown. The file has its own
+Every function/class: at most 1 container (LtxVideo and LipSync: PARALLEL_CONTAINERS = 6, for a story video's
+parallel scenes), no retries, a strict timeout, no keep-warm, no schedule, no web endpoint, no secret; GPU classes
+use a cheap 24 GB GPU and a short scaledown. The file has its own
 opt-in and never touches the cloud worker's CLIPCART_ALLOW_PAID gate.
 """
 
@@ -16,6 +17,7 @@ import clihelp
 
 APP = clihelp.PYTHON_DIR / "real_models" / "rm_app.py"
 FORBIDDEN = {"min_containers", "keep_warm", "buffer_containers", "schedule", "secrets", "concurrency_limit"}
+PARALLEL = {"LtxVideo", "LipSync"}  # the only classes allowed more than one container
 
 
 def _tree() -> ast.Module:
@@ -63,10 +65,11 @@ def _decorated() -> list[tuple[str, str, dict]]:
 
 def test_every_remote_has_cost_guards() -> None:
     found = _decorated()
-    assert {name for name, _, _ in found} >= {"fetch_ltx", "LtxVideo", "fetch_kokoro", "KokoroTts"}
+    assert {name for name, _, _ in found} >= {"fetch_ltx", "LtxVideo", "fetch_kokoro", "KokoroTts", "fetch_ditto",
+                                              "DittoTalker", "fetch_latentsync", "LipSync"}
     for name, kind, kw in found:
         assert not FORBIDDEN & set(kw), (name, FORBIDDEN & set(kw))
-        assert kw.get("max_containers") == 1, name
+        assert kw.get("max_containers") == (6 if name in PARALLEL else 1), name
         assert kw.get("retries") == 0, name
         assert isinstance(kw.get("timeout"), int) and kw["timeout"] <= 3600, name
         if kind == "cls":
@@ -100,3 +103,37 @@ def test_cloud_worker_files_untouched_by_name() -> None:
     assert consts["APP_NAME"] not in (cfg.APP_NAME, c.APP_NAME)
     assert consts["VOLUME_NAME"] not in (cfg.VOLUME_NAME, c.VOLUME_NAME)
     assert Path(APP).parent.name == "real_models"
+
+
+def test_lipsync_shape_and_pins() -> None:
+    kw = {name: k for name, _, k in _decorated()}["LipSync"]
+    consts = _consts(_tree())
+    assert kw["gpu"] == "L4" and kw["cpu"] == 4 and kw["memory"] == 16384 and kw["retries"] == 0
+    assert kw["timeout"] == consts["LIPSYNC_TIMEOUT_S"] == 600 and kw["startup_timeout"] == 300
+    assert consts["LIPSYNC_SOFT_S"] < consts["LIPSYNC_TIMEOUT_S"]
+    assert consts["PARALLEL_CONTAINERS"] == 6
+    # pinned code + weights, every weight file sha256-checked
+    assert len(consts["LATENTSYNC_COMMIT"]) == 40 and len(consts["LATENTSYNC_REV"]) == 40
+    assert len(consts["SD_VAE_REV"]) == 40
+    for files in (consts["LATENTSYNC_FILES"], consts["SD_VAE_FILES"]):
+        assert files and all(len(sha) == 64 for sha in files.values())
+    assert set(consts["LATENTSYNC_FILES"]) == {"latentsync_unet.pt", "whisper/tiny.pt"}
+    from clipcart_core import weights
+
+    buffalo = next(a for a in weights.MANIFEST.archives if a.name == "buffalo_l.zip")
+    assert consts["BUFFALO_L_SHA256"] == buffalo.sha256 and consts["BUFFALO_L_URL"] == buffalo.url
+    # the client's cap = startup + timeout + slack
+    from clipcart_core.lipsync import latentsync_modal
+
+    assert latentsync_modal.REMOTE_CAP_S == consts["STARTUP_TIMEOUT_S"] + consts["LIPSYNC_TIMEOUT_S"] + 60
+    assert latentsync_modal.CLS_NAME == "LipSync" and latentsync_modal.FPS == consts["LIPSYNC_FPS"]
+
+
+def test_kokoro_voices_match_the_engine_table_and_catalogue() -> None:
+    from clipcart_core.realtalk.kokoro_modal import VOICE_TABLE
+    from clipcart_core.talking import voices
+
+    rm = _consts(_tree())["KOKORO_VOICES"]
+    assert list(rm.items()) == [(v.id, v.native) for v in VOICE_TABLE]
+    assert tuple(rm) == voices.VOICES
+    assert all(v.lang == ("en-GB" if v.native.startswith("b") else "en-US") for v in VOICE_TABLE)

@@ -25,7 +25,12 @@ WORD_GAP_S = 0.07
 LINE_GAP_S = 0.25
 AMPLITUDE = 0.3 * 32767
 FADE_S = 0.01
-_BASE_HZ = {"en_us_female": 220.0, "en_us_male": 120.0}
+# One pitch per catalogue slot, by gender: the first female / male slot keeps V4's pitch, every next one of the
+# same gender is a little higher, so two characters of one gender still sound apart in a test video.
+_BASE_HZ = {
+    **{v: 220.0 + 10.0 * i for i, v in enumerate(s for s in V.VOICES if V.GENDERS[s] == "female")},
+    **{v: 120.0 + 8.0 * i for i, v in enumerate(s for s in V.VOICES if V.GENDERS[s] == "male")},
+}
 
 
 def _units(word: str) -> float:

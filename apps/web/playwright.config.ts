@@ -25,7 +25,8 @@ export default defineConfig({
   projects: [
     // The video hardening API specs (adopted from the hostile V2 round) run with the API suite.
     // V4: the hostile talking-video API round (hostile-v4/api-*) runs here too; it needs no worker.
-    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/, /hostile-v4[\/]api-.*\.spec\.ts$/] },
+    // Long story: the hostile round's API and pure-rule specs (hostile-lv/api-*) run here too; no worker.
+    { name: "api", testMatch: [/api\/.*\.spec\.ts/, /videos-hardening[\/]api-.*\.spec\.ts$/, /hostile-v4[\/]api-.*\.spec\.ts$/, /hostile-lv[\/]api-.*\.spec\.ts$/] },
     // Public leaderboard (no login). Order: empty state -> seed throwaway runs -> parallel specs -> cleanup.
     // Needs a server with CLIPCART_BENCH_CACHE_SECONDS=0 (runs are seeded seconds before the checks):
     //   pnpm --filter web test:e2e:leaderboard (see the script) against a production build.

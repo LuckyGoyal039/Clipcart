@@ -5,6 +5,7 @@
  *   u/{userId}/c/{characterId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)
  *   u/{userId}/gen/{generationId}/{position}.webp (+ {position}-thumb.webp)   a generation with no character
  *   u/{userId}/c/{characterId}/vid/{videoId}/video.mp4 (+ poster.webp, poster-thumb.webp)
+ *   u/{userId}/vid/{videoId}/video.mp4 (+ poster, thumb, parts/*)   a video with no character (a story script)
  *   u/{userId}/fm/{compareId}/{a|b}.{ext}   the Face match game's two photos, deleted once scored (the sweeper
  *                                           deletes any older than 1 h)
  */
@@ -55,7 +56,8 @@ export const keys = {
   generationPrefix: (userId: string, characterId: string | null, generationId: string) =>
     characterId ? `u/${userId}/c/${characterId}/gen/${generationId}/` : `u/${userId}/gen/${generationId}/`,
   /** Written by the worker (ai_worker/local_gpu clipcart_local/policy.py video_key, poster_key, poster_thumb_key). */
-  videoPrefix: (userId: string, characterId: string, videoId: string) => `u/${userId}/c/${characterId}/vid/${videoId}/`,
+  videoPrefix: (userId: string, characterId: string | null, videoId: string) =>
+    characterId ? `u/${userId}/c/${characterId}/vid/${videoId}/` : `u/${userId}/vid/${videoId}/`,
   /** The Face match game's photos (ai_worker/local_gpu clipcart_local/face_compare.py KEY_PATTERN checks them again). */
   faceMatch: (userId: string, compareId: string, side: "a" | "b", contentType: string) =>
     `u/${userId}/fm/${compareId}/${side}.${EXT_BY_TYPE[contentType]}`,

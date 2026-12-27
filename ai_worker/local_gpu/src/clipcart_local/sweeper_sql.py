@@ -165,3 +165,6 @@ USERS_EXIST_SQL = 'SELECT id FROM "user" WHERE id = ANY(%s)'
 PHOTOS_EXIST_SQL = "SELECT id::text AS id, character_id::text AS char FROM character_photos WHERE id = ANY(%s::uuid[])"
 GENERATIONS_EXIST_SQL = "SELECT id::text AS id, character_id::text AS char FROM generations WHERE id = ANY(%s::uuid[])"
 VIDEOS_EXIST_SQL = "SELECT id::text AS id, character_id::text AS char FROM videos WHERE id = ANY(%s::uuid[])"
+# A script video's scene parts are only worth keeping while its job can still resume from them.
+ACTIVE_VIDEOS_SQL = ("SELECT id::text AS id FROM videos WHERE id = ANY(%s::uuid[]) "
+                     "AND status IN ('queued','running')")

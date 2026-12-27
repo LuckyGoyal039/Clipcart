@@ -90,9 +90,9 @@ Web app (Vercel project `clipcart`, Production; and `.env.local` for a local dev
 | `DAILY_BUDGET_USD` | `0.60` | `1.50` |
 | `MONTHLY_BUDGET_USD` | `16` | `10` |
 | `CLIPCART_VIDEO_ENGINE` | same as the Modal Secret (`kenburns` unless you chose `ltx_modal`) | same as the dev Secret |
-| `VIDEO_RESERVE_USD` | unset (defaults to $0.30 with `ltx_modal`, else $0.10) | unset |
+| `VIDEO_RESERVE_USD` | unset (defaults to $0.33 with `ltx_modal`, else $0.10) | unset |
 | `CLIPCART_TALKING_ENGINE` | same as the Modal Secret (`audiopulse` unless you chose `ditto_modal`) | same as the dev Secret |
-| `TALKING_RESERVE_USD` | unset (defaults to $0.45 with `ditto_modal`, else $0.10) | unset |
+| `TALKING_RESERVE_USD` | unset (defaults to $0.46 with `ditto_modal`, else $0.10) | unset |
 | `TALKING_ENABLED` | `true` when talking videos should be on | `true` |
 
 A Vercel production deploy (`VERCEL_ENV=production`) refuses to boot in modal mode without `MODAL_WAKE_URL`,
@@ -122,7 +122,7 @@ Generate, Animate and Train first), wake and sweep do not spawn, a drain stops c
 trainings too) fail with `BUDGET_EXHAUSTED`; the owner's pause fails them with `SERVICE_PAUSED`.
 Reserves keep costly work from starting on the last cents: a video is queued only while (videos queued or running
 + 1) x the video reserve (a talking video counts at the talking reserve) plus every in-flight training's reserve fits, the media pool claims a video only while one
-worst-case clip of its engine fits (about $0.30 with `ltx_modal`), and a training needs its preset's reserve.
+worst-case clip of its engine fits (about $0.33 with `ltx_modal`), and a training needs its preset's reserve.
 LoRA training has its own breaker (`breaker:train`): a training that cannot load its models never stops images.
 Waiting video and talking jobs fail after 30 minutes (`TIMEOUT`), both on the web (lazy expiry) and in the sweep.
 

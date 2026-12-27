@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
 import { MediaGrid } from "@/components/ds/media-grid/media-grid";
-import { failedVideo, queuedVideo, sampleVideo, storyVideo, talkingVideo } from "./__fixtures__/videos";
+import { failedVideo, queuedVideo, sampleVideo, scriptVideo, storyVideo, talkingVideo } from "./__fixtures__/videos";
 import { VideoTile } from "./video-tile";
 
 const LONG_PROMPT =
@@ -107,5 +107,18 @@ export const StoryTile: Story = {
     const c = within(canvasElement);
     await expect(c.getByTestId("video-story-badge")).toHaveTextContent("Story");
     await expect(c.getByTestId("video-prompt")).toHaveTextContent("she opens her eyes and smiles");
+  },
+};
+
+/** A video from a written story: the Story badge, no character name, and the story cut to one short line. */
+export const ScriptTile: Story = {
+  args: { video: scriptVideo({ prompt: "ANNA: Hello.\n".repeat(400) }) },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-story-badge")).toHaveTextContent("Story");
+    const p = c.getByTestId("video-prompt");
+    await expect((p.getAttribute("title") ?? "").length).toBeLessThanOrEqual(121);
+    await expect(p.textContent).not.toContain("\n");
+    await expect(c.getByText(/Story video ·/)).toBeInTheDocument();
   },
 };

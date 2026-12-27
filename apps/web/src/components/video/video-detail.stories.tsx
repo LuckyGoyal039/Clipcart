@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { NOW, endFrameVideo, failedVideo, queuedVideo, sampleVideo, storyVideo, talkingVideo } from "./__fixtures__/videos";
+import { NOW, coherencyScene, endFrameVideo, failedVideo, queuedVideo, sampleVideo, scriptVideo, storyCoherency, storyVideo, talkingVideo } from "./__fixtures__/videos";
 import { VideoDetail } from "./video-detail";
 
 const meta = {
@@ -166,12 +166,83 @@ export const StoryVideo: Story = {
   },
 };
 
-/** A story rendering its second scene: "Scene 2 of 3" and that scene highlighted. */
+/** A finished story's coherency card: the score and its band, identity, weak and fallback counts. */
+export const StoryCoherencyCard: Story = {
+  args: { video: storyVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("story-coherency")).toHaveAttribute("data-band", "Good");
+    await expect(c.getByTestId("story-coherency-score")).toHaveTextContent("82");
+    await expect(c.getByTestId("story-coherency-counts")).toHaveTextContent("1 weak · 1 fallback");
+  },
+};
+
+/** A story rendering its second scene: "Scene 2 of 3" (1 scene checked so far) and that scene highlighted. */
 export const StoryRendering: Story = {
-  args: { video: storyVideo({ status: "running", stage: "rendering", progress: 40, video: null, completedAt: null }) },
+  args: {
+    video: storyVideo({
+      status: "running",
+      stage: "rendering",
+      progress: 40,
+      video: null,
+      completedAt: null,
+      story: { ...storyVideo().story!, coherency: storyCoherency({ score: null, weak: 0, scenes: [coherencyScene()] }) },
+    }),
+  },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getByTestId("video-story-scene-note")).toHaveTextContent("Scene 2 of 3");
     await expect(c.getAllByTestId("video-story-scene")[1]).toHaveAttribute("aria-current", "step");
+    // No score while it renders: the coherency card waits for the end.
+    await expect(c.queryByTestId("story-coherency")).toBeNull();
+  },
+};
+
+/** A video from a written story: no character link or Source button, the story in its own scroll box, the cast chips,
+ * the score and "Story cut at line 214 (12-minute limit)". */
+export const ScriptDone: Story = {
+  args: { video: scriptVideo() },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-kind-badge")).toHaveTextContent("Story");
+    await expect(c.getByTestId("video-script-length")).toHaveTextContent("144 scenes · 12 min");
+    await expect(c.getByTestId("video-script-text")).toHaveTextContent("ANNA: You're late again.");
+    await expect(c.queryByTestId("video-source")).toBeNull();
+    await expect(c.getAllByTestId("script-cast-chip")).toHaveLength(2);
+    await expect(c.getByTestId("script-cut-note")).toHaveTextContent("Story cut at line 214 (12-minute limit)");
+    await expect(c.getByTestId("script-score")).toHaveAttribute("data-band", "Fair");
+    await expect(c.queryByTestId("script-counters")).toBeNull();
+  },
+};
+
+/** While the pictures and voices are made: one "Preparing" step with the Pictures / Voices / Scenes counters. */
+export const ScriptPreparing: Story = {
+  args: {
+    video: scriptVideo({
+      status: "running",
+      stage: "preparing",
+      progress: 14,
+      video: null,
+      completedAt: null,
+      script: {
+        ...scriptVideo().script!,
+        cut: null,
+        pictures: { done: 12, total: 36 },
+        voices: { done: 30, total: 144 },
+        scenesDone: { done: 0, total: 144 },
+        lipsync: { synced: 0, plain: 0, none: 0 },
+        score: null,
+        weak: 0,
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByTestId("video-step-preparing")).toHaveAttribute("aria-current", "step");
+    await expect(c.queryByTestId("video-step-speaking")).toBeNull();
+    await expect(c.getByTestId("script-count-pictures")).toHaveTextContent("12 / 36");
+    await expect(c.getByTestId("script-count-voices")).toHaveTextContent("30 / 144");
+    await expect(c.getByTestId("script-count-scenes")).toHaveTextContent("0 / 144");
+    await expect(c.queryByTestId("script-cut-note")).toBeNull();
   },
 };

@@ -56,6 +56,16 @@ FINISH_TALKING_SQL = FINISH_VIDEO_SQL.replace(
 )
 if FINISH_TALKING_SQL == FINISH_VIDEO_SQL:  # a V2 edit to FINISH_VIDEO_SQL must not drop the talking columns silently
     raise RuntimeError("videos_db: FINISH_TALKING_SQL replace found nothing")
+# A story's finish: the talking columns plus the final coherency report (videos.coherency, migration 0020; a json
+# string cast to jsonb, numbers and fixed words only).
+FINISH_STORY_SQL = FINISH_TALKING_SQL.replace(
+    "duration_s = %(duration_s)s,",
+    "duration_s = %(duration_s)s,\n       coherency = %(coherency)s::jsonb,",
+)
+if FINISH_STORY_SQL == FINISH_TALKING_SQL:  # same guard: never drop the coherency column silently
+    raise RuntimeError("videos_db: FINISH_STORY_SQL replace found nothing")
+# The live coherency report of a running story, rewritten after every scene (best effort, like write_progress).
+WRITE_COHERENCY_SQL = "UPDATE videos SET coherency = %s::jsonb, updated_at = now() WHERE id = %s AND status = 'running'"
 # V3 end frames: settings.end holds ids only. The live row gives the storage key, scoped to the video's owner and
 # character (a tampered settings.end can never point the worker at another user's or character's image).
 END_IMAGE_SQL = """
@@ -72,6 +82,28 @@ SCENE_IMAGES_SQL = """
 SELECT gi.id::text AS id, gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
  WHERE gi.id = ANY(%(ids)s::uuid[]) AND g.user_id = %(user)s AND g.character_id IS NOT NULL
 """
+
+# Story scripts (videos.kind "script", run by generate_story jobs): no character on the video, so the story SQL above
+# (which needs a character) is never reused. Everything is scoped to the video's user.
+# The keyframes: the generations the web queued in the video's own pack (pack_id = video id), with image 0 when made.
+SCRIPT_KEYFRAMES_SQL = """
+SELECT g.id::text AS id, g.status, gi.id::text AS image_id, gi.storage_key
+  FROM generations g LEFT JOIN generation_images gi ON gi.generation_id = g.id AND gi.position = 0
+ WHERE g.pack_id = %(vid)s AND g.user_id = %(user)s AND g.pack_name = 'video:scenes'
+"""
+# A cast member's picture: any generation image of this user (an AI portrait has no character) ...
+SCRIPT_CAST_IMAGE_SQL = """
+SELECT gi.storage_key FROM generation_images gi JOIN generations g ON g.id = gi.generation_id
+ WHERE gi.id = %(id)s AND g.id = %(gen)s AND g.user_id = %(user)s
+"""
+# ... or an accepted photo of one of this user's characters.
+SCRIPT_CAST_PHOTO_SQL = """
+SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
+ WHERE p.id = %(id)s AND p.character_id = %(char)s AND c.user_id = %(user)s AND p.status = 'accepted'
+"""
+# A script's finish: the story's columns (audio length up to 720000 ms, the voice engine, the final duration up to
+# 720 s and the coherency report; the 0021 CHECKs hold the script limits).
+FINISH_SCRIPT_SQL = FINISH_STORY_SQL
 
 END_PHOTO_SQL = """
 SELECT p.storage_key FROM character_photos p JOIN characters c ON c.id = p.character_id
@@ -94,7 +126,7 @@ class VideoRepo:
         return row["storage_key"] if row else None
 
     def load_scenes(self, video_id: str) -> Any:
-        """videos.scenes of a story (a list of {generationId, imageId, motion, camera}), or None."""
+        """videos.scenes of a story (a list of {generationId, imageId, motion, camera, seq, join, place}), or None."""
         row = self.conn.execute(LOAD_SCENES_SQL, (video_id,)).fetchone()
         return row["scenes"] if row else None
 
@@ -102,6 +134,23 @@ class VideoRepo:
         """{image id (lower case): storage key} of the scene images that still exist and are this user's."""
         rows = self.conn.execute(SCENE_IMAGES_SQL, {"ids": list(image_ids), "user": video["user_id"]}).fetchall()
         return {str(r["id"]).lower(): r["storage_key"] for r in rows}
+
+    def load_script_keyframes(self, video: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """A script's keyframe generations: {generation id (lower case): {status, image_id, storage_key}}; the
+        image fields are None until the generation saved its image 0."""
+        rows = self.conn.execute(SCRIPT_KEYFRAMES_SQL, {"vid": video["id"], "user": video["user_id"]}).fetchall()
+        return {str(r["id"]).lower(): {"status": r["status"], "image_id": r["image_id"],
+                                       "storage_key": r["storage_key"]} for r in rows}
+
+    def load_cast_image(self, video: dict[str, Any], ref: Any) -> str | None:
+        """A cast member's picture (clipcart_core.video.script.ImageRef): its storage key, or None when the row is
+        gone or not this user's."""
+        if ref.kind == "generation_image":
+            sql, params = SCRIPT_CAST_IMAGE_SQL, {"id": ref.image_id, "gen": ref.generation_id}
+        else:
+            sql, params = SCRIPT_CAST_PHOTO_SQL, {"id": ref.photo_id, "char": ref.character_id}
+        row = self.conn.execute(sql, {**params, "user": video["user_id"]}).fetchone()
+        return row["storage_key"] if row else None
 
     def mark_started(self, video_id: Any, stage: str, progress: int, engine: str, gpu_type: str) -> None:
         self.conn.execute(
@@ -120,6 +169,10 @@ class VideoRepo:
             "UPDATE videos SET stage = %s, progress = %s, updated_at = now() WHERE id = %s AND status = 'running'",
             (stage, progress, video_id),
         )
+
+    def write_coherency(self, video_id: Any, doc: dict[str, Any]) -> None:
+        """A story's live coherency report (the scenes done so far, no score yet). Guarded by status = running."""
+        self.conn.execute(WRITE_COHERENCY_SQL, (json.dumps(doc), video_id))
 
     def touch(self, job: dict[str, Any], video_id: Any) -> None:
         cur = self.conn.execute(TOUCH_SQL, {"job": job["id"], "worker": self.worker_id, "vid": video_id})

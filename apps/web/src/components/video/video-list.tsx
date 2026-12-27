@@ -54,8 +54,12 @@ export function VideoList() {
         <EmptyState
           icon={Clapperboard}
           title={filter === "all" ? "No videos yet" : "Nothing here"}
-          body={filter === "all" ? "Open one of your images or an accepted photo and choose Animate." : "No videos with this status right now."}
-          action={<LinkButton href="/gallery">Go to the gallery</LinkButton>}
+          body={
+            filter === "all"
+              ? "Paste a story and get a whole video, or open one of your images and choose Animate."
+              : "No videos with this status right now."
+          }
+          action={filter === "all" ? <LinkButton href="/videos/new">New video</LinkButton> : <LinkButton href="/gallery">Go to the gallery</LinkButton>}
           testId="videos-empty"
         />
       ) : items ? (

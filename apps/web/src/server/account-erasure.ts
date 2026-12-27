@@ -9,7 +9,7 @@
  *  2. Storage pass 1: every object under u/{userId}/ (retried a few times inside the request). If storage still
  *     fails: 503 STORAGE_UNAVAILABLE and the database is not touched, so the account stays and a retry is safe.
  *  3. One transaction: the user's jobs (every type and status: generate jobs by generationId, analyze_photos and
- *     generate_video jobs by characterId), verification rows, then the user row, which cascades to sessions,
+ *     generate_video jobs by characterId, video jobs also by videoId: a story script has no character), verification rows, then the user row, which cascades to sessions,
  *     accounts, characters, photos (with face embeddings), generations, images and videos (videos.user_id and
  *     videos.character_id both cascade). usage_events rows stay for cost totals but lose their user
  *     (ON DELETE SET NULL). Video files live under u/{userId}/ too, so both storage passes cover them.
@@ -115,6 +115,7 @@ export async function eraseUser(
         delete from jobs
          where payload->>'generationId' in (select id::text from generations where user_id = ${user.id})
             or payload->>'characterId' in (select id::text from characters where user_id = ${user.id})
+            or payload->>'videoId' in (select id::text from videos where user_id = ${user.id})
             or (type = 'face_compare' and payload->>'userId' = ${user.id})
         returning 1)
       select count(*)::int as n from gone`);

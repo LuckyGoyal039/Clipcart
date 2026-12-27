@@ -195,8 +195,8 @@ def test_drain_keeps_a_worst_case_clip_in_reserve_before_claiming_a_video():
     spec = c.REMOTE_ENGINES["ltx_modal"]
     worst_clip = costs.remote_cost_of(780 + float(spec["tail_s"]), spec) + costs.cost_of(c.MEDIA_CLIP_JOB_S, c.MEDIA_POOL)
     assert costs.media_reserve_usd("ltx_modal") >= worst_clip
-    assert Decimal("0.28") < costs.media_reserve_usd("ltx_modal") < Decimal("0.32")
-    assert costs.media_reserve_usd("kenburns") < Decimal("0.05")
+    assert Decimal("0.31") < costs.media_reserve_usd("ltx_modal") < Decimal("0.34")  # web LTX_VIDEO_RESERVE_USD 0.33
+    assert costs.media_reserve_usd("kenburns") < Decimal("0.06")  # the 8 GiB media job alone (web default reserve 0.10)
     s = CloudSettings.from_environ({"DAILY_BUDGET_USD": "1.00", "MONTHLY_BUDGET_USD": "10",
                                     "CLIPCART_VIDEO_ENGINE": "ltx_modal"})
     assert s.over_budget(Decimal("0.999"), Decimal("0.999"), costs.media_reserve_usd(s.video_engine)) == "daily"

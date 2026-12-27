@@ -15,6 +15,7 @@ import {
   MAX_ACTIVE_IMAGES,
   activeLoad,
   imagesUsedToday,
+  notKeyframe,
   secondsUntilUtcMidnight,
 } from "@/server/guards";
 import {
@@ -32,7 +33,7 @@ import { readyLoraIds, reservedTrainingUsd } from "@/server/loras";
 import { newestFirst, olderThan } from "@/server/pagination";
 import { assertReadyForMethod } from "@/server/photo-analysis";
 import { assertCapacity } from "@/server/capacity";
-import { scheduleWake } from "@/server/wake";
+import { maybeRewake, scheduleWake } from "@/server/wake";
 
 export const GET = authed(async ({ req, user, requestId }) => {
   const q = parseQuery(req, listGenerationsQuerySchema);
@@ -47,6 +48,8 @@ export const GET = authed(async ({ req, user, requestId }) => {
         q.characterId ? eq(generations.characterId, q.characterId) : undefined,
         q.status ? eq(generations.status, q.status) : undefined,
         q.packId ? eq(generations.packId, q.packId) : undefined,
+        // A story script's scene keyframes belong to their video: never in the feed, gallery, pickers or character page.
+        notKeyframe,
         olderThan(generations.createdAt, generations.id, cur),
       ),
     )
@@ -54,6 +57,12 @@ export const GET = authed(async ({ req, user, requestId }) => {
     .limit(q.limit + 1);
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
+  // A pack (a photoshoot pack or a storyboard of up to 36 keyframes) can outlast one GPU drain, and its page polls
+  // this list, not GET /generations/{id}: re-wake the worker for the pack's oldest queued image (rate-limited there).
+  if (q.packId) {
+    const oldestQueued = page.findLast((g) => g.status === "queued");
+    if (oldestQueued) await maybeRewake(oldestQueued, requestId);
+  }
   return json({
     data: await serializeGenerations(page),
     nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,

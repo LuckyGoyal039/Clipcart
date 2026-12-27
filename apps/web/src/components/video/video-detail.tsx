@@ -11,9 +11,11 @@ import { ImageFrame } from "@/components/ds/image-frame/image-frame";
 import { LinkButton } from "@/components/ds/link-button/link-button";
 import { StatusBadge } from "@/components/ds/status-badge/status-badge";
 import { ShareButton } from "@/components/share-button";
-import { storySceneOf } from "@/lib/story-schemas";
+import { storySceneNow } from "@/lib/story-schemas";
 import { GENERATION_STATUS } from "@/lib/ui-config/generation-status";
 import { ASPECT_LABEL, CAMERA_LABEL, intensityWord, type Video, type VideoStoryScene } from "@/lib/video-types";
+import { ScriptProgress } from "./script-progress";
+import { StoryCoherencyCard } from "./story-coherency";
 import { VideoPlayer } from "./video-player";
 import { VideoProgress } from "./video-progress";
 
@@ -29,16 +31,35 @@ export type VideoDetailProps = {
   className?: string;
 };
 
-export const sourceHref = (v: Pick<Video, "source" | "characterId">): string | null =>
-  v.source.generationId ? `/generations/${v.source.generationId}` : v.source.kind === "character_photo" ? `/characters/${v.characterId}` : null;
+/** Where the clip's source image came from; null when it was deleted, and for a story video (its source is an
+ * internal scene picture, not one of the user's images). */
+export const sourceHref = (v: Pick<Video, "source" | "characterId"> & Partial<Pick<Video, "kind">>): string | null =>
+  v.kind === "script"
+    ? null
+    : v.source.generationId
+      ? `/generations/${v.source.generationId}`
+      : v.source.kind === "character_photo" && v.characterId
+        ? `/characters/${v.characterId}`
+        : null;
 
 /** Where the end frame came from (its generation, or the character's photos); null when it was deleted. */
 export const endFrameHref = (v: Pick<Video, "endFrame" | "characterId">): string | null =>
-  !v.endFrame ? null : v.endFrame.generationId ? `/generations/${v.endFrame.generationId}` : v.endFrame.photoId ? `/characters/${v.characterId}` : null;
+  !v.endFrame
+    ? null
+    : v.endFrame.generationId
+      ? `/generations/${v.endFrame.generationId}`
+      : v.endFrame.photoId && v.characterId
+        ? `/characters/${v.characterId}`
+        : null;
 
 const endFrameGone = (v: Pick<Video, "endFrame">) => !!v.endFrame && !v.endFrame.imageId && !v.endFrame.photoId;
 
 const fmtBytes = (n: number | null) => (n == null ? "-" : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+/** 260 → "4 min 20 s", 45 → "45 s". */
+export const fmtMinutes = (s: number) => {
+  const t = Math.max(0, Math.round(s));
+  return t < 60 ? `${t} s` : `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ""}`;
+};
 const fmtMs = (n: number | null) => (n == null ? "-" : n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 
 /**
@@ -52,12 +73,16 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
   const ratio = file?.width && file.height ? { width: file.width, height: file.height } : undefined;
   const talk = v.kind === "talking" ? v.talking : null;
   const story = v.kind === "story" ? v.story : null;
+  // A video made from a written story (kind "script"): its prompt is the whole story, its cast is in `script`.
+  const script = v.kind === "script" ? v.script : null;
+  const scripted = v.kind === "script";
+  const lipTotal = script ? script.lipsync.synced + script.lipsync.plain + script.lipsync.none : 0;
   // A talking clip's accessible name is short; its script is the description (a 500-character name helps nobody).
-  const label = talk ? "Talking video" : story ? "Story video" : v.prompt;
+  const label = talk ? "Talking video" : story || scripted ? "Story video" : v.prompt;
   const hasScript = !!talk || (!!story && v.prompt.length > 0);
   const transcriptId = `video-transcript-${v.id}`;
   const meta: [string, string][] = [
-    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${talk || story ? "~" : ""}${v.durationS} s`],
+    ["Duration", file?.durationMs != null ? fmtMs(file.durationMs) : `${talk || story || scripted ? "~" : ""}${v.durationS} s`],
     ["Size", file?.width && file.height ? `${file.width}×${file.height}` : "-"],
     ["File", fmtBytes(file?.sizeBytes ?? null)],
     ["FPS", file?.fps != null ? String(file.fps) : "-"],
@@ -71,7 +96,14 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             ["Scenes", String(story.scenes.length)],
             ["Voiceover", story.voiceLabel ?? "None"],
           ] as [string, string][])
-        : ([
+        : scripted
+          ? ([
+              ["Scenes", script ? String(script.scenes) : "-"],
+              ["Characters", script ? String(script.cast.length) : "-"],
+              ["Narrator", script?.narrator?.voiceLabel ?? "None"],
+              ["Lip-sync", script && lipTotal > 0 ? `${script.lipsync.synced} of ${lipTotal} scenes` : "-"],
+            ] as [string, string][])
+          : ([
             ["Camera", CAMERA_LABEL[v.camera]],
             ["Intensity", v.camera === "static" ? "-" : `${v.intensity} · ${intensityWord(v.intensity)}`],
             ["End frame", !v.endFrame ? "None" : endFrameGone(v) ? "Deleted" : v.endFrame.kind === "generation_image" ? "Generated image" : "Photo"],
@@ -115,7 +147,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center gap-1.5">
             {!active && <StatusBadge status={v.status} config={GENERATION_STATUS} size="md" testId="video-status" />}
-            {v.characterName && (
+            {v.characterName && v.characterId && (
               <Link href={`/characters/${v.characterId}`} className="min-w-0 max-w-full rounded-pill focus-ring">
                 <Badge className="hover:text-fg">{v.characterName}</Badge>
               </Link>
@@ -136,13 +168,38 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
                   {story.scenes.length} scenes · {v.durationS} s
                 </Badge>
               </>
+            ) : scripted ? (
+              <>
+                <Badge icon={Clapperboard} testId="video-kind-badge">
+                  Story
+                </Badge>
+                <Badge testId="video-script-length">
+                  {script ? `${script.scenes} scenes · ` : ""}
+                  {fmtMinutes(v.durationS)}
+                </Badge>
+              </>
             ) : (
               <Badge testId="video-camera">
                 {v.durationS} s · {CAMERA_LABEL[v.camera]}
               </Badge>
             )}
           </div>
-          {story && !hasScript ? (
+          {scripted ? (
+            <div>
+              <h2 className="mb-1 text-label uppercase text-muted">Story</h2>
+              {/* The whole story (up to 30,000 characters) scrolls in its own box; focusable so keyboards can scroll it. */}
+              <div
+                role="region"
+                aria-label="Story text"
+                tabIndex={0}
+                dir="auto"
+                className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-surface-2 p-3 font-mono text-sm leading-relaxed text-fg wrap-anywhere focus-ring"
+                data-testid="video-script-text"
+              >
+                {v.prompt}
+              </div>
+            </div>
+          ) : story && !hasScript ? (
             <p className="text-sm text-muted" data-testid="video-story-no-voiceover">
               No voiceover.
             </p>
@@ -167,6 +224,7 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
             <VideoProgress
               kind={v.kind}
               sceneCount={story?.scenes.length}
+              scenesDone={story?.coherency?.scenes.length ?? null}
               status={v.status}
               stage={v.stage}
               progress={v.progress}
@@ -192,7 +250,22 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
           )}
         </Card>
 
-        {story && <StoryScenesCard video={v} scenes={story.scenes} />}
+        {scripted && (
+          <ScriptProgress
+            active={active}
+            pictures={script?.pictures ?? null}
+            voices={script?.voices ?? null}
+            scenes={script?.scenesDone ?? null}
+            cast={(script?.cast ?? []).map((m) => ({ name: m.name, voiceLabel: m.voiceLabel, thumbnailUrl: m.thumbnailUrl, characterId: m.characterId }))}
+            narrator={script?.narrator?.voiceLabel ?? null}
+            cut={script?.cut ?? null}
+            score={script?.score ?? null}
+            weak={script?.weak ?? 0}
+            lipsync={script && lipTotal > 0 ? { synced: script.lipsync.synced, total: lipTotal } : null}
+          />
+        )}
+        {story?.coherency && <StoryCoherencyCard coherency={story.coherency} />}
+        {story && <StoryScenesCard video={v} scenes={story.scenes} done={story.coherency?.scenes.length ?? null} />}
         {v.endFrame && <EndFrameCard video={v} />}
 
         <Card>
@@ -245,8 +318,8 @@ export function VideoDetail({ video: v, onCancel, canceling, onDelete, onExpired
 }
 
 /** A story's scenes in order: thumbnail (linking to its generation), motion line and camera. */
-function StoryScenesCard({ video: v, scenes }: { video: Video; scenes: VideoStoryScene[] }) {
-  const current = v.status === "running" ? storySceneOf(v.progress, scenes.length) : null;
+function StoryScenesCard({ video: v, scenes, done }: { video: Video; scenes: VideoStoryScene[]; done: number | null }) {
+  const current = v.status === "running" ? storySceneNow(v.progress, scenes.length, done) : null;
   return (
     <Card padding="sm" testId="video-story-scenes">
       <h2 className="mb-3 text-label uppercase text-muted">Scenes</h2>
@@ -281,6 +354,7 @@ function StoryScenesCard({ video: v, scenes }: { video: Video; scenes: VideoStor
               <div className="min-w-0">
                 <p className="text-caption text-muted">
                   Scene {i + 1} · {CAMERA_LABEL[sc.camera]}
+                  {sc.place && (i === 0 || scenes[i - 1].seq !== sc.seq) ? ` · ${sc.place}` : ""}
                 </p>
                 <p className="text-sm text-fg wrap-anywhere" dir="auto">
                   {gone ? "Image deleted" : sc.motion}

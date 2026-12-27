@@ -25,9 +25,14 @@ describe("activeNavId", () => {
   it("uses custom matchers (gallery also owns /generations/*)", () => {
     expect(activeNavId(APP_NAV, "/generations/42")).toBe("gallery");
     expect(activeNavId(APP_NAV, "/generations")).toBe("gallery");
-    expect(activeNavId(APP_NAV, "/videos")).toBe("gallery");
-    expect(activeNavId(APP_NAV, "/videos/42")).toBe("gallery");
-    expect(activeNavId(APP_NAV, "/videos/new?imageId=1")).toBe("gallery");
+    expect(activeNavId(APP_NAV, "/videos-old")).toBeNull();
+  });
+  it("Videos owns the video pages and the storyboard (/story)", () => {
+    expect(activeNavId(APP_NAV, "/videos")).toBe("videos");
+    expect(activeNavId(APP_NAV, "/videos/42")).toBe("videos");
+    expect(activeNavId(APP_NAV, "/videos/new")).toBe("videos");
+    expect(activeNavId(APP_NAV, "/videos/new?imageId=1")).toBe("videos");
+    expect(activeNavId(APP_NAV, "/story")).toBe("videos");
     expect(activeNavId(APP_NAV, "/videos-old")).toBeNull();
   });
   it("returns null when nothing matches", () => {
@@ -53,11 +58,12 @@ describe("activeNavId", () => {
 });
 
 describe("the simple app nav", () => {
-  it("is Home, Create, Characters, Gallery; no How it works, Account or Leaderboard", () => {
+  it("is Home, Create, Characters, Videos, Gallery; no How it works, Account or Leaderboard", () => {
     expect(APP_NAV.primary.map((i) => [i.label, i.href])).toEqual([
       ["Home", "/home"],
       ["Create", "/create"],
       ["Characters", "/characters"],
+      ["Videos", "/videos"],
       ["Gallery", "/gallery"],
     ]);
     expect(APP_NAV.secondary ?? []).toEqual([]);

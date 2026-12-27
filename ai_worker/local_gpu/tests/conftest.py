@@ -36,6 +36,7 @@ class FakeRepo:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.generations: dict[str, dict[str, Any]] = {}
         self.photos: list[dict[str, Any]] = []
+        self.ref_images: dict[tuple[str, str], dict[str, Any]] = {}  # (user id, image id) -> row (reference_image)
         self.images: dict[tuple[str, int], dict[str, Any]] = {}
         self.videos: dict[str, dict[str, Any]] = {}  # shared with test_video_job.FakeVideoRepo
         self.progress: list[tuple[str, int]] = []
@@ -78,6 +79,10 @@ class FakeRepo:
 
     def reference_photo(self, character_id: str) -> dict[str, Any] | None:
         return next((p for p in self.photos if p["character_id"] == character_id), None)
+
+    def reference_image(self, user_id: str, image_id: str) -> dict[str, Any] | None:
+        self.calls.append("reference_image")
+        return self.ref_images.get((user_id, image_id))
 
     def mark_started(self, gid: str, stage: str, progress: int) -> None:
         self.generations[gid].update(status="running", stage=stage, progress=progress)

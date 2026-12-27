@@ -1,4 +1,4 @@
-import { House, Images, Sparkles, Trophy, Users, type LucideIcon } from "lucide-react";
+import { Clapperboard, House, Images, Sparkles, Trophy, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   id: string;
@@ -18,7 +18,8 @@ export const HOME_HREF = "/home";
 export const PROFILE_HREF = "/profile";
 
 /**
- * The signed-in app navigation. AppShell renders it: the four places people work in.
+ * The signed-in app navigation. AppShell renders it: the five places people work in (Videos: the list and "New video",
+ * a whole video made from a written story).
  * The system design page (/how-it-works) is for recruiters, so it is linked from the public pages only.
  * Account lives in the avatar menu (Profile); the public leaderboard is linked from the landing page.
  */
@@ -28,13 +29,14 @@ export const APP_NAV: NavConfig = {
     // The ad maker (/ad) is a kind of creating.
     { id: "create", label: "Create", href: "/create", icon: Sparkles, match: (p) => isUnder(p, "/ad"), testId: "nav-create" },
     { id: "characters", label: "Characters", href: "/characters", icon: Users, testId: "nav-characters" },
+    { id: "videos", label: "Videos", href: "/videos", icon: Clapperboard, match: (p) => isUnder(p, "/story"), testId: "nav-videos" },
     {
       id: "gallery",
       label: "Gallery",
       href: "/gallery",
       icon: Images,
-      // A generation's detail page and the video pages belong to the gallery.
-      match: (p) => isUnder(p, "/generations") || isUnder(p, "/videos"),
+      // A generation's detail page belongs to the gallery (the video pages have their own item).
+      match: (p) => isUnder(p, "/generations"),
       testId: "nav-gallery",
     },
   ],

@@ -36,7 +36,7 @@ from clipcart_core.log import get_logger
 from clipcart_core.timing import Deadline
 
 from clipcart_local import analyze, face_compare, policy, story_job, talking_job, video_job
-from clipcart_local.db import JOB_TYPES, LostLock
+from clipcart_local.db import JOB_TYPES, LostLock, payload_uuid
 from clipcart_local.loras import LoraStore, NoLoraStore
 from clipcart_local.policy import Failure
 from clipcart_local.progress import ProgressWriter
@@ -56,7 +56,9 @@ DEFAULT_DEADLINE_S = 900.0
 DEFAULT_VIDEO_DEADLINE_S = 600.0
 # A talking video: up to 180 s of speech, then the clip (Kokoro about 110 s + Ditto about 580 s on Modal, plus cold
 # starts). The cloud media pool's MEDIA_CLIP_JOB_S (1200) is this plus source, probe, poster and upload. A story's
-# deadline grows with its scenes (clipcart_local.story_policy.story_deadline_s; MEDIA_JOB_MAX_S covers the longest).
+# deadline grows with its scenes (clipcart_local.story_policy.story_deadline_s: 150 s per 5 s scene, the voice and
+# the join; MEDIA_JOB_MAX_S covers the longest, 36 scenes); each of its AI renders is capped by the video deadline
+# and by the time the rest of the story still needs (story_policy.attempt_cap_s).
 DEFAULT_TALKING_DEADLINE_S = 1080.0
 STALE_AFTER = timedelta(minutes=10)
 
@@ -86,6 +88,9 @@ class Runtime:
     tts_engine: Any = None  # clipcart_core.talking TTS engine (generate_talking), checked at startup
     talking_engine: Any = None  # clipcart_core.talking talking engine (generate_talking), checked and loaded at startup
     talking_gpu_type: str | None = None  # videos.gpu_type of talking jobs when it differs (Modal: ditto_modal = L4)
+    # clipcart_core.lipsync engine of story scripts (generate_story jobs of kind "script"); None = no lip-sync (the
+    # job records lipsync "none"). The cloud media pool passes it with the video engine (lipsync.registry follows it).
+    lipsync_engine: Any = None
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 
@@ -102,6 +107,12 @@ def _generation_id(job: dict[str, Any]) -> str | None:
     payload = job.get("payload")
     gid = payload.get("generationId") if isinstance(payload, dict) else None
     return gid if isinstance(gid, str) and gid else None
+
+
+def reference_image_id(gen: dict[str, Any]) -> str | None:
+    """settings.referenceImageId of a generation when it is a uuid string (a story script's keyframe of an
+    AI-portrait cast member), else None."""
+    return payload_uuid(gen.get("settings"), "referenceImageId")
 
 
 def invalid_payload_failure(why: str) -> Failure:
@@ -145,10 +156,16 @@ def process_job(rt: Runtime, job: dict[str, Any]) -> JobResult:
     progress.update("starting_gpu")
     jlog.info("job_claimed")
 
-    # A generation with no character (plain text-to-image) has no reference photo: no face to copy or score.
+    # A generation with no character (plain text-to-image) has no reference photo: no face to copy or score. A story
+    # script's keyframe of an AI-portrait cast member names its reference image instead (settings.referenceImageId,
+    # a generation image of the same user; never a storage key).
     reference: bytes | None = None
-    photo = rt.repo.reference_photo(gen["character_id"]) if gen.get("character_id") is not None else None
-    if photo is None and str(gen.get("face_method") or "") in policy.REFERENCE_METHODS:
+    ref_image = reference_image_id(gen)
+    if ref_image is not None:
+        photo = rt.repo.reference_image(gen["user_id"], ref_image)
+    else:
+        photo = rt.repo.reference_photo(gen["character_id"]) if gen.get("character_id") is not None else None
+    if photo is None and (ref_image is not None or str(gen.get("face_method") or "") in policy.REFERENCE_METHODS):
         return _fail(rt, job, gen["id"], policy.missing_reference_failure(), jlog)
     if photo is not None:
         try:

@@ -13,6 +13,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { deleteTestUsers, testEmail } from "./support/cleanup";
 import { signUp } from "./support/flow";
 import { addReferencePhoto, seedGeneration, userIdByEmail } from "./support/seed";
+import { VOICES } from "../src/lib/voices";
 
 test.describe.configure({ mode: "serial" });
 
@@ -223,7 +224,9 @@ test("talk (V4): the image and photo Make it talk links open a form with a scrip
   await expect(script).toHaveAttribute("dir", "auto");
   await expect(script).not.toHaveAttribute("maxlength");
   const voices = page.getByRole("group", { name: "Voice" }).getByRole("radio");
-  expect(await voices.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).type))).toEqual(["radio", "radio"]);
+  // One native radio per voice in the catalogue (V4's two, widened for story scripts; the picker lists them all).
+  expect(await voices.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).type))).toEqual(VOICES.map(() => "radio"));
+  await expect(page.getByRole("group", { name: "Voice" }).getByRole("radio", { checked: true })).toHaveCount(1);
   const aspect = page.getByRole("radiogroup", { name: "Aspect" }).getByRole("radio");
   expect(await aspect.evaluateAll((els) => els.filter((e) => e.getAttribute("tabindex") === "0").length)).toBe(1);
   await expect(page.getByTestId("talk-submit")).toBeDisabled();
