@@ -114,13 +114,13 @@ LATENTSYNC_COMMIT = "7b380d6adde7aa23cba4a53bb15cd5cfb3c168e7"
 LATENTSYNC_REPO = "ByteDance/LatentSync-1.5"
 LATENTSYNC_REV = "32a20d29aead0498e3e885e90dbbe8027da1b61b"
 LATENTSYNC_FILES = {
-    "latentsync_unet.pt": "6440b49a8ccceff56cdc001f5f17605216337f5bbd66fa360139768926e23f51",
+    "latentsync_unet.pt": "6440b49a7ccceff56cdc001f5f17605216337f5bbd66fa360139768926e23f51",
     "whisper/tiny.pt": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9",
 }
 SD_VAE_REPO = "stabilityai/sd-vae-ft-mse"
 SD_VAE_REV = "31f26fdeee1355a5c34592e401dd41e45d25a493"
 SD_VAE_FILES = {
-    "config.json": "56c2b275de670c41e7cc5e260205758045f40e25df472ce3354193d3a52f879a",
+    "config.json": "92d3dfb746fca211a2c9e019e285f8597412211728dce3c5bcf4eda0f2d62e7e",
     "diffusion_pytorch_model.safetensors": "a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815",
 }
 BUFFALO_L_URL = "https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip"
@@ -213,11 +213,12 @@ lipsync_image = (
         "torch==2.5.1", "torchvision==0.20.1", "diffusers==0.32.2", "transformers==4.48.0", "accelerate==0.26.1",
         "huggingface-hub==0.30.2", "einops==0.7.0", "omegaconf==2.3.0", "opencv-python-headless==4.9.0.80",
         "decord==0.6.0", "librosa==0.10.1", "python_speech_features==0.6", "ffmpeg-python==0.2.0",
-        "imageio==2.31.1", "imageio-ffmpeg==0.5.1", "numpy==1.26.4", "kornia==0.8.0", "onnxruntime-gpu==1.21.0",
+        "imageio==2.36.1", "imageio-ffmpeg==0.5.1", "numpy==1.26.4", "kornia==0.8.0", "onnxruntime-gpu==1.21.0",
         "DeepCache==0.1.1", "soundfile==0.13.0", "matplotlib==3.9.2", "tqdm==4.67.1", "cython==3.0.11",
         "setuptools==75.1.0", "scikit-image==0.24.0", "pillow==11.0.0",
     )
-    .pip_install("insightface==0.7.3", extra_options="--no-build-isolation")
+    # numpy pinned again here: insightface's own unpinned numpy would pull numpy 2.x and break opencv (built for 1.x).
+    .pip_install("insightface==0.7.3", "numpy==1.26.4", extra_options="--no-build-isolation")
     .run_commands(
         f"git clone --quiet {LATENTSYNC_GIT} {LATENTSYNC_CODE} && cd {LATENTSYNC_CODE}"
         f" && git checkout --quiet {LATENTSYNC_COMMIT} && rm -rf .git assets checkpoints",
