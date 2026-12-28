@@ -146,7 +146,7 @@ including the container's boot and 60 s idle tail; about 80 s from clicking Gene
 5. Deploy: `$env:CLIPCART_ALLOW_PAID = "1"` then
    `uv run --frozen python -m clipcart_worker.cloud.ops deploy --env main --confirm --i-mean-prod`.
    Once, for the "LTX 13B" choice of story videos (with `ltx_modal`): download its weights into the Volume
-   (~48 GB in, ~38 GB stored; about 30-40 minutes of a CPU container, roughly $0.50):
+   (~48 GB in, 38.1 GB stored; done 2026-12-28 in 152 s of a CPU container, about $0.05; it skips when READY.json exists):
    `$env:CLIPCART_REAL_MODELS = "1"` then `modal run --env main ai_worker/real_models/rm_app.py::fetch_ltx13`.
    Until then the 13B class answers ENGINE_UNAVAILABLE (weights_missing), so such a video's scenes come out as Ken Burns.
 6. In Vercel (Production) set the names in the table above: `MODAL_WAKE_URL` and `MODAL_WAKE_TOKEN` from
