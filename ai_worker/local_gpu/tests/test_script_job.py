@@ -481,6 +481,35 @@ def test_scenes_past_the_limit_are_cut(rt, monkeypatch):
     assert len(rt.video_engine.made) == 2 and rt.repo.jobs[VJOB]["result"]["cut"] is True
 
 
+# ------------------------------------------------------------------ video models (the form's dropdown)
+def test_ltx_13b_renders_on_its_own_engine_and_cuts_at_one_minute(rt, sff, monkeypatch):
+    big = ScriptEngine(events=rt.vrepo.events, made=rt.video_engine.frames_made)
+    rt.video_engines = {"ltx13_modal": big}
+    seen: list[int] = []
+    real = script.real_cut
+
+    def cut(frames, fps=25, max_s=720):
+        seen.append(max_s)
+        return real(frames, fps, max_s)
+
+    monkeypatch.setattr(script, "real_cut", cut)
+    assert run(rt, add_script(rt, settings=_settings(model="ltx_13b"))).status == "succeeded"
+    assert len(big.made) == 3 and rt.video_engine.made == []  # every scene on the 13B engine, none on the 2B
+    assert seen == [script.SCRIPT_13B_MAX_S] == [60]
+
+
+def test_ltx_13b_without_its_engine_fails_retryable_before_any_render(rt):
+    rt.video_engines = {}
+    run(rt, add_script(rt, settings=_settings(model="ltx_13b")))
+    assert rt.repo.videos[VID]["status"] == "queued" and rt.video_engine.made == [] and rt.tts_engine.calls == []
+
+
+def test_ltx_2b_and_rows_without_a_model_use_the_configured_engine(rt):
+    rt.video_engines = {"ltx13_modal": ScriptEngine(events=rt.vrepo.events, made=rt.video_engine.frames_made)}
+    assert run(rt, add_script(rt, settings=_settings(model="ltx_2b"))).status == "succeeded"
+    assert len(rt.video_engine.made) == 3 and rt.video_engines["ltx13_modal"].made == []
+
+
 # ------------------------------------------------------------------ threads
 def test_a_lost_lock_stops_every_scene(rt):
     class Stealing(ScriptEngine):

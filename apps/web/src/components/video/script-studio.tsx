@@ -15,6 +15,7 @@ import {
   genderOf,
   parseScript,
   planScript,
+  scriptMaxS,
   voicesFor,
   type ScriptGender,
   type ScriptImageRef,
@@ -87,7 +88,10 @@ function Studio({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
   const parsed = useMemo(() => parseScript(story), [story]);
   const onScreen = parsed.characters.filter((c) => c.index !== null);
   const narratorWanted = draft.narrator || onScreen.length === 0;
-  const plan = useMemo(() => (parsed.problems.length === 0 && parsed.scenes.length > 0 ? planScript(parsed, { narrator: narratorWanted }) : null), [parsed, narratorWanted]);
+  const plan = useMemo(
+    () => (parsed.problems.length === 0 && parsed.scenes.length > 0 ? planScript(parsed, { narrator: narratorWanted, maxS: scriptMaxS(draft.model) }) : null),
+    [parsed, narratorWanted, draft.model],
+  );
   const narratorOn = plan?.narrator ?? narratorWanted;
   const narratorLocked = onScreen.length === 0 || !!plan?.narratorForced;
   const narratorVoice = narratorOn ? draft.narratorVoice : null;
@@ -292,6 +296,7 @@ function Studio({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
       cast: rows.map((r) => ({ key: r.key, description: r.description.trim(), gender: r.gender, voice: r.voice, image: r.image })),
       narrator: narratorVoice ? { voice: narratorVoice } : null,
       aspect: draft.aspect,
+      model: draft.model,
       ...(draft.style.trim() ? { style: draft.style.trim() } : {}),
     };
     try {
@@ -346,7 +351,7 @@ function Studio({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
   }
   return (
     <ScriptWriter
-      values={{ story: draft.story, narrator: draft.narrator, aspect: draft.aspect, style: draft.style }}
+      values={{ story: draft.story, narrator: draft.narrator, aspect: draft.aspect, style: draft.style, model: draft.model }}
       onChange={(patch) => {
         setError(null);
         update(patch);

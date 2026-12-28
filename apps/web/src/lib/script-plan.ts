@@ -1,7 +1,7 @@
 /**
  * The shot plan of a parsed story (pure; the form shows its length, the API stores it).
  *
- * Scenes: one per parsed scene, in order, until the video would pass SCRIPT_MAX_S seconds or SCRIPT_MAX_SCENES scenes;
+ * Scenes: one per parsed scene, in order, until the video would pass the model's longest video (SCRIPT_MAX_S, or less) or SCRIPT_MAX_SCENES scenes;
  * the rest is cut with no warning (plannedCut names the first story line left out; the worker may cut earlier once it
  * has measured the real speech).
  *
@@ -66,8 +66,12 @@ export function sceneSeconds(text: string, spoken: boolean): number {
   return Math.max(SCRIPT_MIN_SCENE_S, cpLen(text) / SCRIPT_CHARS_PER_SECOND + LEAD_S + TAIL_S + 2 * SCRIPT_PAD_S);
 }
 
-/** Plan the scenes, setups and length. `narrator`: does the narrator read the action lines? */
-export function planScript(parsed: ParsedScript, opts: { narrator: boolean }): ScriptPlan {
+/**
+ * Plan the scenes, setups and length. `narrator`: does the narrator read the action lines? `maxS`: the longest video
+ * (the model's, scriptMaxS; default SCRIPT_MAX_S).
+ */
+export function planScript(parsed: ParsedScript, opts: { narrator: boolean; maxS?: number }): ScriptPlan {
+  const maxS = Math.min(SCRIPT_MAX_S, opts.maxS ?? SCRIPT_MAX_S);
   const castOf = new Map(parsed.characters.map((c) => [c.key, c.index] as const));
   const castSize = parsed.characters.filter((c) => c.index !== null).length;
   const offScreen = parsed.scenes.some((s) => s.kind === "dialogue" && castOf.get(s.speaker ?? "") == null);
@@ -84,7 +88,7 @@ export function planScript(parsed: ParsedScript, opts: { narrator: boolean }): S
     const spoken = s.kind === "dialogue" || narrator;
     const len = sceneSeconds(s.text, spoken);
     const next = total + len - (drafts.length > 0 ? SCRIPT_SEAM_S : 0);
-    if (drafts.length >= SCRIPT_MAX_SCENES || next > SCRIPT_MAX_S + 1e-9) {
+    if (drafts.length >= SCRIPT_MAX_SCENES || next > maxS + 1e-9) {
       plannedCut = { line: s.line, lines: parsed.lines };
       break;
     }
@@ -174,7 +178,7 @@ export function planScript(parsed: ParsedScript, opts: { narrator: boolean }): S
     setups: used,
     places,
     seconds,
-    durationS: Math.min(SCRIPT_MAX_S, Math.max(2, Math.ceil(seconds - 1e-9))),
+    durationS: Math.min(maxS, Math.max(2, Math.ceil(seconds - 1e-9))),
     speechS,
     narrator,
     narratorForced: narrator && !opts.narrator,

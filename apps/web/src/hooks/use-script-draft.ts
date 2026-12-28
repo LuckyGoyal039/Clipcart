@@ -1,6 +1,14 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { SCRIPT_ASPECTS, SCRIPT_GENDERS, type ScriptAspect, type ScriptGender } from "@/lib/script-schemas";
+import {
+  SCRIPT_ASPECTS,
+  SCRIPT_DEFAULT_MODEL,
+  SCRIPT_GENDERS,
+  SCRIPT_MODELS,
+  type ScriptAspect,
+  type ScriptGender,
+  type ScriptModel,
+} from "@/lib/script-schemas";
 import { NARRATOR_VOICE, VOICE_IDS, type VoiceId } from "@/lib/voices";
 
 /** Where a cast member's picture comes from: an AI portrait, an uploaded image, or one of the user's characters. */
@@ -32,6 +40,8 @@ export type ScriptDraft = {
   narratorVoice: VoiceId;
   aspect: ScriptAspect;
   style: string;
+  /** The video model (the "Video model" dropdown). */
+  model: ScriptModel;
   cast: Record<string, CastChoice>;
   /** The Idempotency-Key of Generate: one per draft, so a double click or a retry never makes a second video. */
   submitKey: string;
@@ -47,6 +57,7 @@ const freshDraft = (): ScriptDraft => ({
   narratorVoice: NARRATOR_VOICE,
   aspect: "landscape",
   style: "",
+  model: SCRIPT_DEFAULT_MODEL,
   cast: {},
   submitKey: crypto.randomUUID(),
 });
@@ -96,6 +107,7 @@ export function readScriptDraft(raw: string | null): ScriptDraft {
     narratorVoice: isVoice(d.narratorVoice) ? d.narratorVoice : NARRATOR_VOICE,
     aspect: (SCRIPT_ASPECTS as readonly string[]).includes(d.aspect as string) ? (d.aspect as ScriptAspect) : "landscape",
     style: typeof d.style === "string" ? d.style : "",
+    model: (SCRIPT_MODELS as readonly string[]).includes(d.model as string) ? (d.model as ScriptModel) : SCRIPT_DEFAULT_MODEL,
     cast,
     submitKey: id(d.submitKey) ?? crypto.randomUUID(),
   };

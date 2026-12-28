@@ -101,6 +101,48 @@ def test_ltx_modal_gets_latentsync_metered_with_its_remote_shape(fake_engines):
     assert drain.engine_label(res.lipsync, "cpu") == "L4" and events == []
 
 
+def test_ltx_13b_shape_matches_the_real_models_app():
+    from clipcart_core.video import ltx_modal
+
+    args = _rm_cls_args("LtxVideo13B")
+    spec = c.REMOTE_ENGINES["ltx13_modal"]
+    assert "gpu=LTX13_GPU" in args and spec["gpu"] == "L40S" == spec["label"]
+    assert f"cpu={int(spec['cpu'])}," in args and f"memory={spec['memory_mib']}," in args
+    assert "max_containers=PARALLEL_CONTAINERS" in args and "startup_timeout=LTX13_STARTUP_TIMEOUT_S" in args
+    src = (c.PYTHON_DIR / "real_models" / "rm_app.py").read_text(encoding="utf-8")
+    startup = int(re.search(r"^LTX13_STARTUP_TIMEOUT_S = (\d+)", src, re.M).group(1))
+    timeout = int(re.search(r"^LTX_TIMEOUT_S = (\d+)", src, re.M).group(1))
+    assert spec["cap_s"] == ltx_modal.REMOTE_CAP_13B_S == startup + timeout + 60
+    assert costs.remote_rate(spec) == Decimal("0.000542") + 4 * Decimal("0.0000131") + 64 * Decimal("0.00000222")
+
+
+def test_ltx_modal_also_loads_ltx_13b_metered_kenburns_does_not(fake_engines):
+    log, _, events = fake_engines
+    res = drain.safe_load_media({"CLIPCART_VIDEO_ENGINE": "ltx_modal"})
+    assert isinstance(res, Loaded) and list(res.video_engines) == ["ltx13_modal"]
+    big = res.video_engines["ltx13_modal"]
+    assert isinstance(big, MeteredEngine) and big.spec == c.REMOTE_ENGINES["ltx13_modal"]
+    assert ("check", "ltx13_modal") in log and drain.engine_label(big, "cpu") == "L40S" and events == []
+    assert drain.safe_load_media({}).video_engines == {}
+
+
+def test_ltx_13b_that_cannot_load_is_left_out_without_a_load_error(fake_engines, monkeypatch):
+    from clipcart_core.video import registry
+    from clipcart_core.video.api import EngineUnavailable
+
+    log, _, events = fake_engines
+
+    class Down(_Eng):
+        def check(self):
+            raise EngineUnavailable("modal_class_missing")
+
+    monkeypatch.setattr(registry, "load_engine", lambda name: Down(name, log) if name == "ltx13_modal" else _Eng(name, log))
+    res = drain.safe_load_media({"CLIPCART_VIDEO_ENGINE": "ltx_modal"})
+    assert isinstance(res, Loaded) and res.video_engines == {} and res.engine.name == "ltx_modal"
+    assert events == [("video_model_unavailable", {"level": "warning", "engine": "ltx13_modal",
+                                                   "error": "EngineUnavailable", "code": "modal_class_missing"})]
+
+
 def test_a_lipsync_engine_that_cannot_load_falls_back_to_none_without_a_load_error(fake_engines):
     from clipcart_core.lipsync.api import LipSyncError
 

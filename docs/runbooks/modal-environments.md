@@ -10,7 +10,8 @@ fallback. One Modal app, `clipcart-worker`, is deployed into two Modal **environ
 
 The weights live once, in the `main` environment (Volumes `clipcart-weights` and `clipcart-rm-weights`); the dev
 deployment mounts them from there. `ops deploy` also deploys the real-models app (`clipcart-real-models`: LTX
-video, Kokoro voice, Ditto talking head) into the same environment.
+video (2B on an L4, and 13B on an L40S for story videos whose model is `ltx_13b`), Kokoro voice, Ditto talking head,
+LatentSync lip-sync) into the same environment.
 
 What runs where (idle costs $0: no keep-warm anywhere, every pool scales to zero):
 
@@ -144,6 +145,10 @@ including the container's boot and 60 s idle tail; about 80 s from clicking Gene
 4. In the Modal dashboard (Settings -> Proxy Auth Tokens) create a proxy token for the wake endpoint.
 5. Deploy: `$env:CLIPCART_ALLOW_PAID = "1"` then
    `uv run --frozen python -m clipcart_worker.cloud.ops deploy --env main --confirm --i-mean-prod`.
+   Once, for the "LTX 13B" choice of story videos (with `ltx_modal`): download its weights into the Volume
+   (~48 GB in, ~38 GB stored; about 30-40 minutes of a CPU container, roughly $0.50):
+   `$env:CLIPCART_REAL_MODELS = "1"` then `modal run --env main ai_worker/real_models/rm_app.py::fetch_ltx13`.
+   Until then the 13B class answers ENGINE_UNAVAILABLE (weights_missing), so such a video's scenes come out as Ken Burns.
 6. In Vercel (Production) set the names in the table above: `MODAL_WAKE_URL` and `MODAL_WAKE_TOKEN` from
    `%LOCALAPPDATA%\clipcart\modal-wake-main.env`, the proxy token pair from step 4, `MONTHLY_BUDGET_USD=16`,
    `DAILY_BUDGET_USD=0.60`, `VIDEO_RESERVE_USD=0.10`; remove `WORKER_MODE=local` if it is set. Then release:

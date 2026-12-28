@@ -7,12 +7,13 @@ Classes (no min_containers / keep-warm, no schedule, short scaledown, strict tim
 except LtxVideo and LipSync: up to PARALLEL_CONTAINERS, because a story video (kind "script") renders up to
 3 scenes at once per job and up to 2 such jobs run side by side):
 - LtxVideo    L4 GPU   LTX-Video 0.9.8 2B distilled, image -> video (and start + end frame)
+- LtxVideo13B L40S GPU LTX-Video 0.9.8 13B distilled, the same calls (a story video's model ltx_13b)
 - KokoroTts   CPU      Kokoro-82M (kokoro-onnx), text -> 24 kHz wav
 - DittoTalker L4 GPU   Ditto talking head (PyTorch backend), image + wav -> mp4   (see DITTO_* below)
 - LipSync     L4 GPU   LatentSync 1.5, silent clip + speech wav -> the same clip with the speaker's mouth synced
 
 Setup functions (CPU, the only ones that download; each is idempotent and writes READY.json last):
-- fetch_ltx, fetch_kokoro, fetch_ditto, fetch_latentsync -> the Volume `clipcart-rm-weights` (pinned revisions
+- fetch_ltx, fetch_ltx13, fetch_kokoro, fetch_ditto, fetch_latentsync -> the Volume `clipcart-rm-weights` (pinned revisions
   + sha256).
 
 Usage (from the repo root, with the Modal CLI that is already logged in):
@@ -57,6 +58,32 @@ LTX_SCHED_REPO = "Lightricks/LTX-Video-0.9.8-13B-distilled"
 LTX_SCHED_REV = "7c64400e1861cc0d7b98d570a1926d5408ec60cd"
 LTX_DIR = f"{MOUNT}/ltx-2b-0.9.8-distilled"  # diffusers layout, bf16 (T5 converted from fp32 once)
 LTX_TIMESTEPS = [1000, 993, 987, 981, 975, 909, 725, 0.03]  # documented distilled schedule (8 steps)
+# LTX 13B: the diffusers folder of LTX_SCHED_REPO at LTX_SCHED_REV (already pinned above for the scheduler), sha256
+# from the HF LFS pointers at that revision. Stored as bf16 (the fp32 T5 halves to about 9.5 GB); about 37 GB on the
+# GPU, so an L40S (48 GB). Same distilled schedule and call settings as the 2B.
+LTX13_FILES = {
+    "text_encoder/model-00001-of-00004.safetensors": "7a68b2c8c080696a10109612a649bc69330991ecfea65930ccfdfbdb011f2686",
+    "text_encoder/model-00002-of-00004.safetensors": "b8ed6556d7507e38af5b428c605fb2a6f2bdb7e80bd481308b865f7a40c551ca",
+    "text_encoder/model-00003-of-00004.safetensors": "c831635f83041f83faf0024b39c6ecb21b45d70dd38a63ea5bac6c7c6e5e558c",
+    "text_encoder/model-00004-of-00004.safetensors": "02a5f2d69205be92ad48fe5d712d38c2ff55627969116aeffc58bd75a28da468",
+    "tokenizer/spiece.model": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+    "transformer/diffusion_pytorch_model-00001-of-00006.safetensors":
+        "51ca484ab70d6320374c4522c5fe6477fdea264513d8e87a4ded542fa4d6e0f8",
+    "transformer/diffusion_pytorch_model-00002-of-00006.safetensors":
+        "57fa900382c3b2ce4375d6faea7d0514418f44339d56f63488d4244988b9d9d9",
+    "transformer/diffusion_pytorch_model-00003-of-00006.safetensors":
+        "60040ec2cf7a7f592eb6750152fdd0c4297effae79902cb304e3ae128ef0e4d8",
+    "transformer/diffusion_pytorch_model-00004-of-00006.safetensors":
+        "58544a1ee52213f853e43b090c87f7ff8aa3b5b465ae0e89a8e175a4518d7935",
+    "transformer/diffusion_pytorch_model-00005-of-00006.safetensors":
+        "0dcc711217c1087e62f2d5b8c72e9e45bf968863fd0c539efab8d4d57d941462",
+    "transformer/diffusion_pytorch_model-00006-of-00006.safetensors":
+        "7db4ea47f3a60f22ab5191599d1e55cc69c619f8aa8cf54d309ac297411482a0",
+    "vae/diffusion_pytorch_model.safetensors": "3419989c7059923ee4134b858e0511d0b294a7c88b7745169763b37ebc4db7f0",
+}
+LTX13_PATTERNS = ["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*", "transformer/*",
+                  "vae/config.json", "vae/diffusion_pytorch_model.safetensors"]
+LTX13_DIR = f"{MOUNT}/ltx-13b-0.9.8-distilled"
 
 KOKORO_RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1"
 KOKORO_FILES = {
@@ -142,6 +169,10 @@ LTX_TIMEOUT_S = 420
 STARTUP_TIMEOUT_S = 300
 SCALEDOWN_S = 60  # a few clips in a row reuse the loaded model; then the container stops
 LTX_SOFT_S = LTX_TIMEOUT_S - 45
+# LTX 13B: a 161-frame segment is estimated at 60-100 s warm on an L40S (not measured); the cold load of ~37 GB from
+# the Volume runs in @enter, so its startup timeout is longer. ltx_modal.REMOTE_CAP_13B_S = 600 + 420 + 60.
+LTX13_GPU = "L40S"
+LTX13_STARTUP_TIMEOUT_S = 600
 # Ditto measured 15.6-17.1 s for 5.0-5.5 s clips on a warm L4 (about 3.2x the audio length). 180 s of speech is
 # then about 580 s plus the mux; 900 s leaves 1.5x headroom. Kokoro: 2.9-3.1 s for 5 s of audio, so 180 s is
 # about 110 s; 300 s leaves headroom for a slow CPU.
@@ -355,114 +386,184 @@ def fetch_ltx(force: bool = False) -> dict:
     return {"status": "ready", **manifest}
 
 
+@app.function(image=ltx_image, cpu=4, memory=73728, timeout=3600, max_containers=1, retries=0,
+              volumes={MOUNT: weights})
+def fetch_ltx13(force: bool = False) -> dict:
+    """Download the pinned LTX 13B diffusers folder (~48 GB), check every weight's sha256, save it as bf16 on the
+    Volume (~38 GB)."""
+    import json
+    import shutil
+
+    import torch
+    from diffusers import LTXConditionPipeline
+    from huggingface_hub import snapshot_download
+
+    out = Path(LTX13_DIR)
+    if (out / "READY.json").is_file() and not force:
+        return {"status": "already_ready", **json.loads((out / "READY.json").read_text())}
+    t0 = time.time()
+    src = Path(snapshot_download(LTX_SCHED_REPO, revision=LTX_SCHED_REV, cache_dir=Path("/tmp/hf"),
+                                 allow_patterns=LTX13_PATTERNS))
+    for name, sha in LTX13_FILES.items():
+        got = _sha256(src / name)
+        if got != sha:
+            return {"status": "sha_mismatch", "file": name, "got": got}
+    t_dl = time.time()
+    pipe = LTXConditionPipeline.from_pretrained(str(src), torch_dtype=torch.bfloat16)
+    tmp_out = Path(MOUNT) / ".ltx13-tmp"
+    shutil.rmtree(tmp_out, ignore_errors=True)
+    pipe.save_pretrained(str(tmp_out), safe_serialization=True)
+    del pipe
+    shutil.rmtree(out, ignore_errors=True)
+    tmp_out.rename(out)
+    manifest = {
+        "source": {"repo": LTX_SCHED_REPO, "revision": LTX_SCHED_REV, "files": len(LTX13_FILES)},
+        "dtype": "bfloat16",
+        "bytes": sum(p.stat().st_size for p in out.rglob("*") if p.is_file()),
+        "download_s": round(t_dl - t0, 1),
+        "total_s": round(time.time() - t0, 1),
+    }
+    (out / "READY.json").write_text(json.dumps(manifest, indent=1))
+    weights.commit()
+    return {"status": "ready", **manifest}
+
+
 # ---------------------------------------------------------------------------------------------- LTX runtime
+def _ltx_load(obj: Any, folder: str) -> None:
+    """@enter of both LTX classes: the bf16 pipeline from `folder` onto the GPU. Never raises: a failure is kept and
+    returned by every call."""
+    t0 = time.perf_counter()
+    obj.pipe = None
+    obj.load_error = None
+    obj.cold = True
+    try:
+        if not (Path(folder) / "READY.json").is_file():
+            obj.load_error = "weights_missing"
+            return
+        import torch
+        from diffusers import LTXConditionPipeline
+
+        pipe = LTXConditionPipeline.from_pretrained(folder, torch_dtype=torch.bfloat16)
+        pipe.to("cuda")
+        pipe.vae.enable_tiling()
+        pipe.set_progress_bar_config(disable=True)
+        obj.pipe = pipe
+    except Exception as exc:  # noqa: BLE001
+        obj.load_error = f"load_failed:{type(exc).__name__}"
+    finally:
+        obj.load_ms = int((time.perf_counter() - t0) * 1000)
+
+
+def _ltx_generate(self: Any, gpu: str, image_png: bytes, end_image_png: bytes | None, prompt: str, width: int,
+                  height: int, num_frames: int, fps: int, seed: int, progress_token: str | None) -> dict:
+    """generate() of both LTX classes (the 2B and the 13B take the same settings); `self` is the class instance."""
+    t0 = time.perf_counter()
+    cold, self.cold = self.cold, False
+    timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
+    if self.load_error is not None:
+        return _fail("ENGINE_UNAVAILABLE", self.load_error, timings=timings)
+    try:
+        w, h, n, f, s = int(width), int(height), int(num_frames), int(fps), int(seed)
+        if not (256 <= w <= 1280 and 256 <= h <= 1280 and w % 32 == 0 and h % 32 == 0):
+            return _fail("VALIDATION_FAILED", "bad_size")
+        if not (9 <= n <= 257 and n % 8 == 1 and 1 <= f <= 60):
+            return _fail("VALIDATION_FAILED", "bad_frames")
+        first = _decode_image(image_png, w, h)
+        last = _decode_image(end_image_png, w, h) if end_image_png is not None else None
+    except Exception:  # noqa: BLE001
+        return _fail("VALIDATION_FAILED", "bad_input")
+    import tempfile
+
+    import numpy as np
+    import torch
+    from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
+
+    steps = len(LTX_TIMESTEPS)
+    deadline = time.monotonic() + LTX_SOFT_S - (time.perf_counter() - t0)
+    timed_out = {"v": False}
+
+    def on_step(pipe: Any, i: int, t: Any, kw: dict) -> dict:
+        _note(progress_token, "rendering", 0.85 * (i + 1) / steps)
+        if time.monotonic() > deadline:
+            timed_out["v"] = True
+            pipe._interrupt = True
+        return kw
+
+    conditions = [LTXVideoCondition(image=first, frame_index=0)]
+    if last is not None:
+        conditions.append(LTXVideoCondition(image=last, frame_index=n - 1))
+    _note(progress_token, "rendering", 0.0)
+    try:
+        t_inf = time.perf_counter()
+        out = self.pipe(
+            conditions=conditions,
+            prompt=str(prompt)[:1200],
+            negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted",
+            width=w, height=h, num_frames=n, frame_rate=f,
+            timesteps=LTX_TIMESTEPS,
+            guidance_scale=1.0, guidance_rescale=0.7,
+            decode_timestep=0.05, decode_noise_scale=0.025, image_cond_noise_scale=0.0,
+            generator=torch.Generator(device="cuda").manual_seed(s),
+            output_type="np",
+            callback_on_step_end=on_step,
+        )
+        timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
+        if timed_out["v"]:
+            return _fail("TIMEOUT", "remote_soft_deadline", timings=timings)
+        frames = np.asarray(out.frames[0])
+        if frames.dtype != np.uint8:
+            frames = (np.clip(frames, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
+    except torch.cuda.OutOfMemoryError:
+        torch.cuda.empty_cache()
+        return _fail("GPU_OUT_OF_MEMORY", "cuda_oom", timings=timings)
+    except Exception as exc:  # noqa: BLE001
+        return _fail("INTERNAL", f"infer_failed:{type(exc).__name__}", timings=timings)
+    _note(progress_token, "rendering", 0.95)
+    try:
+        t_enc = time.perf_counter()
+        with tempfile.TemporaryDirectory() as td:
+            mp4_path = Path(td) / "out.mp4"
+            encode_mp4(frames, f, mp4_path)
+            mp4 = mp4_path.read_bytes()
+        timings["encode_ms"] = int((time.perf_counter() - t_enc) * 1000)
+    except Exception as exc:  # noqa: BLE001
+        return _fail("INTERNAL", f"encode_failed:{type(exc).__name__}", timings=timings)
+    timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
+    _note(progress_token, "rendering", 1.0)
+    return {"ok": True, "mp4": mp4, "frames": int(frames.shape[0]), "width": w, "height": h, "fps": f,
+            "gpu": gpu, "timings": timings}
+
+
 @app.cls(image=ltx_image, gpu=LTX_GPU, cpu=4, memory=32768, timeout=LTX_TIMEOUT_S, startup_timeout=STARTUP_TIMEOUT_S,
          scaledown_window=SCALEDOWN_S, max_containers=PARALLEL_CONTAINERS, retries=0, volumes={MOUNT: weights},
          env=OFFLINE_ENV)
 class LtxVideo:
     @modal.enter()
     def load(self) -> None:
-        """Never raises: a failure is kept and returned by every call."""
-        t0 = time.perf_counter()
-        self.pipe: Any = None
-        self.load_error: str | None = None
-        self.cold = True
-        try:
-            if not (Path(LTX_DIR) / "READY.json").is_file():
-                self.load_error = "weights_missing"
-                return
-            import torch
-            from diffusers import LTXConditionPipeline
-
-            pipe = LTXConditionPipeline.from_pretrained(LTX_DIR, torch_dtype=torch.bfloat16)
-            pipe.to("cuda")
-            pipe.vae.enable_tiling()
-            pipe.set_progress_bar_config(disable=True)
-            self.pipe = pipe
-        except Exception as exc:  # noqa: BLE001
-            self.load_error = f"load_failed:{type(exc).__name__}"
-        finally:
-            self.load_ms = int((time.perf_counter() - t0) * 1000)
+        _ltx_load(self, LTX_DIR)
 
     @modal.method()
     def generate(self, image_png: bytes, end_image_png: bytes | None, prompt: str, width: int, height: int,
                  num_frames: int, fps: int, seed: int, progress_token: str | None = None) -> dict:
-        t0 = time.perf_counter()
-        cold, self.cold = self.cold, False
-        timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
-        if self.load_error is not None:
-            return _fail("ENGINE_UNAVAILABLE", self.load_error, timings=timings)
-        try:
-            w, h, n, f, s = int(width), int(height), int(num_frames), int(fps), int(seed)
-            if not (256 <= w <= 1280 and 256 <= h <= 1280 and w % 32 == 0 and h % 32 == 0):
-                return _fail("VALIDATION_FAILED", "bad_size")
-            if not (9 <= n <= 257 and n % 8 == 1 and 1 <= f <= 60):
-                return _fail("VALIDATION_FAILED", "bad_frames")
-            first = _decode_image(image_png, w, h)
-            last = _decode_image(end_image_png, w, h) if end_image_png is not None else None
-        except Exception:  # noqa: BLE001
-            return _fail("VALIDATION_FAILED", "bad_input")
-        import tempfile
+        return _ltx_generate(self, LTX_GPU, image_png, end_image_png, prompt, width, height, num_frames, fps, seed,
+                             progress_token)
 
-        import numpy as np
-        import torch
-        from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
 
-        steps = len(LTX_TIMESTEPS)
-        deadline = time.monotonic() + LTX_SOFT_S - (time.perf_counter() - t0)
-        timed_out = {"v": False}
+# LTX 13B: the same calls on an L40S. Its memory (64 GiB) holds the bf16 pipeline while it loads.
+@app.cls(image=ltx_image, gpu=LTX13_GPU, cpu=4, memory=65536, timeout=LTX_TIMEOUT_S,
+         startup_timeout=LTX13_STARTUP_TIMEOUT_S, scaledown_window=SCALEDOWN_S, max_containers=PARALLEL_CONTAINERS,
+         retries=0, volumes={MOUNT: weights}, env=OFFLINE_ENV)
+class LtxVideo13B:
+    @modal.enter()
+    def load(self) -> None:
+        _ltx_load(self, LTX13_DIR)
 
-        def on_step(pipe: Any, i: int, t: Any, kw: dict) -> dict:
-            _note(progress_token, "rendering", 0.85 * (i + 1) / steps)
-            if time.monotonic() > deadline:
-                timed_out["v"] = True
-                pipe._interrupt = True
-            return kw
-
-        conditions = [LTXVideoCondition(image=first, frame_index=0)]
-        if last is not None:
-            conditions.append(LTXVideoCondition(image=last, frame_index=n - 1))
-        _note(progress_token, "rendering", 0.0)
-        try:
-            t_inf = time.perf_counter()
-            out = self.pipe(
-                conditions=conditions,
-                prompt=str(prompt)[:1200],
-                negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted",
-                width=w, height=h, num_frames=n, frame_rate=f,
-                timesteps=LTX_TIMESTEPS,
-                guidance_scale=1.0, guidance_rescale=0.7,
-                decode_timestep=0.05, decode_noise_scale=0.025, image_cond_noise_scale=0.0,
-                generator=torch.Generator(device="cuda").manual_seed(s),
-                output_type="np",
-                callback_on_step_end=on_step,
-            )
-            timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
-            if timed_out["v"]:
-                return _fail("TIMEOUT", "remote_soft_deadline", timings=timings)
-            frames = np.asarray(out.frames[0])
-            if frames.dtype != np.uint8:
-                frames = (np.clip(frames, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
-            timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
-        except torch.cuda.OutOfMemoryError:
-            torch.cuda.empty_cache()
-            return _fail("GPU_OUT_OF_MEMORY", "cuda_oom", timings=timings)
-        except Exception as exc:  # noqa: BLE001
-            return _fail("INTERNAL", f"infer_failed:{type(exc).__name__}", timings=timings)
-        _note(progress_token, "rendering", 0.95)
-        try:
-            t_enc = time.perf_counter()
-            with tempfile.TemporaryDirectory() as td:
-                mp4_path = Path(td) / "out.mp4"
-                encode_mp4(frames, f, mp4_path)
-                mp4 = mp4_path.read_bytes()
-            timings["encode_ms"] = int((time.perf_counter() - t_enc) * 1000)
-        except Exception as exc:  # noqa: BLE001
-            return _fail("INTERNAL", f"encode_failed:{type(exc).__name__}", timings=timings)
-        timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
-        _note(progress_token, "rendering", 1.0)
-        return {"ok": True, "mp4": mp4, "frames": int(frames.shape[0]), "width": w, "height": h, "fps": f,
-                "gpu": LTX_GPU, "timings": timings}
+    @modal.method()
+    def generate(self, image_png: bytes, end_image_png: bytes | None, prompt: str, width: int, height: int,
+                 num_frames: int, fps: int, seed: int, progress_token: str | None = None) -> dict:
+        return _ltx_generate(self, LTX13_GPU, image_png, end_image_png, prompt, width, height, num_frames, fps, seed,
+                             progress_token)
 
 
 # ---------------------------------------------------------------------------------------------- Kokoro

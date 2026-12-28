@@ -17,7 +17,7 @@ import clihelp
 
 APP = clihelp.PYTHON_DIR / "real_models" / "rm_app.py"
 FORBIDDEN = {"min_containers", "keep_warm", "buffer_containers", "schedule", "secrets", "concurrency_limit"}
-PARALLEL = {"LtxVideo", "LipSync"}  # the only classes allowed more than one container
+PARALLEL = {"LtxVideo", "LtxVideo13B", "LipSync"}  # the only classes allowed more than one container
 
 
 def _tree() -> ast.Module:
@@ -65,8 +65,8 @@ def _decorated() -> list[tuple[str, str, dict]]:
 
 def test_every_remote_has_cost_guards() -> None:
     found = _decorated()
-    assert {name for name, _, _ in found} >= {"fetch_ltx", "LtxVideo", "fetch_kokoro", "KokoroTts", "fetch_ditto",
-                                              "DittoTalker", "fetch_latentsync", "LipSync"}
+    assert {name for name, _, _ in found} >= {"fetch_ltx", "LtxVideo", "fetch_ltx13", "LtxVideo13B", "fetch_kokoro",
+                                              "KokoroTts", "fetch_ditto", "DittoTalker", "fetch_latentsync", "LipSync"}
     for name, kind, kw in found:
         assert not FORBIDDEN & set(kw), (name, FORBIDDEN & set(kw))
         assert kw.get("max_containers") == (6 if name in PARALLEL else 1), name
@@ -76,7 +76,8 @@ def test_every_remote_has_cost_guards() -> None:
             assert isinstance(kw.get("scaledown_window"), int) and kw["scaledown_window"] <= 120, name
             assert kw.get("timeout") <= 900, name  # Ditto on 3 minutes of speech is the longest (900 s)
         if "gpu" in kw:
-            assert kw["gpu"] in ("L4", "A10G", "A10"), name
+            assert kw["gpu"] in ("L4", "A10G", "A10", "L40S"), name
+            assert kw["gpu"] != "L40S" or name == "LtxVideo13B", name  # the dear GPU only for LTX 13B
             assert kind == "cls", name  # only runtime classes get a GPU; setup functions are CPU
 
 

@@ -9,12 +9,14 @@ import {
   SCRIPT_MAX_VIDEO_BYTES,
   SCRIPT_PROMPT_PREVIEW,
   SCRIPT_TEXT_MAX,
+  SCRIPT_13B_MAX_S,
   createPortraitsSchema,
   createScriptSchema,
   keyframePromptOf,
   parseScript,
   planScript,
   portraitPrompt,
+  scriptMaxS,
   scriptPromptPreview,
 } from "./script-schemas";
 
@@ -34,7 +36,7 @@ describe("contract constants", () => {
 describe("createScriptSchema", () => {
   it("fills the defaults", () => {
     const r = createScriptSchema.parse({ story: "ANNA: Hi." });
-    expect(r).toEqual({ story: "ANNA: Hi.", cast: [], narrator: null, aspect: "landscape", style: "" });
+    expect(r).toEqual({ story: "ANNA: Hi.", cast: [], narrator: null, aspect: "landscape", model: "ltx_2b", style: "" });
   });
 
   it("takes a full body and trims description and style", () => {
@@ -109,5 +111,31 @@ describe("re-exports", () => {
   it("parse + plan through this module", () => {
     const p = planScript(parseScript("ANNA: Hi."), { narrator: false });
     expect(p.scenes).toHaveLength(1);
+  });
+});
+
+describe("video models", () => {
+  it("each model has its own longest video; unknown or missing is ltx_2b", () => {
+    expect(SCRIPT_13B_MAX_S).toBe(60);
+    expect([scriptMaxS("ltx_2b"), scriptMaxS("ltx_13b"), scriptMaxS(undefined), scriptMaxS("wan")]).toEqual([720, 60, 720, 720]);
+  });
+
+  it("the schema takes ltx_13b and refuses other models", () => {
+    expect(createScriptSchema.parse({ story: "ANNA: Hi.", model: "ltx_13b" }).model).toBe("ltx_13b");
+    expect(createScriptSchema.safeParse({ story: "ANNA: Hi.", model: "wan" }).success).toBe(false);
+  });
+
+  it("planScript cuts at maxS: a 3-minute story is cut to 1 minute for ltx_13b", () => {
+    const line = "ANNA: " + "Hello there, this is a fairly long line of speech. ".repeat(4);
+    const parsed = parseScript(Array.from({ length: 20 }, () => line).join("\n"));
+    const full = planScript(parsed, { narrator: false });
+    const short = planScript(parsed, { narrator: false, maxS: scriptMaxS("ltx_13b") });
+    expect(full.seconds).toBeGreaterThan(120);
+    expect(short.seconds).toBeLessThanOrEqual(60);
+    expect(short.durationS).toBeLessThanOrEqual(60);
+    expect(short.plannedCut).not.toBeNull();
+    expect(short.scenes.length).toBeLessThan(full.scenes.length);
+    // maxS never raises the cap past SCRIPT_MAX_S.
+    expect(planScript(parsed, { narrator: false, maxS: 99999 }).durationS).toBe(full.durationS);
   });
 });

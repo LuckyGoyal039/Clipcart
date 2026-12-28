@@ -81,3 +81,14 @@ def test_the_migration_checks_match():
 def test_schema_and_voices():
     assert 'export const VIDEO_KINDS = ["animate", "talking", "story", "script"] as const;' in SCHEMA_TS
     assert voices.NARRATOR_VOICE in voices.VOICES
+
+
+def test_video_models_match_the_web():
+    m = re.search(r"export const SCRIPT_MODELS = \[(.*?)\] as const;", TS)
+    assert m
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', m.group(1))) == script.MODELS == ("ltx_2b", "ltx_13b")
+    assert re.search(r'export const SCRIPT_DEFAULT_MODEL: ScriptModel = "ltx_2b";', TS)
+    assert script.DEFAULT_MODEL == "ltx_2b"
+    assert _ts_num("SCRIPT_13B_MAX_S") == script.SCRIPT_13B_MAX_S == script.MODEL_MAX_S["ltx_13b"] == 60
+    assert script.MODEL_MAX_S["ltx_2b"] == script.SCRIPT_MAX_S
+    assert script.MODEL_ENGINE == {"ltx_13b": "ltx13_modal"}

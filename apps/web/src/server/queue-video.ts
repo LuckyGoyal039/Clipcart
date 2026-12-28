@@ -81,8 +81,8 @@ export function storyReserveUsd(scenes: number, voiced: boolean): number {
 }
 
 /** A story script's reserve (lib/capacity-rule.ts scriptReserveUsdOf), for a new script and every one in flight. */
-export function scriptReserveUsd(scenes: number, setups: number): number {
-  return scriptReserveUsdOf(env(), scenes, setups);
+export function scriptReserveUsd(scenes: number, setups: number, model?: string | null): number {
+  return scriptReserveUsdOf(env(), scenes, setups, model);
 }
 
 export async function queueVideo({
@@ -158,7 +158,7 @@ export async function queueVideo({
       // running, or queued with its job due less than the 30-minute queue timeout ago: jobs.run_after, the lazy
       // expiry's own clock, so a queued retry keeps its reserve until it can really expire; talking videos at the
       // talking reserve; a story at storyReserveUsd, its scene count and voiceover read per row; a story script at
-      // scriptReserveUsd, its scene and setup counts read per row), one for this video, and every in-flight LoRA
+      // scriptReserveUsd, its scene and setup counts and model read per row), one for this video, and every in-flight LoRA
       // training's reserve.
       const e = env();
       const inFlightRows = (await tx.execute(
@@ -167,14 +167,15 @@ export async function queueVideo({
                    (kind = 'story' and char_length(prompt) > 0) as voiced,
                    (case when kind = 'script' and jsonb_typeof(settings->'script'->'setups') = 'array'
                          then jsonb_array_length(settings->'script'->'setups') else 0 end)::int as setups,
+                   (case when kind = 'script' then settings->'script'->>'model' end) as model,
                    count(*)::int as n
               from videos
              where status = 'running'
                 or (status = 'queued' and exists (select 1 from jobs j
                                                    where j.payload->>'videoId' = videos.id::text
                                                      and j.run_after > now() - interval '30 minutes'))
-             group by 1, 2, 3, 4`,
-      )) as unknown as { kind: string; scenes: number; voiced: boolean; setups: number; n: number }[];
+             group by 1, 2, 3, 4, 5`,
+      )) as unknown as { kind: string; scenes: number; voiced: boolean; setups: number; model: string | null; n: number }[];
       const count = (kind: string) => inFlightRows.filter((r) => r.kind === kind).reduce((sum, r) => sum + Number(r.n), 0);
       const clips = count("animate");
       const voices = count("talking");
@@ -183,7 +184,7 @@ export async function queueVideo({
         .reduce((sum, r) => sum + Number(r.n) * storyReserveUsd(Number(r.scenes), r.voiced === true), 0);
       const scripts = inFlightRows
         .filter((r) => r.kind === "script")
-        .reduce((sum, r) => sum + Number(r.n) * scriptReserveUsd(Number(r.scenes), Number(r.setups)), 0);
+        .reduce((sum, r) => sum + Number(r.n) * scriptReserveUsd(Number(r.scenes), Number(r.setups), r.model), 0);
       const trainings = e.LORA_ENABLED ? await reservedTrainingUsd(tx) : 0;
       const inFlight = videoReserveUsd(e) * clips + talkingReserveUsd(e) * voices + stories + scripts;
       await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);

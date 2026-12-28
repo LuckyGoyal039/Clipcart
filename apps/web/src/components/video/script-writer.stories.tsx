@@ -6,7 +6,7 @@ import { posterUrl } from "./__fixtures__/videos";
 import type { ScriptImage } from "./script-uploads";
 import { estimateLine, SCRIPT_PLACEHOLDER, ScriptWriter, type ScriptEstimate, type ScriptWriterValues } from "./script-writer";
 
-const start: ScriptWriterValues = { story: SCRIPT_PLACEHOLDER, narrator: true, aspect: "landscape", style: "" };
+const start: ScriptWriterValues = { story: SCRIPT_PLACEHOLDER, narrator: true, aspect: "landscape", style: "", model: "ltx_2b" };
 
 type Args = {
   initial?: Partial<ScriptWriterValues>;

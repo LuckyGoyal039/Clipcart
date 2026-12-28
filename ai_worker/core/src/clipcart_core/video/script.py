@@ -21,7 +21,10 @@ Contract with the web app (apps/web/src/lib/script-schemas.ts; a contract test c
 SCRIPT_MAX_SCENES, SCRIPT_MAX_SETUPS, SCRIPT_MAX_CAST, SCRIPT_TEXT_MAX, SCRIPT_MAX_LINES, SCRIPT_LINE_MAX,
 SCRIPT_DESC_MAX, SCRIPT_NAME_MAX, SCRIPT_MAX_VIDEO_BYTES, SCRIPT_FPS, SEGMENT_FRAMES, SCENE_PARALLEL, LEAD_S,
 TAIL_S, SCRIPT_KEYFRAME_PACK, SCRIPT_CAST_PACK, SCRIPT_SCENE_TEXT_MAX, SCRIPT_STYLE_MAX, SCRIPT_MIN_SCENE_S,
-SCRIPT_SEAM_S, SCRIPT_PAD_S, SHOTS, KINDS, GENDERS, ASPECTS.
+SCRIPT_SEAM_S, SCRIPT_PAD_S, SHOTS, KINDS, GENDERS, ASPECTS, MODELS, SCRIPT_13B_MAX_S.
+
+Video models (settings.script.model, the form's dropdown; missing = ltx_2b): each has its own longest video
+(MODEL_MAX_S) and video engine (MODEL_ENGINE: ltx_13b -> ltx13_modal, the others the configured engine).
 
 Privacy: the story text, names, descriptions and places never reach argv or logs; the prompt goes to the video
 engine only.
@@ -49,6 +52,11 @@ from clipcart_core.video.story import AUDIO_RATE, SEAM_S, TRIM_S, compose
 
 SCRIPT_MAX_S: Final[int] = 720  # == the script branch of the videos duration_s CHECK (2..720)
 SCRIPT_MAX_SCENES: Final[int] = 160
+MODELS: Final[tuple[str, ...]] = ("ltx_2b", "ltx_13b")
+DEFAULT_MODEL: Final[str] = "ltx_2b"
+SCRIPT_13B_MAX_S: Final[int] = 60
+MODEL_MAX_S: Final[dict[str, int]] = {"ltx_2b": SCRIPT_MAX_S, "ltx_13b": SCRIPT_13B_MAX_S}
+MODEL_ENGINE: Final[dict[str, str]] = {"ltx_13b": "ltx13_modal"}  # a model not here uses the configured engine
 SCRIPT_MAX_SETUPS: Final[int] = 36  # == story.MAX_SCENES: keyframes the GPU pool makes per video
 SCRIPT_MAX_CAST: Final[int] = 8
 SCRIPT_TEXT_MAX: Final[int] = 30000  # code points of the raw story (videos.prompt)
@@ -136,6 +144,12 @@ class ScriptPlan:
     cast: tuple[CastMember, ...]
     setups: tuple[Setup, ...]
     planned_cut: tuple[int, int] | None  # (line, lines)
+    model: str = DEFAULT_MODEL
+
+    @property
+    def max_s(self) -> int:
+        """The longest video of this plan's model (seconds)."""
+        return MODEL_MAX_S[self.model]
 
 
 # ------------------------------------------------------------------ parsing (videos.scenes + settings.script)
@@ -244,7 +258,11 @@ def parse_plan(settings: Any) -> ScriptPlan:
         if not isinstance(cut, Mapping) or not all(_is_int(cut.get(k)) and cut.get(k) >= 1 for k in ("line", "lines")):
             raise ValueError("plannedCut must be null or {line, lines}")
         planned_cut = (int(cut["line"]), int(cut["lines"]))
-    return ScriptPlan(str(aspect), style.strip(), places, narrator_voice, tuple(cast), tuple(setups), planned_cut)
+    model = raw.get("model", DEFAULT_MODEL)
+    if model not in MODELS:
+        raise ValueError("unknown model")
+    return ScriptPlan(str(aspect), style.strip(), places, narrator_voice, tuple(cast), tuple(setups), planned_cut,
+                      str(model))
 
 
 def parse_scenes(raw: Any, plan: ScriptPlan) -> list[ScriptScene]:

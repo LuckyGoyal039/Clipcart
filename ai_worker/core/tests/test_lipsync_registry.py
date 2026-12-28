@@ -65,3 +65,9 @@ def test_every_engine_has_the_contract_signature(engine) -> None:
         assert got.parameters[name].kind == p.kind, name
     assert got.parameters["on_progress"].default is None
     assert isinstance(engine.name, str) and callable(engine.check)
+
+
+def test_ltx_13b_gets_the_same_lip_sync():
+    from clipcart_core.lipsync import registry as lr
+
+    assert lr.engine_for_video_engine("ltx13_modal") == "latentsync_modal"
