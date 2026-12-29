@@ -9,6 +9,7 @@ import {
   parseScript,
   planScript,
   scriptKey,
+  scriptMaxS,
   type ScriptAspect,
   type ScriptCastMember,
   type ScriptImageRef,
@@ -47,7 +48,8 @@ const invalid = (errors: { path: string; message: string }[]) => {
 
 /**
  * Queue a video from a story (kind script): the story text (names, descriptions, dialogue, action lines), a picture and
- * a voice per on-screen character, an optional narrator, a frame shape and a look. Checks, in order: signed in, kill
+ * a voice per on-screen character, an optional narrator, a frame shape, a look and a video model (ltx_2b, or ltx_13b where
+ * the video engine is ltx_modal, else 422 at model). Checks, in order: signed in, kill
  * switches (GENERATION_ENABLED, VIDEO_ENABLED), body, then: the story parsed again here (a problem is 422 at `story`
  * with its line), the cast rows name exactly the story's on-screen characters (422 at cast), every one has a picture
  * (422 at cast.<i>.image: "Make or pick a picture for ANNA first."), the live engines take the frame shape (422 at
@@ -56,7 +58,8 @@ const invalid = (errors: { path: string; message: string }[]) => {
  * USER_QUEUE_LIMIT), the cloud gate with scriptReserveUsd. One transaction inserts a keyframe generation and its
  * `generate` job per camera setup (pack_id = the video's id, pack_name video:scenes, run_after staggered), the video
  * (no character; its source is setup 1's keyframe) and its generate_story job. Then the image and media pools are woken.
- * The plan is the server's own (lib/script-plan.ts): never a client's. A story longer than 12 minutes is cut, no warning.
+ * The plan is the server's own (lib/script-plan.ts): never a client's. A story longer than the model's longest video (12
+ * minutes, 1 minute on ltx_13b) is cut, no warning.
  */
 export const POST = authed(async ({ req, user, requestId }) => {
   const e = env();
@@ -67,6 +70,9 @@ export const POST = authed(async ({ req, user, requestId }) => {
     throw new ApiError(503, "VIDEO_DISABLED", "Videos are switched off", "Making videos is turned off right now. Try again later.");
   }
   const body = await readJson(req, createScriptSchema);
+  if (body.model === "ltx_13b" && e.CLIPCART_VIDEO_ENGINE !== "ltx_modal") {
+    throw invalid([{ path: "model", message: "LTX 13B is not switched on yet. Pick LTX 2B." }]);
+  }
 
   const parsed = parseScript(body.story);
   if (parsed.problems.length) {
@@ -87,7 +93,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
   });
   if (noImage.length) throw invalid(noImage);
 
-  const plan = planScript(parsed, { narrator: body.narrator !== null });
+  const plan = planScript(parsed, { narrator: body.narrator !== null, maxS: scriptMaxS(body.model) });
   const narrator = body.narrator ?? (plan.narrator ? { voice: NARRATOR_VOICE } : null);
   const cast: ScriptCastMember[] = onScreen.map((o) => {
     const r = rows.get(o.key)!;
@@ -106,6 +112,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
     cast,
     setups: plan.setups.map((s, i) => ({ generationId: keyframeIds[i], shot: s.shot, place: s.place, cast: s.cast })),
     plannedCut: plan.plannedCut,
+    model: body.model,
   };
 
   const res = await queueVideo({
@@ -113,7 +120,7 @@ export const POST = authed(async ({ req, user, requestId }) => {
     requestId,
     req,
     jobType: "generate_story",
-    reserveUsd: scriptReserveUsd(plan.scenes.length, plan.setups.length),
+    reserveUsd: scriptReserveUsd(plan.scenes.length, plan.setups.length, body.model),
     maxAttempts: SCRIPT_MAX_ATTEMPTS,
     prepare: async () => {
       const caps = await getVideoCapabilities();

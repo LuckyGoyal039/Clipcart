@@ -17,6 +17,25 @@ import { VOICE_IDS, type VoiceId } from "@/lib/voices";
 // ------------------------------------------------------------------ contract constants
 /** The longest script video (seconds): a longer story is cut at the scene that would pass it, with no warning. */
 export const SCRIPT_MAX_S = 720;
+/**
+ * The video model a story video is rendered with (the form's "Video model" dropdown; default ltx_2b). Each model has
+ * its own longest video: ltx_2b SCRIPT_MAX_S, ltx_13b SCRIPT_13B_MAX_S (it costs several times more per second). A
+ * longer story is cut at that length, with no warning. ltx_13b runs only where the video engine is ltx_modal.
+ */
+export const SCRIPT_MODELS = ["ltx_2b", "ltx_13b"] as const;
+export type ScriptModel = (typeof SCRIPT_MODELS)[number];
+export const SCRIPT_DEFAULT_MODEL: ScriptModel = "ltx_2b";
+/** The longest ltx_13b video (seconds). */
+export const SCRIPT_13B_MAX_S = 60;
+export const SCRIPT_MODEL_MAX_S: Record<ScriptModel, number> = { ltx_2b: SCRIPT_MAX_S, ltx_13b: SCRIPT_13B_MAX_S };
+export const SCRIPT_MODEL_LABELS: Record<ScriptModel, string> = {
+  ltx_2b: "LTX 2B: faster and cheaper, up to 12 minutes",
+  ltx_13b: "LTX 13B: better motion, up to 1 minute",
+};
+/** The longest video of a model; an unknown or missing model (rows from before models) is ltx_2b. */
+export function scriptMaxS(model: string | null | undefined): number {
+  return (SCRIPT_MODELS as readonly string[]).includes(model ?? "") ? SCRIPT_MODEL_MAX_S[model as ScriptModel] : SCRIPT_MAX_S;
+}
 /** At most this many scenes are planned (a longer story is cut like an over-long one). */
 export const SCRIPT_MAX_SCENES = 160;
 /** At most this many keyframes (camera setups) per video; later scenes reuse earlier setups. */
@@ -130,6 +149,8 @@ export type ScriptSettings = {
   cast: ScriptCastMember[];
   setups: ScriptSetup[];
   plannedCut: ScriptCut | null;
+  /** The video model (missing on rows from before models: ltx_2b). */
+  model?: ScriptModel;
 };
 
 /** videos.coherency for a script row (written by the worker only; counters grow while it runs). */
@@ -195,6 +216,8 @@ export const createScriptSchema = z
     /** The narrator reads the action lines (null = silent action scenes). */
     narrator: z.strictObject({ voice }).nullable().default(null),
     aspect: z.enum(SCRIPT_ASPECTS, { error: `Must be one of ${SCRIPT_ASPECTS.join(", ")}` }).default(SCRIPT_DEFAULT_ASPECT),
+    /** The video model; it also sets the longest video (scriptMaxS). */
+    model: z.enum(SCRIPT_MODELS, { error: `Must be one of ${SCRIPT_MODELS.join(", ")}` }).default(SCRIPT_DEFAULT_MODEL),
     /** The look added to every picture prompt (e.g. "cinematic, 35mm film"). */
     style: text(SCRIPT_STYLE_MAX, 0, true).optional(),
     seed: int(0, MAX_SEED).nullish(),

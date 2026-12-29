@@ -64,6 +64,15 @@ def test_parse_script_happy_path():
     assert scenes[2].speaker is None and scenes[1].cast == (0, 1)
 
 
+def test_the_model_sets_the_longest_video():
+    assert script.parse_plan(_settings()).model == "ltx_2b"  # rows from before models
+    assert script.parse_plan(_settings()).max_s == script.SCRIPT_MAX_S == 720
+    s = copy.deepcopy(_settings())
+    s["script"]["model"] = "ltx_13b"
+    plan = script.parse_plan(s)
+    assert (plan.model, plan.max_s) == ("ltx_13b", 60)
+
+
 def test_no_places_means_one_unnamed_place():
     raw = _settings(places=[], setups=[{"generationId": G1, "shot": "wide", "place": 0, "cast": []}])
     plan = script.parse_plan(raw)
@@ -89,6 +98,8 @@ def test_no_places_means_one_unnamed_place():
     lambda s: s["script"]["setups"][1].update(cast=[0, 0]),
     lambda s: s["script"]["setups"][1].update(cast=[0, 5]),
     lambda s: s["script"].update(plannedCut={"line": 0, "lines": 3}),
+    lambda s: s["script"].update(model="wan_14b"),
+    lambda s: s["script"].update(model=None),
 ])
 def test_parse_plan_rejects(change):
     s = copy.deepcopy(_settings())

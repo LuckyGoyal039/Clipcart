@@ -12,8 +12,11 @@ Phase 1 "preparing": the keyframes are made by the GPU pool (one generation per 
         MIN_AUDIO_MS so it is still spoken. Keyframes that fail or do not come within PICTURES_WAIT_S
         fall back (script.keyframe_fallback): a single shot -> the speaker's portrait, any other -> an earlier
         keyframe of the same place, else the first portrait; nothing at all -> a final failure.
-Phase 2 the real cut: the scene lengths come from the measured speech; scenes past SCRIPT_MAX_S are dropped (the cut
-        only moves earlier than the web's plannedCut) and the report says where.
+Phase 2 the real cut: the scene lengths come from the measured speech; scenes past the model's longest video
+        (plan.max_s: 12 minutes, 1 minute on ltx_13b) are dropped (the cut only moves earlier than the web's
+        plannedCut) and the report says where.
+Models  settings.script.model picks the video engine: ltx_13b -> rt.video_engines["ltx13_modal"] (LTX 13B on an L40S;
+        not loaded = a retryable ENGINE_UNAVAILABLE), anything else the configured engine.
 Phase 3 the scenes, SCENE_PARALLEL at a time (a thread pool; submitted in order). Each scene: a stored part from an
         earlier attempt is downloaded and re-checked; else LTX segments of at most SEGMENT_FRAMES at 25 fps (a later
         segment starts on the previous one's last frame; only the last is conditioned on the keyframe as its end
@@ -213,6 +216,13 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
         scenes, plan = script.parse_script(repo.load_scenes(vid), video.get("settings"))
     except ValueError:
         return fail(policy.video_payload_failure())
+    want = script.MODEL_ENGINE.get(plan.model)  # the dropdown's model (ltx_13b -> its own engine), else the configured one
+    if want is not None:
+        alt = (getattr(rt, "video_engines", None) or {}).get(want)
+        if alt is None:
+            jlog.warning("model_unavailable", model=plan.model)
+            return fail(video_job.failure_of(vapi.EngineUnavailable(f"{want}_not_loaded")))
+        engine = alt
     n = len(scenes)
     deadline = Deadline(script_policy.script_deadline_s(n))
     label, tts_label = vapi.engine_label(engine), vapi.engine_label(tts)
@@ -391,9 +401,9 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
         jlog.info("prepared", keyframes=len(keyframes), setups=len(plan.setups), voiced=len(speech),
                   prepareMs=int((time.perf_counter() - t0) * 1000))
 
-        # 2. The real cut: lengths from the measured speech; never past SCRIPT_MAX_S.
+        # 2. The real cut: lengths from the measured speech; never past the model's longest video (plan.max_s).
         lengths = [script.scene_frames(speech[k].ms if k in speech else 0, FPS) for k in range(n)]
-        keep = script.real_cut(lengths, FPS)
+        keep = script.real_cut(lengths, FPS, plan.max_s)
         if keep < n:
             lines = plan.planned_cut[1] if plan.planned_cut else scenes[-1].line
             cut = {"line": scenes[keep].line, "lines": max(lines, scenes[keep].line)}
@@ -522,7 +532,7 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
 
             total, results = story_job._join(
                 repo, job, vid, progress, jlog, tools, encoder, clips, results, [s.place for s in scenes], width,
-                height, FPS, wav, out, tmp / "join", ctx_for, bar=script_policy, max_s=script.SCRIPT_MAX_S,
+                height, FPS, wav, out, tmp / "join", ctx_for, bar=script_policy, max_s=plan.max_s,
                 max_bytes=script.SCRIPT_MAX_VIDEO_BYTES, plans=plans)
         except vapi.VideoStopped:
             raise LostLock(job["id"]) from None
@@ -581,8 +591,8 @@ def process_script(rt: Runtime, job: dict[str, Any], repo: Any, video: dict[str,
                       "thumb_key": keys_out["thumb"],
                       "width": width, "height": height, "fps": FPS, "frames": total, "duration_ms": duration_ms,
                       "size_bytes": len(mp4), "run_ms": run_ms, "engine": label, "gpu_type": rt.gpu_type,
-                      "audio_duration_ms": min(duration_ms, script.SCRIPT_MAX_S * 1000), "tts_engine": tts_label,
-                      "duration_s": story_policy.duration_s(total / FPS, script.SCRIPT_MAX_S),
+                      "audio_duration_ms": min(duration_ms, plan.max_s * 1000), "tts_engine": tts_label,
+                      "duration_s": story_policy.duration_s(total / FPS, plan.max_s),
                       "coherency": json.dumps(doc)},
         }
         try:

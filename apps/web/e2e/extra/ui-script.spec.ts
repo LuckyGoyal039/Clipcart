@@ -126,6 +126,7 @@ test("sidebar → Videos → New video → story → cast (AI portraits, a voice
     ],
     narrator: { voice: "en_narrator" },
     aspect: "landscape",
+    model: "ltx_2b",
   });
 
   await page.waitForURL(/\/videos\/[0-9a-f-]{36}$/, { timeout: PAGE_LOAD });

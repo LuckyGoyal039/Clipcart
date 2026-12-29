@@ -1,4 +1,6 @@
 """`ltx_modal`: LTX-Video 0.9.8 2B distilled image -> video, run on a Modal cloud GPU (TEST ONLY).
+`ltx13_modal` (LtxModal13Engine): the same engine on LTX-Video 0.9.8 13B distilled (Modal class `LtxVideo13B`, an
+L40S); a story video picks it with model ltx_13b. Only the class, name, version and call cap differ.
 
 The local worker keeps doing everything around the engine (source, probe, poster, upload, DB). This
 engine only sends the fitted source image plus the planned settings to the Modal class `LtxVideo` in
@@ -100,11 +102,14 @@ class LtxModalEngine:
     needs_gpu = False  # the GPU is on Modal
     capabilities: VideoCapabilities = LTX_CAPABILITIES
 
+    cls_name = CLS_NAME
+    remote_cap_s = REMOTE_CAP_S
+
     def __init__(self, backend: Any = None, long_side: int = LONG_SIDE, environ: Any = None) -> None:
         if backend is None:
             from clipcart_core.remote.modal_backend import ModalBackend
 
-            backend = ModalBackend(CLS_NAME)
+            backend = ModalBackend(self.cls_name)
         self.backend = backend
         self.long_side = int(long_side)
         self._environ = environ
@@ -163,7 +168,7 @@ class LtxModalEngine:
             "fps": settings.fps,
             "seed": settings.seed,
         }
-        result = calls.run_remote(self.backend, "generate", kwargs, ctx, cap_s=REMOTE_CAP_S, environ=self._environ)
+        result = calls.run_remote(self.backend, "generate", kwargs, ctx, cap_s=self.remote_cap_s, environ=self._environ)
         mp4 = result.get("mp4")
         if not isinstance(mp4, (bytes, bytearray)) or len(mp4) < 64 or mp4[4:8] != b"ftyp":
             raise EngineFailed("bad_remote_video", "The cloud model returned an unreadable video.")
@@ -176,3 +181,16 @@ class LtxModalEngine:
         return VideoFile(path=out_path, width=w, height=h, fps=f, frames=n, duration_ms=round(n * 1000 / f))
 
 
+CLS_13B: Final[str] = "LtxVideo13B"
+# Local cap for one 13B call: its Modal startup_timeout (600: the 13B weights load in @enter) + function timeout (420)
+# + slack. == clipcart_worker.cloud.constants REMOTE_ENGINES["ltx13_modal"]["cap_s"].
+REMOTE_CAP_13B_S: Final[float] = 1080.0
+
+
+class LtxModal13Engine(LtxModalEngine):
+    """LTX-Video 0.9.8 13B distilled on Modal (class LtxVideo13B, L40S): same sizes, frames, prompt and calls."""
+
+    name = "ltx13_modal"
+    version = "0.9.8-13b-distilled"
+    cls_name = CLS_13B
+    remote_cap_s = REMOTE_CAP_13B_S

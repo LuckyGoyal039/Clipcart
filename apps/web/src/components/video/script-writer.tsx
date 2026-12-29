@@ -9,11 +9,21 @@ import { Dropzone, UploadGrid } from "@/components/ds/dropzone/dropzone";
 import { Field } from "@/components/ds/field/field";
 import { Input } from "@/components/ds/input/input";
 import { SegmentedControl } from "@/components/ds/segmented-control/segmented-control";
+import { Select } from "@/components/ds/select/select";
 import { Switch } from "@/components/ds/switch/switch";
 import { Textarea } from "@/components/ds/textarea/textarea";
 import { notify } from "@/components/ds/toast/toast";
 import { ConsentCheckbox } from "@/components/consent-checkbox";
-import { SCRIPT_MAX_S, SCRIPT_STYLE_MAX, SCRIPT_TEXT_MAX, type ScriptAspect, type ScriptLineProblem } from "@/lib/script-schemas";
+import {
+  SCRIPT_MAX_S,
+  SCRIPT_MODEL_LABELS,
+  SCRIPT_MODELS,
+  SCRIPT_STYLE_MAX,
+  SCRIPT_TEXT_MAX,
+  type ScriptAspect,
+  type ScriptLineProblem,
+  type ScriptModel,
+} from "@/lib/script-schemas";
 import { SCRIPT_IMAGE_MAX_BYTES, SCRIPT_IMAGES_MAX, type ScriptImage } from "./script-uploads";
 
 export const SCRIPT_PLACEHOLDER = [
@@ -43,6 +53,7 @@ export type ScriptWriterValues = {
   narrator: boolean;
   aspect: ScriptAspect;
   style: string;
+  model: ScriptModel;
 };
 
 export type ScriptEstimate = { seconds: number; scenes: number; characters: number };
@@ -223,6 +234,14 @@ export function ScriptWriter({
           onChange={(e) => onChange({ narrator: e.target.checked })}
           testId="script-narrator"
         />
+        <Field label="Video model" hint="A longer story is cut at the model's limit.">
+          <Select
+            options={SCRIPT_MODELS.map((m) => ({ value: m, label: SCRIPT_MODEL_LABELS[m] }))}
+            value={v.model}
+            onChange={(e) => onChange({ model: e.target.value as ScriptModel })}
+            testId="script-model"
+          />
+        </Field>
         <Field label="Shape">
           <SegmentedControl label="Shape" options={ASPECTS} value={v.aspect} onValueChange={(aspect) => onChange({ aspect })} testId="script-aspect" />
         </Field>

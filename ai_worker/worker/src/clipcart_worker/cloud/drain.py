@@ -60,6 +60,8 @@ class Loaded:
     tts: Any = None  # media pool: the TTS engine of generate_talking
     talker: Any = None  # media pool: the talking engine of generate_talking
     lipsync: Any = None  # media pool: the lip-sync engine of a story video (kind "script")
+    # media pool: extra video engines a story video can pick by model (settings.script.model), by engine name
+    video_engines: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -233,7 +235,31 @@ def safe_load_media(environ: Any = None) -> Loaded | LoadError:
     lip_name, lipsync = safe_load_lipsync(name)
     return Loaded(_metered(engine, name, VIDEO_METHODS), None, int((time.perf_counter() - t0) * 1000),
                   tts=_metered(tts, tts_name, TTS_METHODS), talker=_metered(talker, talk_name, TALKING_METHODS),
-                  lipsync=_metered(lipsync, lip_name, LIPSYNC_METHODS))
+                  lipsync=_metered(lipsync, lip_name, LIPSYNC_METHODS), video_engines=safe_load_extra_video(name))
+
+
+# The video engines a story video may pick by model next to the configured one (clipcart_core.video.script
+# MODEL_ENGINE): only where the configured engine is ltx_modal.
+EXTRA_VIDEO_ENGINES: dict[str, tuple[str, ...]] = {"ltx_modal": ("ltx13_modal",)}
+
+
+def safe_load_extra_video(video_engine_name: str) -> dict[str, Any]:
+    """{name: engine} of the extra video engines that go with this one, each checked and metered. One that cannot
+    be loaded is logged (video_model_unavailable) and left out: a story video that picked it fails retryable
+    (ENGINE_UNAVAILABLE). Never raises, never opens the breaker."""
+    from clipcart_core.video import registry
+
+    out: dict[str, Any] = {}
+    for extra in EXTRA_VIDEO_ENGINES.get(video_engine_name, ()):
+        try:
+            eng = registry.load_engine(extra)
+            eng.check()
+            eng.load()
+            out[extra] = _metered(eng, extra, VIDEO_METHODS)
+        except Exception as exc:  # noqa: BLE001 - EngineUnavailable (class not deployed), import errors, ...
+            emit("video_model_unavailable", level="warning", engine=extra, error=type(exc).__name__,
+                 code=str(getattr(exc, "reason", ""))[:40])
+    return out
 
 
 def safe_load_lipsync(video_engine_name: str) -> tuple[str, Any]:
@@ -270,6 +296,7 @@ class Warm:
     tts: Any = None
     talker: Any = None
     lipsync: Any = None
+    video_engines: dict[str, Any] = field(default_factory=dict)
 
 
 _WARM: Warm | None = None  # models + storage of THIS container (module state survives between inputs)
@@ -486,7 +513,7 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
                 out.update(status="load_failed", reason=res.kind)
                 return out
             _WARM = Warm(res.engine, res.faces, CachingStorage(deps.make_storage(settings), REFERENCE_CACHE),
-                         tts=res.tts, talker=res.talker, lipsync=res.lipsync)
+                         tts=res.tts, talker=res.talker, lipsync=res.lipsync, video_engines=dict(res.video_engines))
             repo.pending_load_s = load_s
             cold_start_ms = res.ms
             out["loaded"] = True
@@ -496,14 +523,14 @@ def drain(deps: DrainDeps) -> dict[str, Any]:
 
         if pool.name == "media":
             engine, tts, talker, lipsync = _WARM.engine, _WARM.tts, _WARM.talker, _WARM.lipsync
-            for eng in (engine, tts, talker, lipsync):
+            for eng in (engine, tts, talker, lipsync, *_WARM.video_engines.values()):
                 if isinstance(eng, MeteredEngine):
                     eng.sink = repo  # this call's ledger gets the remote GPU / CPU rows
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=None, faces=None, cold_start_ms=cold_start_ms,
                          gpu_type=engine_label(engine, pool.label), clock=deps.clock, alive=getattr(hb, "touch", None),
                          video_engine=engine, video_repo=lambda _rt: repo.video_repo(), tts_engine=tts,
                          talking_engine=talker, talking_gpu_type=engine_label(talker, pool.label),
-                         lipsync_engine=lipsync)
+                         lipsync_engine=lipsync, video_engines=_WARM.video_engines)
         else:
             rt = Runtime(repo=repo, storage=_WARM.storage, engine=_WARM.engine, faces=_WARM.faces,
                          cold_start_ms=cold_start_ms, deadline_s=SOFT_DEADLINE_S, gpu_type=pool.label, clock=deps.clock,

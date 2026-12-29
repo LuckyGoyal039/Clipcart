@@ -121,6 +121,21 @@ export function scriptReserveUsdOf(
   e: { VIDEO_RESERVE_USD?: number; CLIPCART_VIDEO_ENGINE?: string; TALKING_RESERVE_USD?: number; CLIPCART_TALKING_ENGINE?: string },
   scenes: number,
   setups: number,
+  model?: string | null,
 ): number {
-  return storyReserveUsdOf(e, scenes, true) + Math.max(0, setups) * Math.min(storySceneReserveUsd(e), PACK_IMAGE_RESERVE_USD);
+  const pictures = Math.max(0, setups) * Math.min(storySceneReserveUsd(e), PACK_IMAGE_RESERVE_USD);
+  if (model === "ltx_13b" && e.VIDEO_RESERVE_USD === undefined && e.CLIPCART_VIDEO_ENGINE === "ltx_modal") {
+    const voice = Math.min(talkingReserveUsd(e), STORY_VOICE_RESERVE_USD);
+    return LTX13_VIDEO_RESERVE_USD + Math.max(0, scenes - 1) * LTX13_SCENE_RESERVE_USD + voice + pictures;
+  }
+  return storyReserveUsdOf(e, scenes, true) + pictures;
 }
+
+/**
+ * A story video on LTX 13B (model ltx_13b, an L40S at about $0.00074/s with its CPU and memory): the first clip is
+ * one call at its 1080 s cap (a cold load of the 13B weights) plus the 60 s tail; every later scene is 1-4 warm
+ * segments of about 60-100 s each, with a share of the retries. A 1-minute video of 12 scenes and 6 pictures reserves
+ * 0.90 + 11 x 0.20 + 0.05 + 6 x 0.01 = $3.21. Not measured yet: estimates from the model size and the GPU's speed.
+ */
+export const LTX13_VIDEO_RESERVE_USD = 0.9;
+export const LTX13_SCENE_RESERVE_USD = 0.2;

@@ -91,6 +91,9 @@ class Runtime:
     # clipcart_core.lipsync engine of story scripts (generate_story jobs of kind "script"); None = no lip-sync (the
     # job records lipsync "none"). The cloud media pool passes it with the video engine (lipsync.registry follows it).
     lipsync_engine: Any = None
+    # Extra video engines a story script can pick by model (settings.script.model -> script.MODEL_ENGINE), by name;
+    # the cloud media pool fills it (drain.safe_load_extra_video). None/empty = only video_engine.
+    video_engines: dict[str, Any] | None = None
     stats: dict[str, int] = field(default_factory=lambda: {"succeeded": 0, "failed": 0, "retried": 0})
 
 

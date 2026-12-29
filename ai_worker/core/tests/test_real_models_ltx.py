@@ -318,3 +318,21 @@ def test_oversized_remote_video_is_final(tmp_path: Path, monkeypatch: pytest.Mon
     with pytest.raises(api.EngineFailed) as ei:
         eng.make_video(_img(), "p", eng.plan(640, 480, VideoRequest("square", 3, 1, "auto")), tmp_path / "o.mp4", ctx)
     assert ei.value.reason == "video_too_large"
+
+
+def test_ltx_13b_engine_is_the_same_engine_on_its_own_class():
+    from clipcart_core.video import ltx_modal, registry
+
+    class Backend:
+        def __init__(self) -> None:
+            self.checked = 0
+
+        def check(self) -> None:
+            self.checked += 1
+
+    eng = ltx_modal.LtxModal13Engine(backend=Backend())
+    assert (eng.name, eng.version, eng.cls_name) == ("ltx13_modal", "0.9.8-13b-distilled", "LtxVideo13B")
+    assert eng.remote_cap_s == ltx_modal.REMOTE_CAP_13B_S == 1080.0
+    assert eng.capabilities == ltx_modal.LtxModalEngine.capabilities and eng.needs_gpu is False
+    assert registry.ENGINES["ltx13_modal"] == "clipcart_core.video.ltx_modal:LtxModal13Engine"
+    assert ltx_modal.LtxModalEngine.cls_name == "LtxVideo" and ltx_modal.LtxModalEngine.remote_cap_s == 780.0

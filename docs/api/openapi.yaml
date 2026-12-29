@@ -1097,9 +1097,9 @@ paths:
         dialogue line is a lip-synced single shot of its speaker (long lines split at sentence ends, about 20 s each);
         every action line is a wide shot of the characters it names, read by the narrator when there is one. At most
         36 camera setups (one keyframe picture each, made first on the image pool: pack `video:scenes`, hidden from
-        lists and the image cap) and 160 scenes; a story longer than 12 minutes (720 s) is cut at the scene that would
-        pass it, with no warning (`script.cut`). Checks, in order: signed in, kill switches (`GENERATION_DISABLED`,
-        `VIDEO_DISABLED`), body, the story's problems (422 at `story`, message `Line N: ...`), the cast rows name
+        lists and the image cap) and 160 scenes; a story longer than its model's limit (12 minutes / 720 s on ltx_2b,
+        1 minute on ltx_13b) is cut at the scene that would pass it, with no warning (`script.cut`). Checks, in order: signed in, kill switches (`GENERATION_DISABLED`,
+        `VIDEO_DISABLED`), body, the model (ltx_13b without the ltx_modal engine: 422 at `model`), the story's problems (422 at `story`, message `Line N: ...`), the cast rows name
         exactly the story's on-screen characters (422 at `cast` / `cast.<i>.key`), every one has a picture (422 at
         `cast.<i>.image`: "Make or pick a picture for ANNA first."), the frame shape against the live engines (422 at
         `aspect`), then the same steps as `POST /api/v1/videos`: Idempotency-Key replay, each picture owned (404) and
@@ -2347,6 +2347,13 @@ components:
           properties:
             voice: { $ref: '#/components/schemas/VoiceId' }
         aspect: { type: string, enum: [landscape, portrait, square], default: landscape }
+        model:
+          type: string
+          enum: [ltx_2b, ltx_13b]
+          default: ltx_2b
+          description: >-
+            The video model. ltx_2b (LTX-Video 2B) makes videos up to 12 minutes; ltx_13b (LTX-Video 13B, better motion,
+            several times the cost) up to 1 minute, and only where the video engine is ltx_modal (else 422 at `model`).
         style: { type: string, minLength: 0, maxLength: 200, description: 'The look added to every picture ("cinematic, 35mm film").' }
         seed: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
     ScriptImageRef:
