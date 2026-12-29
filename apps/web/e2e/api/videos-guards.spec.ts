@@ -192,8 +192,8 @@ test("the video routes run lazy expiry (list, detail, create), before the active
   // Story to video: a script still in flight counts at scriptReserveUsd (its scene and setup counts read per row), the
   // same price a new script pays, so every kind (animate, talking, story, script) is in the in-flight reserve.
   expect(queue).toContain("const inFlight = videoReserveUsd(e) * clips + talkingReserveUsd(e) * voices + stories + scripts;");
-  expect(queue).toContain(".reduce((sum, r) => sum + Number(r.n) * scriptReserveUsd(Number(r.scenes), Number(r.setups)), 0);");
-  expect(queue).toContain("return scriptReserveUsdOf(env(), scenes, setups);");
+  expect(queue).toContain(".reduce((sum, r) => sum + Number(r.n) * scriptReserveUsd(Number(r.scenes), Number(r.setups), r.model), 0);");
+  expect(queue).toContain("return scriptReserveUsdOf(env(), scenes, setups, model);");
   expect(queue).toContain(".reduce((sum, r) => sum + Number(r.n) * storyReserveUsd(Number(r.scenes), r.voiced === true), 0);");
   expect(queue).toContain("await assertCapacity(tx, new Date(), inFlight + (reserveUsd ?? reserveFor(jobType)) + trainings);");
   expect(queue).toContain("return storyReserveUsdOf(env(), scenes, voiced);");
