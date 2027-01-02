@@ -126,6 +126,7 @@ REMOTE_ENGINES: Final[dict[str, dict[str, float | str | None]]] = {
     "ltx_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 32768, "tail_s": 60, "cap_s": 780},
     # LTX 13B (a story video's model ltx_13b; loaded next to ltx_modal, never configured on its own)
     "ltx13_modal": {"gpu": "L40S", "label": "L40S", "cpu": 4.0, "memory_mib": 65536, "tail_s": 60, "cap_s": 1080},
+    "ltx25_modal": {"gpu": "H100", "label": "H100", "cpu": 4.0, "memory_mib": 131072, "tail_s": 60, "cap_s": 1680},
     "kokoro_modal": {"gpu": None, "label": "cpu", "cpu": 2.0, "memory_mib": 2048, "tail_s": 30, "cap_s": 450},
     "ditto_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60, "cap_s": 1260},
     "latentsync_modal": {"gpu": "L4", "label": "L4", "cpu": 4.0, "memory_mib": 16384, "tail_s": 60, "cap_s": 960},

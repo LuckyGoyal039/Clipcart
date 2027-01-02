@@ -124,9 +124,10 @@ export function scriptReserveUsdOf(
   model?: string | null,
 ): number {
   const pictures = Math.max(0, setups) * Math.min(storySceneReserveUsd(e), PACK_IMAGE_RESERVE_USD);
-  if (model === "ltx_13b" && e.VIDEO_RESERVE_USD === undefined && e.CLIPCART_VIDEO_ENGINE === "ltx_modal") {
+  const big = model ? BIG_MODEL_RESERVE_USD[model] : undefined;
+  if (big && e.VIDEO_RESERVE_USD === undefined && e.CLIPCART_VIDEO_ENGINE === "ltx_modal") {
     const voice = Math.min(talkingReserveUsd(e), STORY_VOICE_RESERVE_USD);
-    return LTX13_VIDEO_RESERVE_USD + Math.max(0, scenes - 1) * LTX13_SCENE_RESERVE_USD + voice + pictures;
+    return big.first + Math.max(0, scenes - 1) * big.scene + voice + pictures;
   }
   return storyReserveUsdOf(e, scenes, true) + pictures;
 }
@@ -139,3 +140,17 @@ export function scriptReserveUsdOf(
  */
 export const LTX13_VIDEO_RESERVE_USD = 0.9;
 export const LTX13_SCENE_RESERVE_USD = 0.2;
+/**
+ * A story video on LTX-2.5 (model ltx_2_5, an H100 at about $0.00144/s with its CPU and 128 GiB of memory): the
+ * first clip is one call at its 1680 s cap (a cold load of ~70 GB of weights) plus the 60 s tail, $2.50; every later
+ * scene is 1-4 warm segments of about 40-120 s each, with a share of the retries. A 1-minute video of 12 scenes and 6
+ * pictures reserves 2.50 + 11 x 0.25 + 0.05 + 6 x 0.01 = $5.36. Not measured yet: estimates from the model size and
+ * the GPU's speed.
+ */
+export const LTX25_VIDEO_RESERVE_USD = 2.5;
+export const LTX25_SCENE_RESERVE_USD = 0.25;
+/** The story models with their own reserve (the first clip, then each later scene); ltx_2b uses the story reserve. */
+const BIG_MODEL_RESERVE_USD: Record<string, { first: number; scene: number } | undefined> = {
+  ltx_13b: { first: LTX13_VIDEO_RESERVE_USD, scene: LTX13_SCENE_RESERVE_USD },
+  ltx_2_5: { first: LTX25_VIDEO_RESERVE_USD, scene: LTX25_SCENE_RESERVE_USD },
+};

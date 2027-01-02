@@ -119,10 +119,11 @@ def test_ltx_13b_shape_matches_the_real_models_app():
 def test_ltx_modal_also_loads_ltx_13b_metered_kenburns_does_not(fake_engines):
     log, _, events = fake_engines
     res = drain.safe_load_media({"CLIPCART_VIDEO_ENGINE": "ltx_modal"})
-    assert isinstance(res, Loaded) and list(res.video_engines) == ["ltx13_modal"]
+    assert isinstance(res, Loaded) and list(res.video_engines) == ["ltx13_modal", "ltx25_modal"]
     big = res.video_engines["ltx13_modal"]
     assert isinstance(big, MeteredEngine) and big.spec == c.REMOTE_ENGINES["ltx13_modal"]
     assert ("check", "ltx13_modal") in log and drain.engine_label(big, "cpu") == "L40S" and events == []
+    assert drain.engine_label(res.video_engines["ltx25_modal"], "cpu") == "H100"
     assert drain.safe_load_media({}).video_engines == {}
 
 
@@ -138,7 +139,7 @@ def test_ltx_13b_that_cannot_load_is_left_out_without_a_load_error(fake_engines,
 
     monkeypatch.setattr(registry, "load_engine", lambda name: Down(name, log) if name == "ltx13_modal" else _Eng(name, log))
     res = drain.safe_load_media({"CLIPCART_VIDEO_ENGINE": "ltx_modal"})
-    assert isinstance(res, Loaded) and res.video_engines == {} and res.engine.name == "ltx_modal"
+    assert isinstance(res, Loaded) and list(res.video_engines) == ["ltx25_modal"] and res.engine.name == "ltx_modal"
     assert events == [("video_model_unavailable", {"level": "warning", "engine": "ltx13_modal",
                                                    "error": "EngineUnavailable", "code": "modal_class_missing"})]
 
@@ -323,3 +324,36 @@ def test_a_failing_overlapped_call_is_still_charged(monkeypatch):
     t.join(5)
     tail = float(c.REMOTE_ENGINES["latentsync_modal"]["tail_s"])
     assert sink.rows == [3.0 + tail, 3.0 + tail]
+
+
+def test_ltx_2_5_shape_matches_the_real_models_app():
+    from clipcart_core.video import ltx_modal
+
+    args = _rm_cls_args("LtxVideo25")
+    spec = c.REMOTE_ENGINES["ltx25_modal"]
+    assert "gpu=LTX25_GPU" in args and spec["gpu"] == "H100" == spec["label"]
+    assert f"cpu={int(spec['cpu'])}," in args and "memory=LTX25_MEMORY_MIB" in args
+    assert "max_containers=PARALLEL_CONTAINERS" in args and "startup_timeout=LTX25_STARTUP_TIMEOUT_S" in args
+    src = (c.PYTHON_DIR / "real_models" / "rm_app.py").read_text(encoding="utf-8")
+    startup = int(re.search(r"^LTX25_STARTUP_TIMEOUT_S = (\d+)", src, re.M).group(1))
+    timeout = int(re.search(r"^LTX25_TIMEOUT_S = (\d+)", src, re.M).group(1))
+    memory = int(re.search(r"^LTX25_MEMORY_MIB = (\d+)", src, re.M).group(1))
+    assert spec["memory_mib"] == memory and spec["cap_s"] == ltx_modal.REMOTE_CAP_25_S == startup + timeout + 60
+    assert costs.remote_rate(spec) == Decimal("0.001097") + 4 * Decimal("0.0000131") + 128 * Decimal("0.00000222")
+
+
+def test_ltx_2_5_that_cannot_load_is_left_out_and_ltx_13b_stays(fake_engines, monkeypatch):
+    from clipcart_core.video import registry
+    from clipcart_core.video.api import EngineUnavailable
+
+    log, _, events = fake_engines
+
+    class Down(_Eng):
+        def check(self):
+            raise EngineUnavailable("modal_class_missing")
+
+    monkeypatch.setattr(registry, "load_engine", lambda name: Down(name, log) if name == "ltx25_modal" else _Eng(name, log))
+    res = drain.safe_load_media({"CLIPCART_VIDEO_ENGINE": "ltx_modal"})
+    assert isinstance(res, Loaded) and list(res.video_engines) == ["ltx13_modal"]
+    assert events == [("video_model_unavailable", {"level": "warning", "engine": "ltx25_modal",
+                                                   "error": "EngineUnavailable", "code": "modal_class_missing"})]

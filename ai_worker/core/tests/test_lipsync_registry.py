@@ -71,3 +71,9 @@ def test_ltx_13b_gets_the_same_lip_sync():
     from clipcart_core.lipsync import registry as lr
 
     assert lr.engine_for_video_engine("ltx13_modal") == "latentsync_modal"
+
+
+def test_ltx_2_5_gets_the_same_lip_sync():
+    from clipcart_core.lipsync import registry as lr
+
+    assert lr.engine_for_video_engine("ltx25_modal") == "latentsync_modal"

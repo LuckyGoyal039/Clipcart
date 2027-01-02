@@ -10,7 +10,8 @@ fallback. One Modal app, `clipcart-worker`, is deployed into two Modal **environ
 
 The weights live once, in the `main` environment (Volumes `clipcart-weights` and `clipcart-rm-weights`); the dev
 deployment mounts them from there. `ops deploy` also deploys the real-models app (`clipcart-real-models`: LTX
-video (2B on an L4, and 13B on an L40S for story videos whose model is `ltx_13b`), Kokoro voice, Ditto talking head,
+video (2B on an L4; 13B on an L40S and LTX-2.5 on an H100 for story videos whose model is `ltx_13b` / `ltx_2_5`),
+Kokoro voice, Ditto talking head,
 LatentSync lip-sync) into the same environment.
 
 What runs where (idle costs $0: no keep-warm anywhere, every pool scales to zero):
@@ -149,6 +150,10 @@ including the container's boot and 60 s idle tail; about 80 s from clicking Gene
    (~48 GB in, 38.1 GB stored; done 2026-12-28 in 152 s of a CPU container, about $0.05; it skips when READY.json exists):
    `$env:CLIPCART_REAL_MODELS = "1"` then `modal run --env main ai_worker/real_models/rm_app.py::fetch_ltx13`.
    Until then the 13B class answers ENGINE_UNAVAILABLE (weights_missing), so such a video's scenes come out as Ken Burns.
+   Once, for the "LTX 2.5" choice (the same way): LTX-2.5 is a gated Hugging Face repo, so first, on huggingface.co,
+   open `Lightricks/LTX-2.5-Diffusers`, accept its licence, and make a read token (Settings -> Access Tokens). Then
+   (~70 GB, not run yet): `$env:CLIPCART_REAL_MODELS = "1"`, `$env:HF_TOKEN = "<the token>"`, then
+   `modal run --env main ai_worker/real_models/rm_app.py::ltx25`. The token is used for that download only.
 6. In Vercel (Production) set the names in the table above: `MODAL_WAKE_URL` and `MODAL_WAKE_TOKEN` from
    `%LOCALAPPDATA%\clipcart\modal-wake-main.env`, the proxy token pair from step 4, `MONTHLY_BUDGET_USD=16`,
    `DAILY_BUDGET_USD=0.60`, `VIDEO_RESERVE_USD=0.10`; remove `WORKER_MODE=local` if it is set. Then release:

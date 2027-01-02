@@ -19,18 +19,26 @@ import { VOICE_IDS, type VoiceId } from "@/lib/voices";
 export const SCRIPT_MAX_S = 720;
 /**
  * The video model a story video is rendered with (the form's "Video model" dropdown; default ltx_2b). Each model has
- * its own longest video: ltx_2b SCRIPT_MAX_S, ltx_13b SCRIPT_13B_MAX_S (it costs several times more per second). A
- * longer story is cut at that length, with no warning. ltx_13b runs only where the video engine is ltx_modal.
+ * its own longest video: ltx_2b SCRIPT_MAX_S, ltx_13b SCRIPT_13B_MAX_S and ltx_2_5 (LTX-2.5, 22B) SCRIPT_25_MAX_S (they
+ * cost several times more per second). A longer story is cut at that length, with no warning. ltx_13b and ltx_2_5 run
+ * only where the video engine is ltx_modal.
  */
-export const SCRIPT_MODELS = ["ltx_2b", "ltx_13b"] as const;
+export const SCRIPT_MODELS = ["ltx_2b", "ltx_13b", "ltx_2_5"] as const;
 export type ScriptModel = (typeof SCRIPT_MODELS)[number];
 export const SCRIPT_DEFAULT_MODEL: ScriptModel = "ltx_2b";
 /** The longest ltx_13b video (seconds). */
 export const SCRIPT_13B_MAX_S = 60;
-export const SCRIPT_MODEL_MAX_S: Record<ScriptModel, number> = { ltx_2b: SCRIPT_MAX_S, ltx_13b: SCRIPT_13B_MAX_S };
+/** The longest ltx_2_5 video (seconds). */
+export const SCRIPT_25_MAX_S = 60;
+export const SCRIPT_MODEL_MAX_S: Record<ScriptModel, number> = {
+  ltx_2b: SCRIPT_MAX_S,
+  ltx_13b: SCRIPT_13B_MAX_S,
+  ltx_2_5: SCRIPT_25_MAX_S,
+};
 export const SCRIPT_MODEL_LABELS: Record<ScriptModel, string> = {
   ltx_2b: "LTX 2B: faster and cheaper, up to 12 minutes",
   ltx_13b: "LTX 13B: better motion, up to 1 minute",
+  ltx_2_5: "LTX 2.5 (22B): newest and best, up to 1 minute",
 };
 /** The longest video of a model; an unknown or missing model (rows from before models) is ltx_2b. */
 export function scriptMaxS(model: string | null | undefined): number {

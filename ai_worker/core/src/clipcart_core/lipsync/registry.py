@@ -17,7 +17,8 @@ ENGINES: Final[dict[str, str]] = {
     # TEST ONLY like every real-model engine: needs CLIPCART_REAL_MODELS=1 and the deployed rm_app (class LipSync).
     "latentsync_modal": "clipcart_core.lipsync.latentsync_modal:LatentSyncModal",
 }
-BY_VIDEO_ENGINE: Final[dict[str, str]] = {"ltx_modal": "latentsync_modal", "ltx13_modal": "latentsync_modal"}
+BY_VIDEO_ENGINE: Final[dict[str, str]] = {"ltx_modal": "latentsync_modal", "ltx13_modal": "latentsync_modal",
+                                             "ltx25_modal": "latentsync_modal"}
 
 
 class NoLipSync:

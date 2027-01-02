@@ -101,6 +101,15 @@ describe("scriptReserveUsdOf (story script: a voiced story's reserve plus a pack
     expect(scriptReserveUsdOf(ci, 12, 6, "ltx_13b")).toBeCloseTo(scriptReserveUsdOf(ci, 12, 6), 9);
   });
 
+  it("ltx_2_5 on ltx_modal: its own, larger first-clip and scene reserves; elsewhere the normal reserve", () => {
+    const e = { CLIPCART_VIDEO_ENGINE: "ltx_modal" };
+    expect(scriptReserveUsdOf(e, 12, 6, "ltx_2_5")).toBeCloseTo(2.5 + 11 * 0.25 + 0.05 + 6 * 0.01, 9);
+    expect(scriptReserveUsdOf(e, 12, 6, "ltx_2_5")).toBeGreaterThan(scriptReserveUsdOf(e, 12, 6, "ltx_13b"));
+    expect(scriptReserveUsdOf({}, 12, 6, "ltx_2_5")).toBeCloseTo(scriptReserveUsdOf({}, 12, 6), 9);
+    const ci = { CLIPCART_VIDEO_ENGINE: "ltx_modal", VIDEO_RESERVE_USD: 0.01, TALKING_RESERVE_USD: 0.01 };
+    expect(scriptReserveUsdOf(ci, 12, 6, "ltx_2_5")).toBeCloseTo(scriptReserveUsdOf(ci, 12, 6), 9);
+  });
+
   it("a 160-scene, 36-setup script fits CI's $1.00 daily budget with CI's reserves", () => {
     expect(scriptReserveUsdOf({ VIDEO_RESERVE_USD: 0.01, TALKING_RESERVE_USD: 0.01 }, 160, 36)).toBeLessThan(1);
   });

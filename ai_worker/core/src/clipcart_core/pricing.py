@@ -9,8 +9,11 @@ from decimal import ROUND_CEILING, Decimal
 from typing import Final
 
 RATES_DATE: Final[str] = "2026-12-09"
-# L4 $0.74/h; L40S $1.95/h (LTX 13B; from modal.com/pricing as remembered, not re-checked on RATES_DATE)
-GPU_USD_S: Final[dict[str, Decimal]] = {"A10": Decimal("0.000275"), "L4": Decimal("0.000206"), "L40S": Decimal("0.000542")}
+# L4 $0.74/h; L40S $1.95/h (LTX 13B; from modal.com/pricing as remembered, not re-checked on RATES_DATE); H100 $3.95/h
+# (LTX-2.5; $0.001097/s, the rate several 2026 price lists quote for Modal, not read off modal.com)
+GPU_USD_S: Final[dict[str, Decimal]] = {
+    "A10": Decimal("0.000275"), "L4": Decimal("0.000206"), "L40S": Decimal("0.000542"), "H100": Decimal("0.001097"),
+}
 CORE_USD_S: Final[Decimal] = Decimal("0.0000131")  # per physical core per second
 GIB_USD_S: Final[Decimal] = Decimal("0.00000222")  # per GiB of memory per second
 VOLUME_USD_GIB_MONTH: Final[Decimal] = Decimal("0.09")  # 1 TiB/month free

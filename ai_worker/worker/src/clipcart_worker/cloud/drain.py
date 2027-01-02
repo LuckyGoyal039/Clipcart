@@ -240,7 +240,7 @@ def safe_load_media(environ: Any = None) -> Loaded | LoadError:
 
 # The video engines a story video may pick by model next to the configured one (clipcart_core.video.script
 # MODEL_ENGINE): only where the configured engine is ltx_modal.
-EXTRA_VIDEO_ENGINES: dict[str, tuple[str, ...]] = {"ltx_modal": ("ltx13_modal",)}
+EXTRA_VIDEO_ENGINES: dict[str, tuple[str, ...]] = {"ltx_modal": ("ltx13_modal", "ltx25_modal")}
 
 
 def safe_load_extra_video(video_engine_name: str) -> dict[str, Any]:

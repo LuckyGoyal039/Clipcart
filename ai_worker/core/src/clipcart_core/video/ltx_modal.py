@@ -1,6 +1,8 @@
 """`ltx_modal`: LTX-Video 0.9.8 2B distilled image -> video, run on a Modal cloud GPU (TEST ONLY).
 `ltx13_modal` (LtxModal13Engine): the same engine on LTX-Video 0.9.8 13B distilled (Modal class `LtxVideo13B`, an
 L40S); a story video picks it with model ltx_13b. Only the class, name, version and call cap differ.
+`ltx25_modal` (LtxModal25Engine): LTX-2.5 22B distilled (Modal class `LtxVideo25`, an H100), model ltx_2_5; it also
+declares end_frame=False (its image-to-video pipeline takes the start frame only).
 
 The local worker keeps doing everything around the engine (source, probe, poster, upload, DB). This
 engine only sends the fitted source image plus the planned settings to the Modal class `LtxVideo` in
@@ -194,3 +196,22 @@ class LtxModal13Engine(LtxModalEngine):
     version = "0.9.8-13b-distilled"
     cls_name = CLS_13B
     remote_cap_s = REMOTE_CAP_13B_S
+
+
+CLS_25: Final[str] = "LtxVideo25"
+# Local cap for one LTX-2.5 call: its Modal startup_timeout (900: ~70 GB load in @enter) + function timeout (720)
+# + slack. == clipcart_worker.cloud.constants REMOTE_ENGINES["ltx25_modal"]["cap_s"].
+REMOTE_CAP_25_S: Final[float] = 1680.0
+# LTX-2.5's image-to-video pipeline conditions the start frame only.
+LTX25_CAPABILITIES: Final[VideoCapabilities] = VideoCapabilities(frozenset(CAMERAS), intensity=False, end_frame=False)
+
+
+class LtxModal25Engine(LtxModalEngine):
+    """LTX-2.5 22B distilled on Modal (class LtxVideo25, H100): same sizes, frames, prompt and calls, start frame only
+    (a story video's model ltx_2_5)."""
+
+    name = "ltx25_modal"
+    version = "2.5-22b-distilled"
+    capabilities: VideoCapabilities = LTX25_CAPABILITIES
+    cls_name = CLS_25
+    remote_cap_s = REMOTE_CAP_25_S

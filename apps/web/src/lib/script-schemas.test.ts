@@ -10,6 +10,7 @@ import {
   SCRIPT_PROMPT_PREVIEW,
   SCRIPT_TEXT_MAX,
   SCRIPT_13B_MAX_S,
+  SCRIPT_25_MAX_S,
   createPortraitsSchema,
   createScriptSchema,
   keyframePromptOf,
@@ -116,12 +117,15 @@ describe("re-exports", () => {
 
 describe("video models", () => {
   it("each model has its own longest video; unknown or missing is ltx_2b", () => {
-    expect(SCRIPT_13B_MAX_S).toBe(60);
-    expect([scriptMaxS("ltx_2b"), scriptMaxS("ltx_13b"), scriptMaxS(undefined), scriptMaxS("wan")]).toEqual([720, 60, 720, 720]);
+    expect([SCRIPT_13B_MAX_S, SCRIPT_25_MAX_S]).toEqual([60, 60]);
+    expect([scriptMaxS("ltx_2b"), scriptMaxS("ltx_13b"), scriptMaxS("ltx_2_5"), scriptMaxS(undefined), scriptMaxS("wan")]).toEqual([
+      720, 60, 60, 720, 720,
+    ]);
   });
 
   it("the schema takes ltx_13b and refuses other models", () => {
     expect(createScriptSchema.parse({ story: "ANNA: Hi.", model: "ltx_13b" }).model).toBe("ltx_13b");
+    expect(createScriptSchema.parse({ story: "ANNA: Hi.", model: "ltx_2_5" }).model).toBe("ltx_2_5");
     expect(createScriptSchema.safeParse({ story: "ANNA: Hi.", model: "wan" }).success).toBe(false);
   });
 

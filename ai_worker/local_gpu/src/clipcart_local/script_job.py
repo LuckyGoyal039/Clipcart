@@ -13,10 +13,11 @@ Phase 1 "preparing": the keyframes are made by the GPU pool (one generation per 
         fall back (script.keyframe_fallback): a single shot -> the speaker's portrait, any other -> an earlier
         keyframe of the same place, else the first portrait; nothing at all -> a final failure.
 Phase 2 the real cut: the scene lengths come from the measured speech; scenes past the model's longest video
-        (plan.max_s: 12 minutes, 1 minute on ltx_13b) are dropped (the cut only moves earlier than the web's
+        (plan.max_s: 12 minutes, 1 minute on ltx_13b and ltx_2_5) are dropped (the cut only moves earlier than the web's
         plannedCut) and the report says where.
-Models  settings.script.model picks the video engine: ltx_13b -> rt.video_engines["ltx13_modal"] (LTX 13B on an L40S;
-        not loaded = a retryable ENGINE_UNAVAILABLE), anything else the configured engine.
+Models  settings.script.model picks the video engine: ltx_13b -> rt.video_engines["ltx13_modal"] (LTX 13B on an L40S),
+        ltx_2_5 -> rt.video_engines["ltx25_modal"] (LTX-2.5 on an H100, start frame only); not loaded = a retryable
+        ENGINE_UNAVAILABLE; ltx_2b the configured engine.
 Phase 3 the scenes, SCENE_PARALLEL at a time (a thread pool; submitted in order). Each scene: a stored part from an
         earlier attempt is downloaded and re-checked; else LTX segments of at most SEGMENT_FRAMES at 25 fps (a later
         segment starts on the previous one's last frame; only the last is conditioned on the keyframe as its end

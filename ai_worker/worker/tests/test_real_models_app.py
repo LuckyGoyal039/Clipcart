@@ -17,7 +17,7 @@ import clihelp
 
 APP = clihelp.PYTHON_DIR / "real_models" / "rm_app.py"
 FORBIDDEN = {"min_containers", "keep_warm", "buffer_containers", "schedule", "secrets", "concurrency_limit"}
-PARALLEL = {"LtxVideo", "LtxVideo13B", "LipSync"}  # the only classes allowed more than one container
+PARALLEL = {"LtxVideo", "LtxVideo13B", "LtxVideo25", "LipSync"}  # the only classes allowed more than one container
 
 
 def _tree() -> ast.Module:
@@ -65,8 +65,9 @@ def _decorated() -> list[tuple[str, str, dict]]:
 
 def test_every_remote_has_cost_guards() -> None:
     found = _decorated()
-    assert {name for name, _, _ in found} >= {"fetch_ltx", "LtxVideo", "fetch_ltx13", "LtxVideo13B", "fetch_kokoro",
-                                              "KokoroTts", "fetch_ditto", "DittoTalker", "fetch_latentsync", "LipSync"}
+    assert {name for name, _, _ in found} >= {"fetch_ltx", "LtxVideo", "fetch_ltx13", "LtxVideo13B", "fetch_ltx25",
+                                              "LtxVideo25", "fetch_kokoro", "KokoroTts", "fetch_ditto", "DittoTalker",
+                                              "fetch_latentsync", "LipSync"}
     for name, kind, kw in found:
         assert not FORBIDDEN & set(kw), (name, FORBIDDEN & set(kw))
         assert kw.get("max_containers") == (6 if name in PARALLEL else 1), name
@@ -76,8 +77,9 @@ def test_every_remote_has_cost_guards() -> None:
             assert isinstance(kw.get("scaledown_window"), int) and kw["scaledown_window"] <= 120, name
             assert kw.get("timeout") <= 900, name  # Ditto on 3 minutes of speech is the longest (900 s)
         if "gpu" in kw:
-            assert kw["gpu"] in ("L4", "A10G", "A10", "L40S"), name
+            assert kw["gpu"] in ("L4", "A10G", "A10", "L40S", "H100"), name
             assert kw["gpu"] != "L40S" or name == "LtxVideo13B", name  # the dear GPU only for LTX 13B
+            assert kw["gpu"] != "H100" or name == "LtxVideo25", name  # the dearest only for LTX-2.5
             assert kind == "cls", name  # only runtime classes get a GPU; setup functions are CPU
 
 
@@ -138,3 +140,24 @@ def test_kokoro_voices_match_the_engine_table_and_catalogue() -> None:
     assert list(rm.items()) == [(v.id, v.native) for v in VOICE_TABLE]
     assert tuple(rm) == voices.VOICES
     assert all(v.lang == ("en-GB" if v.native.startswith("b") else "en-US") for v in VOICE_TABLE)
+
+
+def test_ltx25_pins_are_blob_ids_and_the_check_rebuilds_the_lfs_pointer() -> None:
+    """LTX-2.5 is gated: its weights are pinned by git blob id + size; _lfs_blob_id must give the id HF lists for a
+    file whose sha256 is known (the 13B VAE at its pinned revision: blob id from the HF tree API)."""
+    import re
+
+    consts = _consts(_tree())
+    files = consts["LTX25_FILES"]
+    assert consts["LTX25_REPO"] == "Lightricks/LTX-2.5-Diffusers" and re.fullmatch(r"[0-9a-f]{40}", consts["LTX25_REV"])
+    assert files and all(re.fullmatch(r"[0-9a-f]{40}", b) and isinstance(n, int) and n > 0 for b, n in files.values())
+    assert not any(k.startswith(("transformer_full/", "prompt_enhancer/")) for k in files)
+    assert {k.split("/")[0] for k in files} <= set(consts["LTX25_COMPONENTS"])
+    src = APP.read_text(encoding="utf-8")
+    body = src[src.index("def _lfs_blob_id"):src.index("def _decode_image")]
+    ns: dict = {}
+    exec(compile(ast.parse(body), "blob", "exec"), ns)  # noqa: S102 - our own helper, pure
+    # the 13B VAE at LTX_SCHED_REV: its pinned sha256 (LTX13_FILES) and the size + blob id the HF tree lists
+    sha = consts["LTX13_FILES"]["vae/diffusion_pytorch_model.safetensors"]
+    assert ns["_lfs_blob_id"](sha, 2493855612) == "5e36751cce6b6d31d5202d97907e6e2be59c133a"
+    assert ns["_lfs_blob_id"](sha, 2493855613) != "5e36751cce6b6d31d5202d97907e6e2be59c133a"

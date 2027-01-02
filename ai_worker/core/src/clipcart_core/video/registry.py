@@ -20,6 +20,8 @@ ENGINES: dict[str, str] = {
     # LTX-Video 13B on Modal (class LtxVideo13B). Never the configured engine: a story video picks it by model
     # (ltx_13b) where the configured engine is ltx_modal (clipcart_worker.cloud.drain.safe_load_extra_video).
     "ltx13_modal": "clipcart_core.video.ltx_modal:LtxModal13Engine",
+    # LTX-2.5 22B on Modal (class LtxVideo25), the same way: a story video's model ltx_2_5.
+    "ltx25_modal": "clipcart_core.video.ltx_modal:LtxModal25Engine",
 }
 
 

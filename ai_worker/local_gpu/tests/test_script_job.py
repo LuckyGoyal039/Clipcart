@@ -498,6 +498,30 @@ def test_ltx_13b_renders_on_its_own_engine_and_cuts_at_one_minute(rt, sff, monke
     assert seen == [script.SCRIPT_13B_MAX_S] == [60]
 
 
+def test_ltx_2_5_renders_on_its_own_engine_one_minute_and_never_gets_an_end_frame(rt, sff, monkeypatch):
+    import dataclasses
+
+    big = ScriptEngine(events=rt.vrepo.events, made=rt.video_engine.frames_made)
+    caps = vapi.capabilities_of(rt.video_engine)
+    big.capabilities = dataclasses.replace(caps, end_frame=False)  # as LtxModal25Engine declares
+    rt.video_engines = {"ltx13_modal": ScriptEngine(events=rt.vrepo.events, made=rt.video_engine.frames_made),
+                        "ltx25_modal": big}
+    seen: list[int] = []
+    real = script.real_cut
+
+    def cut(frames, fps=25, max_s=720):
+        seen.append(max_s)
+        return real(frames, fps, max_s)
+
+    monkeypatch.setattr(script, "real_cut", cut)
+    rt.tts_engine = FakeTts()
+    scenes = [dict(SCENES[0], text=" ".join(["word"] * 60))]  # a long scene: two or more segments
+    assert run(rt, add_script(rt, scenes=scenes, settings=_settings(model="ltx_2_5"))).status == "succeeded"
+    assert len(big.made) >= 2 and rt.video_engine.made == [] and rt.video_engines["ltx13_modal"].made == []
+    assert all(s.end_image is None for s in big.made)  # start frame only, even on the last segment
+    assert seen == [script.SCRIPT_25_MAX_S] == [60]
+
+
 def test_ltx_13b_without_its_engine_fails_retryable_before_any_render(rt):
     rt.video_engines = {}
     run(rt, add_script(rt, settings=_settings(model="ltx_13b")))

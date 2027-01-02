@@ -86,9 +86,10 @@ def test_schema_and_voices():
 def test_video_models_match_the_web():
     m = re.search(r"export const SCRIPT_MODELS = \[(.*?)\] as const;", TS)
     assert m
-    assert tuple(re.findall(r'"([a-z0-9_]+)"', m.group(1))) == script.MODELS == ("ltx_2b", "ltx_13b")
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', m.group(1))) == script.MODELS == ("ltx_2b", "ltx_13b", "ltx_2_5")
     assert re.search(r'export const SCRIPT_DEFAULT_MODEL: ScriptModel = "ltx_2b";', TS)
     assert script.DEFAULT_MODEL == "ltx_2b"
     assert _ts_num("SCRIPT_13B_MAX_S") == script.SCRIPT_13B_MAX_S == script.MODEL_MAX_S["ltx_13b"] == 60
     assert script.MODEL_MAX_S["ltx_2b"] == script.SCRIPT_MAX_S
-    assert script.MODEL_ENGINE == {"ltx_13b": "ltx13_modal"}
+    assert _ts_num("SCRIPT_25_MAX_S") == script.SCRIPT_25_MAX_S == script.MODEL_MAX_S["ltx_2_5"] == 60
+    assert script.MODEL_ENGINE == {"ltx_13b": "ltx13_modal", "ltx_2_5": "ltx25_modal"}

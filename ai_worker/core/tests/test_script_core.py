@@ -71,6 +71,9 @@ def test_the_model_sets_the_longest_video():
     s["script"]["model"] = "ltx_13b"
     plan = script.parse_plan(s)
     assert (plan.model, plan.max_s) == ("ltx_13b", 60)
+    s["script"]["model"] = "ltx_2_5"
+    plan = script.parse_plan(s)
+    assert (plan.model, plan.max_s) == ("ltx_2_5", 60)
 
 
 def test_no_places_means_one_unnamed_place():

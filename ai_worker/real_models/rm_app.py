@@ -8,13 +8,16 @@ except LtxVideo and LipSync: up to PARALLEL_CONTAINERS, because a story video (k
 3 scenes at once per job and up to 2 such jobs run side by side):
 - LtxVideo    L4 GPU   LTX-Video 0.9.8 2B distilled, image -> video (and start + end frame)
 - LtxVideo13B L40S GPU LTX-Video 0.9.8 13B distilled, the same calls (a story video's model ltx_13b)
+- LtxVideo25  H100 GPU LTX-2.5 22B distilled, image -> video, start frame only (a story video's model ltx_2_5)
 - KokoroTts   CPU      Kokoro-82M (kokoro-onnx), text -> 24 kHz wav
 - DittoTalker L4 GPU   Ditto talking head (PyTorch backend), image + wav -> mp4   (see DITTO_* below)
 - LipSync     L4 GPU   LatentSync 1.5, silent clip + speech wav -> the same clip with the speaker's mouth synced
 
 Setup functions (CPU, the only ones that download; each is idempotent and writes READY.json last):
-- fetch_ltx, fetch_ltx13, fetch_kokoro, fetch_ditto, fetch_latentsync -> the Volume `clipcart-rm-weights` (pinned revisions
-  + sha256).
+- fetch_ltx, fetch_ltx13, fetch_ltx25, fetch_kokoro, fetch_ditto, fetch_latentsync -> the Volume `clipcart-rm-weights`
+  (pinned revisions + sha256). LTX-2.5 is a gated Hugging Face repo: fetch_ltx25 takes a read token as its argument
+  (the account must have accepted the LTX-2.x Community License); the token is used for that download only, never
+  stored on the Volume or in the app.
 
 Usage (from the repo root, with the Modal CLI that is already logged in):
     set CLIPCART_REAL_MODELS=1
@@ -84,6 +87,71 @@ LTX13_FILES = {
 LTX13_PATTERNS = ["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*", "transformer/*",
                   "vae/config.json", "vae/diffusion_pytorch_model.safetensors"]
 LTX13_DIR = f"{MOUNT}/ltx-13b-0.9.8-distilled"
+# LTX-2.5 (22B, distilled transformer; Gemma 4 text encoder): the diffusers repo at a pinned revision (gated, LTX-2.x
+# Community License: free under $10M annual revenue). Each weight is pinned by its git blob id and size at that
+# revision: a gated repo hides the LFS sha256 from anonymous callers, but the blob id is the sha1 of the LFS pointer,
+# which holds the file's sha256 and size, so fetch_ltx25 rebuilds the pointer from the file it got and compares
+# (_lfs_blob_id): the same check as a pinned sha256. The repo holds
+# two shard sets for transformer/ and connectors/; fetch_ltx25 downloads only what each folder's index names, and
+# every weight it downloads must be listed here. Not downloaded: transformer_full (the undistilled model), the prompt
+# enhancer, the upsamplers and the diffusion decoder (a story clip is one stage at the planned size).
+LTX25_REPO = "Lightricks/LTX-2.5-Diffusers"
+LTX25_REV = "6c8059af7e66620e0c6bab3237cd591e2fdf61b7"
+LTX25_FILES = {
+    "audio_vae/diffusion_pytorch_model.safetensors":
+        ("29e78729f390a3a618a77b19c5276d9f33ed983e", 106507972),
+    "connectors/diffusion_pytorch_model-00001-of-00002.safetensors":
+        ("18aac56da47d74f9b109ccf2e4dd10e94ae402e5", 4999998520),
+    "connectors/diffusion_pytorch_model-00002-of-00002.safetensors":
+        ("747ffed1261344625c7db1e3541f88430ccc0cfb", 1344490576),
+    "connectors/diffusion_pytorch_model.safetensors":
+        ("6a7676d6bf62588da11dda796f468abf28e929cb", 6344489120),
+    "duration_head/diffusion_pytorch_model.safetensors":
+        ("dd4e07934023c110bbc3b7e30164a4d845ec69e3", 3808466),
+    "text_encoder/model-00001-of-00005.safetensors":
+        ("44631d6c2a021add5460faead3a34020e9e04c62", 4961189118),
+    "text_encoder/model-00002-of-00005.safetensors":
+        ("44827529412f622aa176bd44e7f0aadb83a4152f", 4966688198),
+    "text_encoder/model-00003-of-00005.safetensors":
+        ("82f0605e51d9394ced4f809f98b0cd7fac38c529", 4884113678),
+    "text_encoder/model-00004-of-00005.safetensors":
+        ("c0bca33a6e4522a992088a4b44bb94b823647ae7", 4986341908),
+    "text_encoder/model-00005-of-00005.safetensors":
+        ("967707e760e07ea4481caafa855b8fa7c1c88bd7", 4121215522),
+    "tokenizer/tokenizer.json":
+        ("1ff9f3e3439a939b971f9919e821bf87e835a503", 32169626),
+    "transformer/diffusion_pytorch_model-00001-of-00004.safetensors":
+        ("712c8cedee73ea1d1ba096d5da5676ef69ac940a", 9932336016),
+    "transformer/diffusion_pytorch_model-00001-of-00008.safetensors":
+        ("7a5878137dd42231651e1b1c0e242e20ac83e473", 4990503552),
+    "transformer/diffusion_pytorch_model-00002-of-00004.safetensors":
+        ("18276eaa8303d3c4d37d81f9a35b0040f0a1988e", 9919463480),
+    "transformer/diffusion_pytorch_model-00002-of-00008.safetensors":
+        ("a8e4eca42e984d571cabd7b8c3eb6f0a37642282", 4944207280),
+    "transformer/diffusion_pytorch_model-00003-of-00004.safetensors":
+        ("2fa37b51a32b48068ca5a0fdb93ef7ae161ae289", 9986144288),
+    "transformer/diffusion_pytorch_model-00003-of-00008.safetensors":
+        ("c76de6c5e421810d85f13835f3e1f376d7befb35", 4994406312),
+    "transformer/diffusion_pytorch_model-00004-of-00004.safetensors":
+        ("16aef1b4a468648e1084c2feb82c2eedb60f46eb", 8138277304),
+    "transformer/diffusion_pytorch_model-00004-of-00008.safetensors":
+        ("c4d4f55c8a14d23801dba4bf572fd1ee4f8c5950", 4927612248),
+    "transformer/diffusion_pytorch_model-00005-of-00008.safetensors":
+        ("6d65f15583ac10fa0d1e6499a8f18512b79d6a07", 4977316000),
+    "transformer/diffusion_pytorch_model-00006-of-00008.safetensors":
+        ("7a245cc96e1b3a08b8db2112787938ffe88ee500", 4994597480),
+    "transformer/diffusion_pytorch_model-00007-of-00008.safetensors":
+        ("9cf50b468bb9f372c7809d79f33ae5405ba1163b", 4994098576),
+    "transformer/diffusion_pytorch_model-00008-of-00008.safetensors":
+        ("46d94accac51661cbbe8fc7719a68c5b9b46d38e", 3162930056),
+    "vae/diffusion_pytorch_model.safetensors":
+        ("3859144d0c45361fc3aecd5979bd4f1da36f75fd", 1452233194),
+    "vocoder/diffusion_pytorch_model.safetensors":
+        ("7bdb6167b02903cd0a014b3803bbff3a30ad3637", 258305056),
+}
+LTX25_COMPONENTS = ["text_encoder", "tokenizer", "connectors", "transformer", "vae", "audio_vae", "vocoder",
+                    "duration_head", "scheduler"]
+LTX25_DIR = f"{MOUNT}/ltx-2.5-22b-distilled"
 
 KOKORO_RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1"
 KOKORO_FILES = {
@@ -173,6 +241,16 @@ LTX_SOFT_S = LTX_TIMEOUT_S - 45
 # the Volume runs in @enter, so its startup timeout is longer. ltx_modal.REMOTE_CAP_13B_S = 600 + 420 + 60.
 LTX13_GPU = "L40S"
 LTX13_STARTUP_TIMEOUT_S = 600
+# LTX-2.5: ~70 GB of bf16 weights (22B transformer ~38 GB, Gemma 4 text encoder ~24 GB). With model CPU offload only
+# the running component sits on the GPU (the transformer, ~36 GiB, plus activations), so an H100 (80 GB) has room;
+# the container's memory (128 GiB) holds the whole pipeline with room for load-time copies. Not measured: a 161-frame
+# 768 px segment is estimated at 40-120 s warm, the cold load at 3-8 minutes. The soft deadline leaves 150 s: after it
+# the pipeline still decodes the video and the sound. ltx_modal.REMOTE_CAP_25_S = 900 + 720 + 60.
+LTX25_GPU = "H100"
+LTX25_TIMEOUT_S = 720
+LTX25_SOFT_S = LTX25_TIMEOUT_S - 150
+LTX25_STARTUP_TIMEOUT_S = 900
+LTX25_MEMORY_MIB = 131072
 # Ditto measured 15.6-17.1 s for 5.0-5.5 s clips on a warm L4 (about 3.2x the audio length). 180 s of speech is
 # then about 580 s plus the mux; 900 s leaves 1.5x headroom. Kokoro: 2.9-3.1 s for 5 s of audio, so 180 s is
 # about 110 s; 300 s leaves headroom for a slow CPU.
@@ -204,6 +282,22 @@ ltx_image = (
         "numpy==2.4.6", "pillow==13.0.0",
     )
     .run_commands('python -c "import torch, diffusers, transformers; from diffusers import LTXConditionPipeline"')
+)
+
+# LTX-2.5 needs diffusers 0.44 (its LTX2 pipelines) and a transformers with Gemma 4: its own image, so the 0.9.8
+# classes keep their tested stack. PyAV: LTX-2.5 re-compresses the start frame as H.264 at CRF 18 (as it was trained;
+# diffusers' apply_image_conditioning_crf), which needs av with its bundled libx264; diffusers does not install it.
+ltx25_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg")
+    .uv_pip_install(
+        "torch==2.16.0", "diffusers==0.44.0", "transformers==5.27.1", "accelerate==1.16.0",
+        "safetensors==0.8.0", "huggingface-hub==2.9.0", "numpy==2.4.6", "pillow==13.0.0", "av==19.2.0",
+    )
+    .run_commands('python -c "import av; av.codec.Codec(\'libx264\', \'w\');'
+                  ' from diffusers import LTX2ImageToVideoPipeline;'
+                  ' from diffusers.pipelines.ltx2.utils import DISTILLED_SIGMA_VALUES;'
+                  ' from transformers import Gemma4UnifiedForConditionalGeneration"')
 )
 
 kokoro_image = (
@@ -291,6 +385,14 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(8 * 2**20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _lfs_blob_id(sha256: str, size: int) -> str:
+    """The git blob id of the LFS pointer for a file with this sha256 and size (what the HF tree lists as its oid)."""
+    import hashlib
+
+    ptr = f"version https://git-lfs.github.com/spec/v1\noid sha256:{sha256}\nsize {int(size)}\n".encode()
+    return hashlib.sha1(b"blob %d\x00" % len(ptr) + ptr).hexdigest()  # noqa: S324 - git's own id, not security
 
 
 def _decode_image(data: Any, w: int, h: int) -> Any:
@@ -426,6 +528,90 @@ def fetch_ltx13(force: bool = False) -> dict:
     (out / "READY.json").write_text(json.dumps(manifest, indent=1))
     weights.commit()
     return {"status": "ready", **manifest}
+
+
+@app.function(image=ltx25_image, cpu=4, memory=LTX25_MEMORY_MIB, timeout=3600, max_containers=1, retries=0,
+              volumes={MOUNT: weights})
+def fetch_ltx25(hf_token: str, force: bool = False) -> dict:
+    """Download the pinned LTX-2.5 diffusers folder (~70 GB) straight onto the Volume, check every weight against
+    LTX25_FILES, then load the pipeline once on the CPU so a missing part fails here, not on a paid GPU.
+    `hf_token`: a Hugging Face read token whose account accepted the LTX-2.x Community License; used for this
+    download only (never written anywhere)."""
+    import json
+    import shutil
+
+    import torch
+    from diffusers import LTX2ImageToVideoPipeline
+    from huggingface_hub import snapshot_download
+
+    out = Path(LTX25_DIR)
+    if (out / "READY.json").is_file() and not force:
+        return {"status": "already_ready", **json.loads((out / "READY.json").read_text())}
+    if not isinstance(hf_token, str) or not hf_token.strip():
+        return {"status": "token_missing"}
+    t0 = time.time()
+    tmp = Path(MOUNT) / ".ltx25-tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    kw = {"repo_id": LTX25_REPO, "revision": LTX25_REV, "local_dir": str(tmp), "token": hf_token.strip()}
+    try:
+        # 1. the small files: model_index, configs, shard indexes, scheduler, tokenizer
+        snapshot_download(allow_patterns=["model_index.json", "scheduler/*", "tokenizer/*"]
+                          + [f"{c}/*.json" for c in LTX25_COMPONENTS], **kw)
+    except Exception as exc:  # noqa: BLE001 - a 401/403 here means the token or the licence step is missing
+        return {"status": "download_failed", "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+    # 2. the weights each component's index names (or its single file), and nothing else
+    want: list[str] = []
+    for comp in LTX25_COMPONENTS:
+        folder = tmp / comp
+        idx = sorted(folder.glob("*.safetensors.index.json"))
+        if idx:
+            want += sorted({f"{comp}/{n}" for n in json.loads(idx[0].read_text())["weight_map"].values()})
+        else:
+            want += [k for k in LTX25_FILES if k.startswith(comp + "/") and k.count("-of-") == 0
+                     and k.endswith(".safetensors")]
+    want += [k for k in LTX25_FILES if k.startswith("tokenizer/")]
+    unknown = [k for k in want if k not in LTX25_FILES]
+    if unknown:
+        return {"status": "unpinned_file", "files": unknown}
+    try:
+        snapshot_download(allow_patterns=want, **kw)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "download_failed", "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+    for name in want:
+        blob, size = LTX25_FILES[name]
+        f = tmp / name
+        if not f.is_file() or f.stat().st_size != size or _lfs_blob_id(_sha256(f), size) != blob:
+            return {"status": "sha_mismatch", "file": name}
+    shutil.rmtree(tmp / ".cache", ignore_errors=True)
+    t_dl = time.time()
+    try:
+        pipe = LTX2ImageToVideoPipeline.from_pretrained(str(tmp), dtype=torch.bfloat16, processor=None,
+                                                        prompt_enhancer=None)
+        del pipe
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "load_failed", "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+    shutil.rmtree(out, ignore_errors=True)
+    tmp.rename(out)
+    manifest = {
+        "source": {"repo": LTX25_REPO, "revision": LTX25_REV, "files": len(want)},
+        "dtype": "bfloat16",
+        "bytes": sum(p.stat().st_size for p in out.rglob("*") if p.is_file()),
+        "download_s": round(t_dl - t0, 1),
+        "total_s": round(time.time() - t0, 1),
+    }
+    (out / "READY.json").write_text(json.dumps(manifest, indent=1))
+    weights.commit()
+    return {"status": "ready", **manifest}
+
+
+@app.local_entrypoint()
+def ltx25(force: bool = False) -> None:
+    """`modal run --env main ai_worker/real_models/rm_app.py::ltx25`: fetch_ltx25 with the read token in HF_TOKEN of
+    your own shell (so the token is never typed on the command line); prints the result, never the token."""
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if not token:
+        raise SystemExit("set HF_TOKEN to a Hugging Face read token first (its account must accept the LTX-2.5 licence)")
+    print(fetch_ltx25.remote(token, force))
 
 
 # ---------------------------------------------------------------------------------------------- LTX runtime
@@ -564,6 +750,128 @@ class LtxVideo13B:
                  num_frames: int, fps: int, seed: int, progress_token: str | None = None) -> dict:
         return _ltx_generate(self, LTX13_GPU, image_png, end_image_png, prompt, width, height, num_frames, fps, seed,
                              progress_token)
+
+
+# LTX-2.5: its own pipeline (diffusers LTX2ImageToVideoPipeline), one stage at the planned size with the distilled
+# 8-step schedule and no guidance, as in the model card's distilled example. It makes sound too; the sound is dropped
+# (a story video's speech is ours, lip-synced afterwards). Start frame only: the engine declares end_frame=False, so
+# the story job never sends an end image (one sent anyway is refused).
+def _ltx25_load(obj: Any) -> None:
+    t0 = time.perf_counter()
+    obj.pipe = None
+    obj.load_error = None
+    obj.cold = True
+    try:
+        if not (Path(LTX25_DIR) / "READY.json").is_file():
+            obj.load_error = "weights_missing"
+            return
+        import torch
+        from diffusers import LTX2ImageToVideoPipeline
+
+        pipe = LTX2ImageToVideoPipeline.from_pretrained(LTX25_DIR, dtype=torch.bfloat16, processor=None,
+                                                        prompt_enhancer=None)
+        pipe.enable_model_cpu_offload()
+        pipe.vae.enable_tiling()
+        pipe.set_progress_bar_config(disable=True)
+        obj.pipe = pipe
+    except Exception as exc:  # noqa: BLE001
+        obj.load_error = f"load_failed:{type(exc).__name__}"
+    finally:
+        obj.load_ms = int((time.perf_counter() - t0) * 1000)
+
+
+def _ltx25_generate(self: Any, image_png: bytes, end_image_png: bytes | None, prompt: str, width: int, height: int,
+                    num_frames: int, fps: int, seed: int, progress_token: str | None) -> dict:
+    t0 = time.perf_counter()
+    cold, self.cold = self.cold, False
+    timings: dict[str, Any] = {"load_ms": self.load_ms if cold else 0, "cold": cold}
+    if self.load_error is not None:
+        return _fail("ENGINE_UNAVAILABLE", self.load_error, timings=timings)
+    if end_image_png is not None:
+        return _fail("VALIDATION_FAILED", "end_frame_unsupported")
+    try:
+        w, h, n, f, s = int(width), int(height), int(num_frames), int(fps), int(seed)
+        if not (256 <= w <= 1280 and 256 <= h <= 1280 and w % 32 == 0 and h % 32 == 0):
+            return _fail("VALIDATION_FAILED", "bad_size")
+        if not (9 <= n <= 257 and n % 8 == 1 and 1 <= f <= 60):
+            return _fail("VALIDATION_FAILED", "bad_frames")
+        first = _decode_image(image_png, w, h)
+    except Exception:  # noqa: BLE001
+        return _fail("VALIDATION_FAILED", "bad_input")
+    import tempfile
+
+    import numpy as np
+    import torch
+    from diffusers.pipelines.ltx2.utils import DISTILLED_SIGMA_VALUES
+
+    steps = len(DISTILLED_SIGMA_VALUES)
+    deadline = time.monotonic() + LTX25_SOFT_S - (time.perf_counter() - t0)
+    timed_out = {"v": False}
+
+    def on_step(pipe: Any, i: int, t: Any, kw: dict) -> dict:
+        _note(progress_token, "rendering", 0.85 * (i + 1) / steps)
+        if time.monotonic() > deadline:
+            timed_out["v"] = True
+            pipe._interrupt = True
+        return kw
+
+    _note(progress_token, "rendering", 0.0)
+    try:
+        t_inf = time.perf_counter()
+        video, _audio = self.pipe(
+            image=first,
+            prompt=str(prompt)[:1200],
+            width=w, height=h, num_frames=n, frame_rate=float(f),
+            sigmas=list(DISTILLED_SIGMA_VALUES),
+            guidance_scale=1.0, stg_scale=0.0, modality_scale=1.0, guidance_rescale=0.0,
+            audio_guidance_scale=1.0, audio_stg_scale=0.0, audio_modality_scale=1.0, audio_guidance_rescale=0.0,
+            generator=torch.Generator(device="cpu").manual_seed(s),
+            output_type="np", return_dict=False,
+            callback_on_step_end=on_step,
+        )
+        timings["infer_ms"] = int((time.perf_counter() - t_inf) * 1000)
+        if timed_out["v"]:
+            return _fail("TIMEOUT", "remote_soft_deadline", timings=timings)
+        frames = np.asarray(video[0])
+        if frames.dtype != np.uint8:
+            frames = (np.clip(frames, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+        timings["peak_vram_mb"] = int(torch.cuda.max_memory_allocated() / 2**20)
+    except torch.cuda.OutOfMemoryError:
+        torch.cuda.empty_cache()
+        return _fail("GPU_OUT_OF_MEMORY", "cuda_oom", timings=timings)
+    except Exception as exc:  # noqa: BLE001
+        return _fail("INTERNAL", f"infer_failed:{type(exc).__name__}", timings=timings)
+    if frames.ndim != 4 or frames.shape[1:3] != (h, w):
+        return _fail("INTERNAL", "bad_frames_shape", timings=timings)
+    _note(progress_token, "rendering", 0.95)
+    try:
+        t_enc = time.perf_counter()
+        with tempfile.TemporaryDirectory() as td:
+            mp4_path = Path(td) / "out.mp4"
+            encode_mp4(frames, f, mp4_path)
+            mp4 = mp4_path.read_bytes()
+        timings["encode_ms"] = int((time.perf_counter() - t_enc) * 1000)
+    except Exception as exc:  # noqa: BLE001
+        return _fail("INTERNAL", f"encode_failed:{type(exc).__name__}", timings=timings)
+    timings["method_ms"] = int((time.perf_counter() - t0) * 1000)
+    _note(progress_token, "rendering", 1.0)
+    return {"ok": True, "mp4": mp4, "frames": int(frames.shape[0]), "width": w, "height": h, "fps": f,
+            "gpu": LTX25_GPU, "timings": timings}
+
+
+@app.cls(image=ltx25_image, gpu=LTX25_GPU, cpu=4, memory=LTX25_MEMORY_MIB, timeout=LTX25_TIMEOUT_S,
+         startup_timeout=LTX25_STARTUP_TIMEOUT_S, scaledown_window=SCALEDOWN_S, max_containers=PARALLEL_CONTAINERS,
+         retries=0, volumes={MOUNT: weights}, env=OFFLINE_ENV)
+class LtxVideo25:
+    @modal.enter()
+    def load(self) -> None:
+        _ltx25_load(self)
+
+    @modal.method()
+    def generate(self, image_png: bytes, end_image_png: bytes | None, prompt: str, width: int, height: int,
+                 num_frames: int, fps: int, seed: int, progress_token: str | None = None) -> dict:
+        return _ltx25_generate(self, image_png, end_image_png, prompt, width, height, num_frames, fps, seed,
+                               progress_token)
 
 
 # ---------------------------------------------------------------------------------------------- Kokoro

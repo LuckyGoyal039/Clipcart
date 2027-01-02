@@ -139,17 +139,18 @@ def test_cost_functions_by_hand():
     cpu_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(4) * 2 * Decimal("0.00000222")
     media_worst = Decimal("2.0") * Decimal("0.0000131") + Decimal(8) * 2 * Decimal("0.00000222")  # 8 GiB
     assert costs.rate(c.ANALYZE_POOL) == cpu == Decimal("0.00003508")
-    spec = c.REMOTE_ENGINES["ltx13_modal"]  # the dearest single remote call: LTX 13B on an L40S, 1080 s cap + tail
+    spec = c.REMOTE_ENGINES["ltx25_modal"]  # the dearest single remote call: LTX-2.5 on an H100, 1680 s cap + tail
     assert costs.remote_call_worst_usd(spec) == max(costs.remote_call_worst_usd(s) for s in c.REMOTE_ENGINES.values())
-    assert costs.remote_call_worst_usd(spec) == Decimal("0.839588")
+    assert costs.remote_call_worst_usd(spec) == Decimal("2.494395")
+    assert costs.remote_call_worst_usd(c.REMOTE_ENGINES["ltx13_modal"]) == Decimal("0.839588")
     # media: a 160-scene story video (12 minutes) in each of its three containers; the remote part: one dearest
     # call per scene a story video renders at the same time (SCENE_PARALLEL = 3)
     pools = worst * (1260 + 60) + cpu_worst * (300 + 30) + media_worst * (c.MEDIA_JOB_MAX_S + 30) * 3
-    assert costs.worst_budget_overshoot_usd() == (pools + costs.remote_cost_of(1080 + 60, spec) * 3
+    assert costs.worst_budget_overshoot_usd() == (pools + costs.remote_cost_of(1680 + 60, spec) * 3
                                                   + costs.train_worst_call_usd())
     assert Decimal("0.84") < costs.worst_call_usd() < Decimal("0.86")
-    # 0.4349 GPU + 0.0145 analyze + 3.3792 media + 3 x 0.8396 LTX 13B + 1.1057 training = 7.4530
-    assert Decimal("7.40") < costs.worst_budget_overshoot_usd() < Decimal("7.50")
+    # 0.4349 GPU + 0.0145 analyze + 3.3792 media + 3 x 2.4944 LTX-2.5 + 1.1057 training = 12.4174
+    assert Decimal("12.35") < costs.worst_budget_overshoot_usd() < Decimal("12.45")
     spec = c.REMOTE_ENGINES["ltx_modal"]
     assert costs.remote_rate(spec) == Decimal("0.000206") + 4 * Decimal("0.0000131") + 32 * Decimal("0.00000222")
 

@@ -336,3 +336,18 @@ def test_ltx_13b_engine_is_the_same_engine_on_its_own_class():
     assert eng.capabilities == ltx_modal.LtxModalEngine.capabilities and eng.needs_gpu is False
     assert registry.ENGINES["ltx13_modal"] == "clipcart_core.video.ltx_modal:LtxModal13Engine"
     assert ltx_modal.LtxModalEngine.cls_name == "LtxVideo" and ltx_modal.LtxModalEngine.remote_cap_s == 780.0
+
+
+def test_ltx_2_5_engine_is_the_same_engine_on_its_own_class_start_frame_only():
+    from clipcart_core.video import ltx_modal, registry
+
+    class Backend:
+        def check(self) -> None:
+            pass
+
+    eng = ltx_modal.LtxModal25Engine(backend=Backend())
+    assert (eng.name, eng.version, eng.cls_name) == ("ltx25_modal", "2.5-22b-distilled", "LtxVideo25")
+    assert eng.remote_cap_s == ltx_modal.REMOTE_CAP_25_S == 1680.0 and eng.needs_gpu is False
+    assert eng.capabilities.end_frame is False and ltx_modal.LtxModalEngine.capabilities.end_frame is True
+    assert eng.capabilities.cameras == ltx_modal.LtxModalEngine.capabilities.cameras
+    assert registry.ENGINES["ltx25_modal"] == "clipcart_core.video.ltx_modal:LtxModal25Engine"
